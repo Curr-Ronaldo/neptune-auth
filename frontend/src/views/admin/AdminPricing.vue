@@ -55,7 +55,7 @@ const discountRange = computed(() => {
 
 /** 每日价：优先用后端算好的 */
 const dailyPrice = computed(() =>
-  perDay.value ? perDay.value.toFixed(4) : (basePrice.value * 24).toFixed(4)
+  perDay.value ? perDay.value.toFixed(2) : (basePrice.value * 24).toFixed(2)
 )
 
 async function load() {
@@ -80,7 +80,8 @@ async function load() {
 }
 
 function openAdjust() {
-  newPrice.value = String(basePrice.value)
+  // 预填保留两位（0.08，不显示 0.0800）
+  newPrice.value = Number(basePrice.value).toFixed(2)
   note.value = ''
   syncAgents.value = true
   showAdjust.value = true
@@ -113,11 +114,12 @@ function dt(s?: string) {
   return s ? s.replace('T', ' ').slice(0, 16) : '—'
 }
 function money(n?: number) {
-  return n === undefined || n === null ? '—' : '¥' + Number(n).toFixed(4)
+  return n === undefined || n === null ? '—' : '¥' + Number(n).toFixed(2)
 }
 function discountText(d?: number) {
   if (d === undefined || d === null) return '—'
-  return (Number(d) * 10).toFixed(1) + ' 折'
+  const x = Number(d) * 10
+  return (Number.isInteger(x) ? String(x) : x.toFixed(1)) + ' 折'
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -169,7 +171,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
             <path d="M7 17L17 7M17 7H8M17 7v9" />
           </svg>
         </div>
-        <div class="pc-value">¥{{ basePrice.toFixed(4) }}<span class="pc-unit"> / 小时</span></div>
+        <div class="pc-value">¥{{ basePrice.toFixed(2) }}<span class="pc-unit"> / 小时</span></div>
         <p class="pc-desc">所有代理的到手价 = 这个基准价 × 各自折扣；调整后立即影响新制卡成本，历史订单按当时价格结算</p>
 
         <!-- 内嵌三指标 -->
@@ -214,8 +216,8 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
           <li v-for="t in tiers" :key="t.id" class="tc-row">
             <span class="tc-level">L{{ t.level }}</span>
             <span class="tc-name">{{ t.name }}</span>
-            <span class="tc-disc">{{ (Number(t.discount) * 10).toFixed(1) }} 折</span>
-            <span class="tc-price">¥{{ (basePrice * Number(t.discount)).toFixed(4) }}<i>/小时</i></span>
+            <span class="tc-disc">{{ discountText(t.discount) }}</span>
+            <span class="tc-price">¥{{ (basePrice * Number(t.discount)).toFixed(2) }}<i>/小时</i></span>
           </li>
         </ul>
 
@@ -278,7 +280,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
                 <input v-model="newPrice" class="input" type="number" step="0.0001" min="0.0001" />
                 <span class="input-suffix">/ 小时</span>
               </div>
-              <span class="field-hint">约 ¥{{ (Number(newPrice || 0) * 24).toFixed(4) }} / 天（× 24 小时）</span>
+              <span class="field-hint">约 ¥{{ (Number(newPrice || 0) * 24).toFixed(2) }} / 天（× 24 小时）</span>
             </label>
 
             <label class="field">

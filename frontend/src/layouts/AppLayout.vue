@@ -147,6 +147,10 @@ const groups = [
     ],
   },
   {
+    title: '代理管理',
+    items: [{ name: 'subAgents', label: '下级代理', icon: 'tree' }],
+  },
+  {
     title: '资金与日志',
     items: [
       { name: 'recharge', label: '账户充值', icon: 'wallet' },
@@ -173,6 +177,7 @@ async function loadAgent() {
 
 /** 路由名 → 权限页面 key（与后端 AgentPermissionService 的目录一致） */
 const PAGE_KEY: Record<string, string> = {
+  subAgents: 'subAgents',
   dashboard: 'dashboard',
   generate: 'generate',
   cards: 'cards',
@@ -195,12 +200,21 @@ function canPage(routeName: string): boolean {
 /** 按权限过滤后的菜单（无权限的页面直接不显示） */
 const visibleGroups = computed(() =>
   groups
-    .map((g) => ({ ...g, items: g.items.filter((it) => canPage(it.name)) }))
+    .map((g) => ({
+      ...g,
+      // 账户充值只有总代理（无上级）能用：分代理余额一律由上级划拨
+      items: g.items.filter((it) => {
+        if (it.name === 'recharge' && !isRoot.value) return false
+        return canPage(it.name)
+      }),
+    }))
     .filter((g) => g.items.length > 0),
 )
 
 /** 顶部「生成卡密」按钮：需要生成权限 */
 const canGenerate = computed(() => canPage('generate'))
+/** 总代理（无上级）才能充值 */
+const isRoot = computed(() => agent.value?.is_root !== false)
 
 function logout() {
   clearToken()

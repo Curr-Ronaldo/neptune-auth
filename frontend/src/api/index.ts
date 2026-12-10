@@ -91,6 +91,10 @@ export interface AgentInfo {
   perms?: string[]
   /** true = 该代理未配置权限（默认全部允许） */
   perms_default?: boolean
+  /** 上级代理 ID，null = 总代理 */
+  parent_id?: number | null
+  /** true = 总代理（无上级，可充值） */
+  is_root?: boolean
 }
 
 export interface CardType {

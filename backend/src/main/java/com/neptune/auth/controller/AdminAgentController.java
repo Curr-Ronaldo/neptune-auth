@@ -66,8 +66,7 @@ public class AdminAgentController {
                 dec(body.get("balance")),
                 intVal(body.get("max_batch")),
                 bool(body.get("can_create_type")),
-                str(body.get("note")),
-                longVal(body.get("parent_id")));
+                str(body.get("note")));
     }
 
     /** 代理总览树 */

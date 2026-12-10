@@ -356,30 +356,61 @@ Sql "UPDATE agent SET balance = $balBefore WHERE id = 1;" | Out-Null
 Sql "UPDATE agent_card_type SET enabled = 0 WHERE id = 1;" | Out-Null
 Check '收尾：余额与基准价复原' ([math]::Abs(([decimal](SqlScalar 'SELECT balance FROM agent WHERE id = 1;')) - [decimal]$balBefore) -lt 0.01) 'cleanup'
 
-Section '15 代理总览树（层级关系）'
+Section '15 代理层级（作者端=总代理，代理发展下级）'
 $t0 = Api GET '/api/v1/admin/agents/tree' -Token $atok2
 Check '总览树可读' ($t0.Status -eq 200 -and $t0.Body.total -ge 1) ($t0.Body | ConvertTo-Json -Compress)
 $rootsBefore = [int]$t0.Body.root_count
 
-$childName = "smoketree$tag"
-$mk = Api POST '/api/v1/admin/agents' -Token $atok2 @{ username = $childName; password = 'tree123456'; discount = 0.8; parent_id = 1 }
-Check '新建子代理挂在根代理下' ($mk.Body.ok -eq $true -and [int]$mk.Body.item.parent_id -eq 1) ($mk.Body | ConvertTo-Json -Compress)
-$childId = [int]$mk.Body.id
+# 作者端创建 → 必是总代理（parent_id 为空）
+$rootName = "smokeroot$tag"
+$mkRoot = Api POST '/api/v1/admin/agents' -Token $atok2 @{ username = $rootName; password = 'root123456'; discount = 0.5; unit_price = 0.5; balance = 200 }
+Check '作者端创建的代理是总代理' ($mkRoot.Body.ok -eq $true -and $null -eq $mkRoot.Body.item.parent_id) ($mkRoot.Body | ConvertTo-Json -Compress)
+$newRootId = [int]$mkRoot.Body.id
+$newRootTok = (Api POST '/api/v1/agent/login' @{ username = $rootName; password = 'root123456' }).Body.token
+
+# 总代理发展下级：价格必须高于自己
+$me = Api GET '/api/v1/agent/me' -Token $newRootTok
+$myPrice = [double]$me.Body.unit_price
+$bad = Api POST '/api/v1/agent/sub-agents' -Token $newRootTok @{ username = "sublow$tag"; password = 'sub123456'; unit_price = ($myPrice * 0.5) }
+Check '下级提卡价必须高于自己' ($bad.Status -eq 400) ($bad.Body | ConvertTo-Json -Compress)
+
+$subName = "sub$tag"
+$mkSub = Api POST '/api/v1/agent/sub-agents' -Token $newRootTok @{ username = $subName; password = 'sub123456'; unit_price = ($myPrice * 2) }
+Check '总代理可发展下级' ($mkSub.Body.ok -eq $true -and [int]$mkSub.Body.parent_id -eq $newRootId) ($mkSub.Body | ConvertTo-Json -Compress)
+$subId = [int]$mkSub.Body.id
 
 $t1 = Api GET '/api/v1/admin/agents/tree' -Token $atok2
-$rootNode = @($t1.Body.roots) | Where-Object { $_.id -eq 1 } | Select-Object -First 1
-$kids = @($rootNode.children)
-Check '树里能看到该下级' ($kids.Count -ge 1 -and ($kids | Where-Object { $_.id -eq $childId })) "children=$($kids.Count)"
-Check '根数量未变（子节点不额外占根）' ([int]$t1.Body.root_count -eq $rootsBefore) "now=$($t1.Body.root_count) before=$rootsBefore"
+$node = @($t1.Body.roots) | Where-Object { $_.id -eq $newRootId } | Select-Object -First 1
+Check '树里下级挂在总代理下' (@(@($node.children) | Where-Object { $_.id -eq $subId }).Count -ge 1) "children=$(@($node.children).Count)"
+Check '新增总代理后根数量 +1' ([int]$t1.Body.root_count -eq $rootsBefore + 1) "now=$($t1.Body.root_count) before=$rootsBefore"
 
-$clr = Api POST "/api/v1/admin/agents/$childId/parent" -Token $atok2 @{ parent_id = $null }
-Check '可清空上级（回到根）' ($clr.Body.ok -eq $true -and $null -eq $clr.Body.parent_id) ($clr.Body | ConvertTo-Json -Compress)
-$t2 = Api GET '/api/v1/admin/agents/tree' -Token $atok2
-Check '清空后根数量 +1' ([int]$t2.Body.root_count -eq $rootsBefore + 1) "now=$($t2.Body.root_count)"
+Section '16 充值限制与层级分账'
+$subTok = (Api POST '/api/v1/agent/login' @{ username = $subName; password = 'sub123456' }).Body.token
+$rc = Api POST '/api/v1/agent/recharge' -Token $subTok @{ code = 'SMOKE-RC-1' }
+Check '分代理不能充值（403）' ($rc.Status -eq 403) ($rc.Body | ConvertTo-Json -Compress)
 
-$del = Api POST "/api/v1/admin/agents/$childId/delete" -Token $atok2 @{}
-$t3 = Api GET '/api/v1/admin/agents/tree' -Token $atok2
-Check '删除后从树里消失（逻辑删除生效）' ([int]$t3.Body.total -eq [int]$t0.Body.total) "now=$($t3.Body.total) before=$($t0.Body.total)"
+$balRootBefore = [decimal](Api GET '/api/v1/agent/me' -Token $newRootTok).Body.balance
+$tf = Api POST "/api/v1/agent/sub-agents/$subId/transfer" -Token $newRootTok @{ amount = 100 }
+Check '总代理给下级划拨成功' ($tf.Body.ok -eq $true) ($tf.Body | ConvertTo-Json -Compress)
+Check '划拨扣总代理余额、加下级余额' ([math]::Abs([decimal]$tf.Body.balance - ([decimal]$balRootBefore - 100)) -lt 0.02 -and [decimal]$tf.Body.sub_balance -eq 100) "root=$($tf.Body.balance) sub=$($tf.Body.sub_balance)"
+
+# 下级制卡 → 差价回流给总代理
+$exe2 = 'F:\EServer-data\childApp\server\mysql-8.0\bin\mysql.exe'
+Sql 'UPDATE agent_card_type SET enabled = 1 WHERE id = 1;' | Out-Null
+$rootMid = [decimal](Api GET '/api/v1/agent/me' -Token $newRootTok).Body.balance
+$gen = Api POST '/api/v1/agent/generate' -Token $subTok @{ card_type_id = 1; count = 1 }
+Check '下级可以制卡' ($gen.Status -eq 200 -and $gen.Body.cards -eq 1) ($gen.Body | ConvertTo-Json -Compress)
+$rootAfter = [decimal](Api GET '/api/v1/agent/me' -Token $newRootTok).Body.balance
+$expectShare = ([double]$me.Body.unit_price) * 24
+Check '下级制卡差价回流给上级' ([math]::Abs($rootAfter - $rootMid - [decimal]$expectShare) -lt 0.05) "diff=$($rootAfter - $rootMid) expect=$expectShare"
+Sql 'UPDATE agent_card_type SET enabled = 0 WHERE id = 1;' | Out-Null
+
+# 收尾
+Sql "DELETE FROM agent_card WHERE agent_id = $subId;" | Out-Null
+Sql "DELETE FROM agent_ledger WHERE agent_id IN ($subId, $newRootId);" | Out-Null
+Sql "DELETE FROM agent WHERE id IN ($subId, $newRootId);" | Out-Null
+$t9 = Api GET '/api/v1/admin/agents/tree' -Token $atok2
+Check '收尾：测试代理已清除' ([int]$t9.Body.total -eq [int]$t0.Body.total) "now=$($t9.Body.total) before=$($t0.Body.total)"
 
 # ══ 汇总 ════════════════════════════════════════════════════
 Write-Host ("`n===== PASS {0} / FAIL {1} =====" -f $script:pass, $script:fail) -ForegroundColor $(if ($script:fail) { 'Red' } else { 'Green' })

@@ -79,8 +79,7 @@ public class AdminAgentService {
     @Transactional
     public Map<String, Object> create(String username, String password, BigDecimal discount,
                                       BigDecimal unitPrice, BigDecimal initBalance,
-                                      Integer maxBatch, Boolean canCreateType, String note,
-                                      Long parentId) {
+                                      Integer maxBatch, Boolean canCreateType, String note) {
         if (username == null || username.isBlank()) {
             throw new BusinessException("用户名不能为空");
         }
@@ -112,7 +111,8 @@ public class AdminAgentService {
         a.setCanCreateType(canCreateType == null || canCreateType ? 1 : 0);
         a.setMustChangePwd(1);
         a.setDeleted(0);
-        a.setParentId(parentId);
+        // 作者端创建的代理一律是总代理（根节点）；下级只能由代理自己在代理端发展
+        a.setParentId(null);
         a.setCreateBy("admin");
         agentMapper.insert(a);
 

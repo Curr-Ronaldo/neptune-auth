@@ -260,7 +260,6 @@ async function doCreate() {
       username: createForm.value.username.trim(),
       password: createForm.value.password,
       discount: selectedTier.value?.discount ?? 1,
-      parent_id: createForm.value.parentId || null,
     })
     created.value = r
     await load()
@@ -667,16 +666,6 @@ onBeforeUnmount(() => {
               </span>
             </div>
 
-            <label class="field">
-              <span class="field-label">上级代理</span>
-              <select v-model.number="createForm.parentId" class="input">
-                <option :value="0">— 作为根代理（无上级）—</option>
-                <option v-for="a in parentOptions" :key="a.id" :value="a.id">
-                  {{ a.username }}（#{{ a.id }}，L{{ a.manual_tier || 1 }}）
-                </option>
-              </select>
-              <span class="field-hint">选定后会在「代理总览」里挂到该代理下面</span>
-            </label>
           </div>
 
           <footer class="modal-foot">

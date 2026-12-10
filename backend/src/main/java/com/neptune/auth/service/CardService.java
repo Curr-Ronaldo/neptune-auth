@@ -99,6 +99,47 @@ public class CardService {
 
     // ── 工具 ────────────────────────────────────────────────────────────────
 
+    /**
+     * 层级分账：下级生成卡密时，逐级把差价回流给上级。
+     *
+     * childPrice=0.7 / parentPrice=0.5 → 上级得 (0.7-0.5)=0.2 每小时；
+     * 多层则每级各得自己那一档差价，合计 = 生成者单价 − 根代理单价，平台净得根代理单价那部分。
+     */
+    private void shareToAncestors(Agent child, BigDecimal childPrice,
+                                  BigDecimal hours, BigDecimal count, LocalDateTime now) {
+        BigDecimal lower = childPrice;
+        Long parentId = child.getParentId();
+        int guard = 0;
+        while (parentId != null && guard++ < 16) {
+            Agent parent = agentMapper.selectById(parentId);
+            if (parent == null) {
+                break;
+            }
+            BigDecimal parentPrice = parent.getUnitPrice() == null ? BigDecimal.ZERO : parent.getUnitPrice();
+            BigDecimal margin = lower.subtract(parentPrice);
+            if (margin.compareTo(BigDecimal.ZERO) > 0) {
+                BigDecimal amount = margin.multiply(hours).multiply(count)
+                        .setScale(2, RoundingMode.HALF_UP);
+                BigDecimal after = parent.getBalance().add(amount).setScale(2, RoundingMode.HALF_UP);
+                parent.setBalance(after);
+                parent.setUpdateBy("subagent-share");
+                agentMapper.updateById(parent);
+
+                AgentLedger l = new AgentLedger();
+                l.setAgentId(parent.getId());
+                l.setAmount(amount);
+                l.setBalanceAfter(after);
+                l.setBizType("subagent_share");
+                l.setUnitPrice(parentPrice);
+                l.setRef("agent:" + child.getId());
+                l.setRemark("下级「" + child.getUsername() + "」制卡差价 " + margin.setScale(4, RoundingMode.HALF_UP) + "/小时");
+                l.setOperator("system");
+                ledgerMapper.insert(l);
+            }
+            lower = parentPrice;
+            parentId = parent.getParentId();
+        }
+    }
     private static String randomHex(int bytes) {
         byte[] buf = new byte[bytes];
         RANDOM.nextBytes(buf);
@@ -149,7 +190,8 @@ public class CardService {
             throw new BusinessException("无权使用该卡密类型");
         }
 
-        BigDecimal unitPrice = type.getUnitPrice();
+        // 提卡价：用代理自己的单价（总代理=平台基准×折扣，分代理=上级设定价）
+        BigDecimal unitPrice = agent.getUnitPrice() != null ? agent.getUnitPrice() : type.getUnitPrice();
         int days = type.getDurationDays();
         BigDecimal pointsPerHour = type.getPointsPerDay() == null ? BigDecimal.ONE : type.getPointsPerDay();
 
@@ -210,6 +252,10 @@ public class CardService {
         }
 
         // 4. 流水
+        // 上级分账：下级生成卡时，把「下级单价 − 上级单价」的差额回流给每一级上级
+        // 例：平台 0.5 → 总代理 0.5 → 分代理 0.7，分代理生成 1 小时卡：分代理扣 0.7，总代理得 0.2，平台净得 0.5
+        shareToAncestors(agent, unitPrice, hours, BigDecimal.valueOf(count), now);
+
         AgentLedger ledger = new AgentLedger();
         ledger.setAgentId(agentId);
         ledger.setAmount(totalAmount.negate());

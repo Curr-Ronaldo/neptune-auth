@@ -83,6 +83,8 @@ public class AgentAuthService {
         out.put("must_change_password", agent.getMustChangePwd() != null && agent.getMustChangePwd() == 1);
         out.put("last_login_time", agent.getLastLoginTime());
         // 代理端据此隐藏无权限的菜单与按钮；服务端接口同样会校验（双保险）
+        out.put("parent_id", agent.getParentId());
+        out.put("is_root", agent.getParentId() == null);
         out.put("perms", permService.granted(agentId));
         out.put("perms_default", permService.isDefault(agentId));
         out.put("created_at", agent.getCreateTime());

@@ -66,6 +66,15 @@ public class AgentRechargeController {
                                       HttpServletRequest request) {
         Long aid = agentId(request);
 
+        // 充值只能总代理做：分代理的余额一律由上级划拨
+        com.neptune.auth.domain.entity.Agent self = agentMapper.selectById(aid);
+        if (self == null) {
+            throw new BusinessException("代理不存在", 404);
+        }
+        if (self.getParentId() != null) {
+            throw new BusinessException("分代理不能直接充值，请联系你的上级代理划拨", 403);
+        }
+
         Object raw = body.get("code");
         String code = raw == null ? "" : String.valueOf(raw).trim();
         if (code.isEmpty()) {

@@ -45,6 +45,8 @@ const adminChildren = [
     meta: { title: '平台基准单价', group: '定价管理', admin: true } },
 
   // ── 代理管理 ──
+  { path: 'agent-tree', name: 'adminAgentTree', component: () => import('../views/admin/AgentTree.vue'),
+    meta: { title: '代理总览', group: '代理管理', admin: true } },
   { path: 'agent-tiers', name: 'adminAgentTiers', component: () => import('../views/admin/AdminAgentTiers.vue'),
     meta: { title: '代理等级', group: '代理管理', admin: true } },
   { path: 'agents', name: 'adminAgents', component: () => import('../views/admin/AdminAgents.vue'),

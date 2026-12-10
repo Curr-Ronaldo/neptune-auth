@@ -50,6 +50,8 @@ public class Agent {
 
     /** 1 = 管理员手动指定档位，不参与自动升档 */
     private Integer manualTier;
+    /** 上级代理 ID，NULL = 根代理 */
+    private Long parentId;
 
     /** 最后登录时间 */
     private LocalDateTime lastLoginTime;
@@ -95,6 +97,8 @@ public class Agent {
     public Integer getMustChangePwd() { return mustChangePwd; }
     public void setMustChangePwd(Integer mustChangePwd) { this.mustChangePwd = mustChangePwd; }
 
+    public Long getParentId() { return parentId; }
+    public void setParentId(Long parentId) { this.parentId = parentId; }
     public LocalDateTime getLastLoginTime() { return lastLoginTime; }
     public void setLastLoginTime(LocalDateTime lastLoginTime) { this.lastLoginTime = lastLoginTime; }
 

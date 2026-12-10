@@ -45,6 +45,14 @@ export const NAV_ICONS: Record<string, string[]> = {
     'M13 6v2M13 11v2M13 16v2',
   ],
   tag: ['M20.6 13.4L12 22l-9-9V4h9l8.6 8.6z', 'M7.5 7.5h.01'],
+  // 代理总览：一个父节点分叉出两个子节点
+  tree: [
+    'M9 3h6v4H9z',
+    'M4 17h6v4H4z',
+    'M14 17h6v4h-6z',
+    'M12 7v4',
+    'M7 17v-3h10v3',
+  ],
   stack: ['m12 2 9 5-9 5-9-5 9-5z', 'm3 12 9 5 9-5', 'm3 17 9 5 9-5'],
   layers: ['M12 2L2 7l10 5 10-5-10-5z', 'M2 17l10 5 10-5', 'M2 12l10 5 10-5'],
   clipboard: [

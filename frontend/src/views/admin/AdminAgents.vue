@@ -43,6 +43,17 @@ const basePrice = ref(0)
 const tiers = ref<TierRow[]>([])
 const submitting = ref(false)
 
+/* 新增代理：上级下拉数据 */
+const parentOptions = ref<AgentRow[]>([])
+async function loadParentOptions() {
+  try {
+    const res = await adminApi.get<{ items: AgentRow[] }>('/agents?page=1&page_size=200')
+    parentOptions.value = res.items || []
+  } catch {
+    parentOptions.value = []
+  }
+}
+
 /* 权限抽屉 */
 const showPerm = ref(false)
 const permAgent = ref<AgentRow | null>(null)
@@ -55,7 +66,7 @@ function openPerm(a: AgentRow) {
 /* 新增 */
 const showCreate = ref(false)
 const created = ref<any>(null)
-const createForm = ref({ username: '', password: '', tierLevel: 0 })
+const createForm = ref({ username: '', password: '', tierLevel: 0, parentId: 0 as number })
 
 /* 档位列表（按等级升序） */
 const sortedTiers = computed(() => [...tiers.value].sort((a, b) => a.level - b.level))
@@ -225,7 +236,9 @@ function openCreate() {
     username: '',
     password: randomPwd(),
     tierLevel: lowest?.level ?? 0,
+    parentId: 0,
   }
+  loadParentOptions()
   created.value = null
   ddMode.value = ''
   showCreate.value = true
@@ -247,6 +260,7 @@ async function doCreate() {
       username: createForm.value.username.trim(),
       password: createForm.value.password,
       discount: selectedTier.value?.discount ?? 1,
+      parent_id: createForm.value.parentId || null,
     })
     created.value = r
     await load()
@@ -652,6 +666,17 @@ onBeforeUnmount(() => {
                 · 累计充值满 {{ money(selectedTier?.threshold ?? 0) }} 自动升档
               </span>
             </div>
+
+            <label class="field">
+              <span class="field-label">上级代理</span>
+              <select v-model.number="createForm.parentId" class="input">
+                <option :value="0">— 作为根代理（无上级）—</option>
+                <option v-for="a in parentOptions" :key="a.id" :value="a.id">
+                  {{ a.username }}（#{{ a.id }}，L{{ a.manual_tier || 1 }}）
+                </option>
+              </select>
+              <span class="field-hint">选定后会在「代理总览」里挂到该代理下面</span>
+            </label>
           </div>
 
           <footer class="modal-foot">

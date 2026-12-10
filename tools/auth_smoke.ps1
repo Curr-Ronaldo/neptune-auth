@@ -356,6 +356,31 @@ Sql "UPDATE agent SET balance = $balBefore WHERE id = 1;" | Out-Null
 Sql "UPDATE agent_card_type SET enabled = 0 WHERE id = 1;" | Out-Null
 Check '收尾：余额与基准价复原' ([math]::Abs(([decimal](SqlScalar 'SELECT balance FROM agent WHERE id = 1;')) - [decimal]$balBefore) -lt 0.01) 'cleanup'
 
+Section '15 代理总览树（层级关系）'
+$t0 = Api GET '/api/v1/admin/agents/tree' -Token $atok2
+Check '总览树可读' ($t0.Status -eq 200 -and $t0.Body.total -ge 1) ($t0.Body | ConvertTo-Json -Compress)
+$rootsBefore = [int]$t0.Body.root_count
+
+$childName = "smoketree$tag"
+$mk = Api POST '/api/v1/admin/agents' -Token $atok2 @{ username = $childName; password = 'tree123456'; discount = 0.8; parent_id = 1 }
+Check '新建子代理挂在根代理下' ($mk.Body.ok -eq $true -and [int]$mk.Body.item.parent_id -eq 1) ($mk.Body | ConvertTo-Json -Compress)
+$childId = [int]$mk.Body.id
+
+$t1 = Api GET '/api/v1/admin/agents/tree' -Token $atok2
+$rootNode = @($t1.Body.roots) | Where-Object { $_.id -eq 1 } | Select-Object -First 1
+$kids = @($rootNode.children)
+Check '树里能看到该下级' ($kids.Count -ge 1 -and ($kids | Where-Object { $_.id -eq $childId })) "children=$($kids.Count)"
+Check '根数量未变（子节点不额外占根）' ([int]$t1.Body.root_count -eq $rootsBefore) "now=$($t1.Body.root_count) before=$rootsBefore"
+
+$clr = Api POST "/api/v1/admin/agents/$childId/parent" -Token $atok2 @{ parent_id = $null }
+Check '可清空上级（回到根）' ($clr.Body.ok -eq $true -and $null -eq $clr.Body.parent_id) ($clr.Body | ConvertTo-Json -Compress)
+$t2 = Api GET '/api/v1/admin/agents/tree' -Token $atok2
+Check '清空后根数量 +1' ([int]$t2.Body.root_count -eq $rootsBefore + 1) "now=$($t2.Body.root_count)"
+
+$del = Api POST "/api/v1/admin/agents/$childId/delete" -Token $atok2 @{}
+$t3 = Api GET '/api/v1/admin/agents/tree' -Token $atok2
+Check '删除后从树里消失（逻辑删除生效）' ([int]$t3.Body.total -eq [int]$t0.Body.total) "now=$($t3.Body.total) before=$($t0.Body.total)"
+
 # ══ 汇总 ════════════════════════════════════════════════════
 Write-Host ("`n===== PASS {0} / FAIL {1} =====" -f $script:pass, $script:fail) -ForegroundColor $(if ($script:fail) { 'Red' } else { 'Green' })
 if ($script:fail -gt 0) { exit 1 }

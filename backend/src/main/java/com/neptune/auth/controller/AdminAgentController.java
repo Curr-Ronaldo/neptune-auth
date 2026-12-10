@@ -66,7 +66,24 @@ public class AdminAgentController {
                 dec(body.get("balance")),
                 intVal(body.get("max_batch")),
                 bool(body.get("can_create_type")),
-                str(body.get("note")));
+                str(body.get("note")),
+                longVal(body.get("parent_id")));
+    }
+
+    /** 代理总览树 */
+    @GetMapping("/tree")
+    public Map<String, Object> tree(HttpServletRequest request) {
+        requireAdmin(request);
+        return service.tree();
+    }
+
+    /** 调整上级代理 */
+    @PostMapping("/{id}/parent")
+    public Map<String, Object> setParent(@PathVariable Long id,
+                                         @RequestBody Map<String, Object> body,
+                                         HttpServletRequest request) {
+        requireAdmin(request);
+        return service.setParent(id, longVal(body.get("parent_id")));
     }
 
     @PostMapping("/{id}/discount")
@@ -131,6 +148,18 @@ public class AdminAgentController {
 
     private static String str(Object o) {
         return o == null ? null : String.valueOf(o);
+    }
+
+    private static Long longVal(Object o) {
+        if (o == null) return null;
+        if (o instanceof Number n) return n.longValue();
+        String s = String.valueOf(o).trim();
+        if (s.isEmpty() || "null".equalsIgnoreCase(s)) return null;
+        try {
+            return Long.parseLong(s);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     private static Integer intVal(Object o) {

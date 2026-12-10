@@ -79,7 +79,8 @@ public class AdminAgentService {
     @Transactional
     public Map<String, Object> create(String username, String password, BigDecimal discount,
                                       BigDecimal unitPrice, BigDecimal initBalance,
-                                      Integer maxBatch, Boolean canCreateType, String note) {
+                                      Integer maxBatch, Boolean canCreateType, String note,
+                                      Long parentId) {
         if (username == null || username.isBlank()) {
             throw new BusinessException("用户名不能为空");
         }
@@ -111,6 +112,7 @@ public class AdminAgentService {
         a.setCanCreateType(canCreateType == null || canCreateType ? 1 : 0);
         a.setMustChangePwd(1);
         a.setDeleted(0);
+        a.setParentId(parentId);
         a.setCreateBy("admin");
         agentMapper.insert(a);
 
@@ -122,6 +124,111 @@ public class AdminAgentService {
     }
 
     /** 修改折扣 */
+    /** 调整上级代理（会拒绝自己/自己的下级当上级，避免成环） */
+    public Map<String, Object> setParent(Long id, Long parentId) {
+        Agent a = agentMapper.selectById(id);
+        if (a == null || a.getDeleted() != null && a.getDeleted() == 1) {
+            throw new BusinessException("代理不存在", 404);
+        }
+        if (parentId != null) {
+            if (parentId.equals(id)) {
+                throw new BusinessException("上级不能是自己");
+            }
+            Agent parent = agentMapper.selectById(parentId);
+            if (parent == null || parent.getDeleted() != null && parent.getDeleted() == 1) {
+                throw new BusinessException("上级代理不存在", 404);
+            }
+            // 防环：沿上级链往上走，撞到自己就拒绝
+            Long cur = parent.getParentId();
+            int guard = 0;
+            while (cur != null && guard++ < 64) {
+                if (cur.equals(id)) {
+                    throw new BusinessException("不能把下级设成上级（会成环）");
+                }
+                Agent up = agentMapper.selectById(cur);
+                cur = up == null ? null : up.getParentId();
+            }
+        }
+        // updateById 会跳过 null 字段，清空上级必须走显式 set
+        agentMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<Agent>()
+                .eq(Agent::getId, id)
+                .set(Agent::getParentId, parentId)
+                .set(Agent::getUpdateBy, "admin"));
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("parent_id", parentId);
+        return out;
+    }
+
+    /** 代理总览树：按 parent_id 组装，附带每人的制卡数与下级数 */
+    public Map<String, Object> tree() {
+        List<Agent> all = agentMapper.selectList(new LambdaQueryWrapper<Agent>()
+                .eq(Agent::getDeleted, 0)
+                .orderByAsc(Agent::getId));
+
+        Map<Long, Long> cardCounts = new LinkedHashMap<>();
+        List<Map<String, Object>> rows = cardMapper.selectMaps(
+                new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<com.neptune.auth.domain.entity.AgentCard>()
+                        .select("agent_id AS aid", "COUNT(*) AS c")
+                        .groupBy("agent_id"));
+        for (Map<String, Object> r : rows) {
+            Object aid = r.get("aid");
+            Object c = r.get("c");
+            if (aid != null && c != null) {
+                cardCounts.put(((Number) aid).longValue(), ((Number) c).longValue());
+            }
+        }
+
+        Map<Long, Map<String, Object>> nodes = new LinkedHashMap<>();
+        for (Agent a : all) {
+            Map<String, Object> n = new LinkedHashMap<>();
+            n.put("id", a.getId());
+            n.put("username", a.getUsername());
+            n.put("enabled", a.getEnabled());
+            n.put("discount", a.getDiscount());
+            n.put("unit_price", a.getUnitPrice());
+            n.put("balance", a.getBalance());
+            n.put("manual_tier", a.getManualTier());
+            n.put("parent_id", a.getParentId());
+            n.put("cards", cardCounts.getOrDefault(a.getId(), 0L));
+            n.put("children", new ArrayList<Map<String, Object>>());
+            nodes.put(a.getId(), n);
+        }
+
+        List<Map<String, Object>> roots = new ArrayList<>();
+        for (Agent a : all) {
+            Map<String, Object> n = nodes.get(a.getId());
+            Map<String, Object> parent = a.getParentId() == null ? null : nodes.get(a.getParentId());
+            if (parent == null || a.getId().equals(a.getParentId())) {
+                roots.add(n);
+            } else {
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> kids = (List<Map<String, Object>>) parent.get("children");
+                kids.add(n);
+            }
+        }
+
+        int maxDepth = depthOf(roots, 0);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("total", all.size());
+        out.put("roots", roots);
+        out.put("root_count", roots.size());
+        out.put("max_depth", maxDepth);
+        return out;
+    }
+
+    private static int depthOf(List<Map<String, Object>> nodes, int depth) {
+        int max = depth;
+        for (Map<String, Object> n : nodes) {
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> kids = (List<Map<String, Object>>) n.get("children");
+            if (kids != null && !kids.isEmpty()) {
+                max = Math.max(max, depthOf(kids, depth + 1));
+            }
+        }
+        return max;
+    }
+
     public Map<String, Object> updateDiscount(Long id, BigDecimal discount) {
         if (discount == null || discount.compareTo(BigDecimal.ZERO) <= 0
                 || discount.compareTo(new BigDecimal("1.00")) > 0) {
@@ -243,9 +350,8 @@ public class AdminAgentService {
         if (alive != null && alive > 0) {
             throw new BusinessException("该代理名下还有 " + alive + " 张未使用或未过期的卡密，请先处理后再删除");
         }
-        a.setDeleted(1);
-        a.setUpdateBy("admin");
-        agentMapper.updateById(a);
+        // deleted 是逻辑删除字段：必须用 deleteById，updateById 不会写它
+        agentMapper.deleteById(id);
         return Map.of("ok", true);
     }
 
@@ -278,6 +384,7 @@ public class AdminAgentService {
         m.put("can_create_type", a.getCanCreateType());
         m.put("must_change_pwd", a.getMustChangePwd());
         m.put("total_recharge", a.getTotalRecharge());
+        m.put("parent_id", a.getParentId());
         m.put("manual_tier", a.getManualTier());
         m.put("last_login_time", a.getLastLoginTime());
         m.put("last_login_ip", a.getLastLoginIp());

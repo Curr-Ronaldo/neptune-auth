@@ -157,7 +157,26 @@ const TYPE_META: Record<string, { title: string; sub: string; columns: Col[]; fi
       ],
     },
   },
-  backup: {
+  pin: {
+    title: '证书 Pin 上报',
+    sub: '客户端上报「内置 pin 集合」与「实际看到的服务器公钥」，用来看抓包/中间人与证书轮换灰度',
+    columns: [
+      { key: 'time', label: '时间', mono: true, width: '165px' },
+      { key: 'user_id', label: '账号 ID', width: '100px' },
+      { key: 'pin_set_hash', label: 'pin 集合摘要', mono: true, width: '190px' },
+      { key: 'cert_spki', label: '实际 SPKI', mono: true, ellipsis: true },
+      { key: 'result', label: '结果', chip: true, width: '120px' },
+      { key: 'ip', label: 'IP', mono: true, width: '130px' },
+    ],
+    filters: {
+      label: '结果',
+      options: [
+        { v: 'ok', n: 'ok（命中）' },
+        { v: 'unpinned', n: 'unpinned（未命中）' },
+        { v: 'chain_fail', n: 'chain_fail（链异常）' },
+      ],
+    },
+  },  backup: {
     title: '备份日志',
     sub: '数据库备份产物与结果',
     columns: [
@@ -297,6 +316,18 @@ onMounted(load)
       </div>
     </header>
 
+    <div class="log-tabs">
+      <button
+        class="log-tab"
+        :class="{ on: type === 'card' }"
+        @click="$router.push({ name: 'adminCardLogs' })"
+      >卡密日志</button>
+      <button
+        class="log-tab"
+        :class="{ on: type === 'pin' }"
+        @click="$router.push({ name: 'adminLogsPin' })"
+      >证书 Pin</button>
+    </div>
     <section class="filter-card a-rise">
       <div class="fc-row">
         <div class="fc-field is-grow">
@@ -382,6 +413,15 @@ onMounted(load)
 </template>
 
 <style scoped>
+.log-tabs { display: flex; gap: 6px; margin: 10px 0 4px; }
+.log-tab {
+  height: 28px; padding: 0 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-control);
+  background: var(--bg-container); color: var(--text-secondary);
+  font-size: var(--fs-caption); cursor: pointer;
+}
+.log-tab:hover { background: var(--bg-hover); color: var(--text-primary); }
+.log-tab.on { background: #18181b; border-color: #18181b; color: #fff; }
 .err-note { margin: 8px 0; padding: 8px 12px; border-radius: var(--radius-control); background: #fdecea; color: #b3261e; font-size: var(--fs-caption); }
 .a-table tbody tr:hover { background: var(--bg-hover); }
 .is-mono { font-family: var(--font-mono); font-size: var(--fs-small); color: var(--text-tertiary); }

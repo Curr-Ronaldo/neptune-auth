@@ -17,12 +17,12 @@ const adminChildren = [
     meta: { title: '系统日志', group: '日志中心', logType: 'system', admin: true } },
   { path: 'logs-agent', name: 'adminLogsAgent', component: () => import('../views/admin/AdminLogs.vue'),
     meta: { title: '代理日志', group: '日志中心', logType: 'agent', admin: true } },
+  { path: 'logs-pin', name: 'adminLogsPin', component: () => import('../views/admin/AdminLogs.vue'),
+    meta: { title: '证书 Pin', group: '日志中心', logType: 'pin', admin: true } },
   { path: 'logs-backup', name: 'adminLogsBackup', component: () => import('../views/admin/AdminLogs.vue'),
     meta: { title: '备份日志', group: '日志中心', logType: 'backup', admin: true } },
   { path: 'card-logs', name: 'adminCardLogs', component: () => import('../views/admin/AdminCardLogs.vue'),
     meta: { title: '卡密日志', group: '日志中心', logType: 'card', admin: true } },
-  { path: 'pin-reports', name: 'adminPinReports', component: () => import('../views/admin/AdminPinReports.vue'),
-    meta: { title: '证书 Pin', group: '用户管理', admin: true } },
 
   // ── 卡密管理（这 5 页与代理端共用同一份组件，靠 meta.scope 决定接口前缀与列）──
   { path: 'cards-generate', name: 'adminCardsGenerate', component: () => import('../views/Generate.vue'),

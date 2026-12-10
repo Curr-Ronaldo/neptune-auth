@@ -99,7 +99,6 @@ const navGroups = [
     title: '用户管理',
     items: [
       { name: 'adminUsers', label: '终端用户', icon: 'users', status: '' },
-      { name: 'adminPinReports', label: '证书 Pin', icon: 'key', status: '' },
     ],
   },
   {

@@ -8,6 +8,7 @@ import com.neptune.auth.domain.entity.AgentLog;
 import com.neptune.auth.domain.entity.BackupLog;
 import com.neptune.auth.domain.entity.ClientCardLog;
 import com.neptune.auth.domain.entity.ClientLoginLog;
+import com.neptune.auth.domain.entity.ClientPinReport;
 import com.neptune.auth.domain.entity.ClientTrustLog;
 import com.neptune.auth.domain.entity.ClientUnbindLog;
 import com.neptune.auth.domain.entity.PlatformPricingLog;
@@ -18,6 +19,7 @@ import com.neptune.auth.mapper.AgentLogMapper;
 import com.neptune.auth.mapper.BackupLogMapper;
 import com.neptune.auth.mapper.ClientCardLogMapper;
 import com.neptune.auth.mapper.ClientLoginLogMapper;
+import com.neptune.auth.mapper.ClientPinReportMapper;
 import com.neptune.auth.mapper.ClientTrustLogMapper;
 import com.neptune.auth.mapper.ClientUnbindLogMapper;
 import com.neptune.auth.mapper.PlatformPricingLogMapper;
@@ -61,6 +63,7 @@ public class AdminLogCenterService {
     private final PlatformPricingLogMapper pricingMapper;
     private final ReleaseLogMapper releaseMapper;
     private final BackupLogMapper backupMapper;
+    private final ClientPinReportMapper pinMapper;
 
     public AdminLogCenterService(AdminAuditLogMapper auditMapper,
                                  AgentLogMapper agentLogMapper,
@@ -71,7 +74,8 @@ public class AdminLogCenterService {
                                  ClientTrustLogMapper trustMapper,
                                  PlatformPricingLogMapper pricingMapper,
                                  ReleaseLogMapper releaseMapper,
-                                 BackupLogMapper backupMapper) {
+                                 BackupLogMapper backupMapper,
+                                 ClientPinReportMapper pinMapper) {
         this.auditMapper = auditMapper;
         this.agentLogMapper = agentLogMapper;
         this.cardLogMapper = cardLogMapper;
@@ -82,6 +86,7 @@ public class AdminLogCenterService {
         this.pricingMapper = pricingMapper;
         this.releaseMapper = releaseMapper;
         this.backupMapper = backupMapper;
+        this.pinMapper = pinMapper;
     }
 
     /** 支持的日志类型（前端菜单用） */
@@ -94,6 +99,7 @@ public class AdminLogCenterService {
                 meta("unbind", "解绑日志", "自助解绑（扣时长）与代理解绑（免费）"),
                 meta("risk", "风控日志", "设备异常、证书异常、信任分不足"),
                 meta("trust", "信任分", "客户端上报的分散校验结果"),
+                meta("pin", "证书 Pin", "客户端上报的证书公钥指纹与校验结果"),
                 meta("pricing", "定价日志", "平台基准价调整记录"),
                 meta("release", "发布日志", "自动更新 / 网盘 两条渠道的分发"),
                 meta("backup", "备份日志", "数据库备份产物与结果")
@@ -313,6 +319,29 @@ public class AdminLogCenterService {
                     m.put("is_current", l.getIsCurrent());
                     m.put("note", l.getNote());
                     m.put("operator", l.getOperator());
+                    items.add(m);
+                }
+            }
+            case "pin" -> {
+                LambdaQueryWrapper<ClientPinReport> qw = new LambdaQueryWrapper<>();
+                if (notBlank(keyword)) {
+                    qw.and(w -> w.like(ClientPinReport::getPinSetHash, keyword)
+                            .or().like(ClientPinReport::getCertSpki, keyword)
+                            .or().like(ClientPinReport::getIp, keyword));
+                }
+                if (notBlank(result)) {
+                    qw.eq(ClientPinReport::getResult, result);
+                }
+                qw.orderByDesc(ClientPinReport::getId);
+                Page<ClientPinReport> pg = pinMapper.selectPage(new Page<>(p, size), qw);
+                total = pg.getTotal();
+                for (ClientPinReport l : pg.getRecords()) {
+                    Map<String, Object> m = row(l.getCreateTime());
+                    m.put("user_id", l.getUserId());
+                    m.put("pin_set_hash", l.getPinSetHash());
+                    m.put("cert_spki", l.getCertSpki());
+                    m.put("result", l.getResult());
+                    m.put("ip", l.getIp());
                     items.add(m);
                 }
             }

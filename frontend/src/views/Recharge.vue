@@ -331,16 +331,18 @@ onMounted(loadHistory)
 }
 
 /* 右上角胶囊徽章 */
+/* 右上角胶囊徽章：深底 + 金描边 + 金字（对齐卡密类型卡的 DAY 标签） */
 .fund-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   padding: 4px 11px;
   border-radius: 999px;
-  border: 1px solid var(--border-warning);
-  background: var(--surface-tint-warning);
+  border: 1px solid rgba(232, 190, 110, 0.55);
+  background: rgba(232, 190, 110, 0.10);
   font-size: 11.5px;
-  color: var(--accent-gold);
+  font-weight: 500;
+  color: #e8be6e;
   white-space: nowrap;
 }
 

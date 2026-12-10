@@ -9,6 +9,9 @@ import { computed, onMounted, ref } from 'vue'
 import { api, type AgentInfo } from '../api'
 import { toastError, toastSuccess } from '../composables/useToast'
 
+// 通知外层布局刷新右上角余额
+const emit = defineEmits<{ (e: 'refresh-agent'): void }>()
+
 interface SubAgent {
   id: number
   username: string
@@ -80,6 +83,7 @@ async function doCreate() {
     toastSuccess(`已创建下级「${form.value.username.trim()}」，初始密码 ${form.value.password}`)
     showCreate.value = false
     await load()
+    emit('refresh-agent')
   } catch (e: any) {
     toastError(e?.message || '创建失败')
   } finally {
@@ -105,6 +109,7 @@ async function doTransfer() {
     toastSuccess(`已划拨 ¥${amount.toFixed(2)}，你的余额 ¥${Number(res.balance).toFixed(2)}`)
     transferTarget.value = null
     await load()
+    emit('refresh-agent')
   } catch (e: any) {
     toastError(e?.message || '划拨失败')
   } finally {

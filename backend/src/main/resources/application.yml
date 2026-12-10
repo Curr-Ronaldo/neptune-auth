@@ -76,6 +76,10 @@ neptune:
       enabled: false
       # 响应签名（RSA-2048，私钥只在服务端；开启后客户端必须验签）
       response-enabled: false
+      # 响应签名算法：rsa2048（CNG 原生）/ ecdsa-p256（CNG 原生）/ ed25519（需 libsodium）
+      algorithm: rsa2048
+      # 请求载荷加密层（AES-256-CBC + HMAC，客户端带 X-Np-Enc: 1 时生效）
+      envelope-enabled: false
       # 客户端请求签名用的 HMAC 共享密钥（可被逆向取得，作用见 docs/P0 方案 §4.2）
       client-secret: neptune-req-hmac-CHANGE-ME-8f2c4b6a9d1e3f507b8c9d0e1f2a3b4c
       # 响应签名私钥；文件不存在则首次启动自动生成（生成后必须备份）

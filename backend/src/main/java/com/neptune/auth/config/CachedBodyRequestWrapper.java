@@ -13,6 +13,9 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * 让过滤器读完 body 之后，Controller 还能再读一次（验签必须读原始字节）。
+ *
+ * 载荷加密层开启时，过滤器会解出明文后用 {@link #withBody(HttpServletRequest, byte[])}
+ * 再造一个包装体，Controller 读到的就是明文 JSON。
  */
 public class CachedBodyRequestWrapper extends HttpServletRequestWrapper {
 
@@ -21,6 +24,16 @@ public class CachedBodyRequestWrapper extends HttpServletRequestWrapper {
     public CachedBodyRequestWrapper(HttpServletRequest request) throws IOException {
         super(request);
         this.body = request.getInputStream().readAllBytes();
+    }
+
+    /** 用一个已知字节数组构造（用于解密后替换 body） */
+    public static CachedBodyRequestWrapper of(HttpServletRequest request, byte[] body) {
+        return new CachedBodyRequestWrapper(request, body);
+    }
+
+    private CachedBodyRequestWrapper(HttpServletRequest request, byte[] body) {
+        super(request);
+        this.body = body == null ? new byte[0] : body;
     }
 
     public byte[] getBody() {
@@ -47,8 +60,8 @@ public class CachedBodyRequestWrapper extends HttpServletRequestWrapper {
             }
 
             @Override
-            public void setReadListener(ReadListener listener) {
-                // 同步读取，不需要
+            public void setReadListener(ReadListener readListener) {
+                // no-op：同步读
             }
         };
     }
@@ -56,5 +69,15 @@ public class CachedBodyRequestWrapper extends HttpServletRequestWrapper {
     @Override
     public BufferedReader getReader() {
         return new BufferedReader(new InputStreamReader(getInputStream(), StandardCharsets.UTF_8));
+    }
+
+    @Override
+    public int getContentLength() {
+        return body.length;
+    }
+
+    @Override
+    public long getContentLengthLong() {
+        return body.length;
     }
 }

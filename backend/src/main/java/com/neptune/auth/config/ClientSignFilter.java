@@ -2,6 +2,7 @@ package com.neptune.auth.config;
 
 import com.neptune.auth.common.ApiCodeException;
 import com.neptune.auth.common.BusinessException;
+import com.neptune.auth.service.ApiEnvelopeService;
 import com.neptune.auth.service.ApiSignService;
 import com.neptune.auth.service.ClientChallengeService;
 import jakarta.servlet.FilterChain;
@@ -39,11 +40,14 @@ public class ClientSignFilter extends OncePerRequestFilter {
             "/api/v1/client/password");
 
     private final ApiSignService signService;
+    private final ApiEnvelopeService envelopeService;
     private final ClientChallengeService challengeService;
 
     public ClientSignFilter(ApiSignService signService,
+                                       ApiEnvelopeService envelopeService,
                             ClientChallengeService challengeService) {
         this.signService = signService;
+        this.envelopeService = envelopeService;
         this.challengeService = challengeService;
     }
 
@@ -53,6 +57,8 @@ public class ClientSignFilter extends OncePerRequestFilter {
         String path = request.getRequestURI();
         boolean shouldSign = signService.isEnabled()
                 && path.startsWith("/api/v1/client/")
+                // /pubkey 是引导接口：客户端还没公钥，不可能签名（可信度靠 TLS + SPKI pin）
+                && !path.startsWith("/api/v1/client/pubkey")
                 && !"OPTIONS".equalsIgnoreCase(request.getMethod());
 
         if (!shouldSign) {
@@ -61,6 +67,20 @@ public class ClientSignFilter extends OncePerRequestFilter {
         }
 
         CachedBodyRequestWrapper cached = new CachedBodyRequestWrapper(request);
+        // 载荷加密层：带 X-Np-Enc 时先解密，后续验签/业务都看明文
+        if (envelopeService.looksEncrypted(cached.getHeader("X-Np-Enc"))) {
+            try {
+                byte[] plain = envelopeService.open(cached.getBody(),
+                        cached.getHeader("X-Np-Hwid"), cached.getHeader("X-Np-Ts"));
+                cached = CachedBodyRequestWrapper.of(request, plain);
+            } catch (BusinessException ex) {
+                // 同下面验签分支：过滤器异常不会被 @RestControllerAdvice 捕获
+                writeJson(response, ex.getStatus(), ex.getMessage(),
+                        ex instanceof ApiCodeException ac ? ac.getCode() : null);
+                return;
+            }
+        }
+
         String hwid = cached.getHeader("X-Np-Hwid");
         String nonce = cached.getHeader("X-Np-Nonce");
 

@@ -20,8 +20,10 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.MessageDigest;
 import java.security.PrivateKey;
+import java.security.PublicKey;
 import java.security.Signature;
 import java.security.spec.PKCS8EncodedKeySpec;
+import java.security.spec.X509EncodedKeySpec;
 import java.security.interfaces.RSAPrivateCrtKey;
 import java.security.interfaces.RSAPublicKey;
 import java.time.Instant;
@@ -54,19 +56,29 @@ public class ApiSignService {
     private final Map<String, Long> lastSeq = new ConcurrentHashMap<>();
     private final Map<String, Long> lastSeqTouched = new ConcurrentHashMap<>();
 
+    private volatile java.security.KeyPair keyPair;
     private volatile PrivateKey privateKey;
     private volatile String publicKeyHex = "";
+    /** 响应签名算法：rsa2048 / ecdsa-p256 / ed25519 */
+    private volatile String algorithm = "rsa2048";
+    /** 客户端据此选验签分支 */
+    private volatile String keyId = "rsa2048-v1";
+    /** 公钥 SPKI（base64，客户端用 CNG 直接导入） */
+    private volatile String publicKeySpki = "";
 
     public ApiSignService(@Value("${neptune.auth.sign.enabled:false}") boolean enabled,
                           @Value("${neptune.auth.sign.response-enabled:false}") boolean responseEnabled,
                           @Value("${neptune.auth.sign.client-secret}") String secret,
                           @Value("${neptune.auth.sign.skew-seconds:60}") long skewSeconds,
-                          @Value("${neptune.auth.sign.server-key-path:./keys/server-sign.pem}") String keyPath) {
+                          @Value("${neptune.auth.sign.server-key-path:./keys/server-sign.pem}") String keyPath,
+                          @Value("${neptune.auth.sign.algorithm:rsa2048}") String algorithm) {
         this.enabled = enabled;
         this.responseEnabled = responseEnabled;
         this.skewSeconds = Math.max(5, skewSeconds);
         this.hmacKey = secret.getBytes(StandardCharsets.UTF_8);
         this.keyPath = keyPath;
+        this.algorithm = normalizeAlg(algorithm);
+        this.keyId = this.algorithm + "-v1";
     }
 
     @PostConstruct
@@ -76,10 +88,17 @@ public class ApiSignService {
             return;
         }
         try {
-            privateKey = loadOrGenerateKey();
-            RSAPublicKey pub = derivePublic((RSAPrivateCrtKey) privateKey);
-            publicKeyHex = pub.getModulus().toString(16) + ":" + pub.getPublicExponent().toString(16);
-            log.info("响应签名已启用，公钥 modulus:exponent = {}", publicKeyHex);
+            String alg = algorithm;
+            keyPair = loadOrGenerateKeyPair();
+            privateKey = keyPair.getPrivate();
+            publicKeySpki = Base64.getEncoder().encodeToString(keyPair.getPublic().getEncoded());
+            if ("rsa2048".equals(alg)) {
+                RSAPublicKey pub = derivePublic((RSAPrivateCrtKey) privateKey);
+                publicKeyHex = pub.getModulus().toString(16) + ":" + pub.getPublicExponent().toString(16);
+            } else {
+                publicKeyHex = publicKeySpki;
+            }
+            log.info("响应签名已启用，算法={} keyId={} 公钥(SPKI base64)={}", algorithm, keyId, publicKeySpki);
         } catch (Exception e) {
             log.error("响应签名密钥初始化失败，已降级为不签名", e);
             privateKey = null;
@@ -174,10 +193,19 @@ public class ApiSignService {
         }
         try {
             String payload = ts + "\n" + (echoNonce == null ? "" : echoNonce) + "\n" + sha256Hex(body);
-            Signature signer = Signature.getInstance("SHA256withRSA");
+            Signature signer = Signature.getInstance(switch (algorithm) {
+                case "ecdsa-p256" -> "SHA256withECDSA";
+                case "ed25519" -> "Ed25519";
+                default -> "SHA256withRSA";
+            });
             signer.initSign(privateKey);
             signer.update(payload.getBytes(StandardCharsets.UTF_8));
-            return Base64.getEncoder().encodeToString(signer.sign());
+            byte[] sig = signer.sign();
+            // ECDSA 的 JDK 签名是 DER，转成 r||s（64 字节）方便 CNG 直接验
+            if ("ecdsa-p256".equals(algorithm)) {
+                sig = derToRawEcdsa(sig);
+            }
+            return Base64.getEncoder().encodeToString(sig);
         } catch (Exception e) {
             log.warn("响应签名失败", e);
             return null;
@@ -188,24 +216,118 @@ public class ApiSignService {
         return publicKeyHex;
     }
 
+    public String getAlgorithm() {
+        return algorithm;
+    }
+
+    public String getKeyId() {
+        return keyId;
+    }
+
+    /** 公钥 SPKI（base64）；客户端导入后按 keyId 选验签算法 */
+    public String getPublicKeySpki() {
+        return publicKeySpki;
+    }
+
+    private String algJca() {
+        return switch (algorithm) {
+            case "ecdsa-p256" -> "EC";
+            case "ed25519" -> "Ed25519";
+            default -> "RSA";
+        };
+    }
+
+    private static String normalizeAlg(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return "rsa2048";
+        }
+        String a = raw.trim().toLowerCase(java.util.Locale.ROOT).replace("_", "-");
+        return switch (a) {
+            case "ecdsa", "ecdsa-p256", "ec256", "p256" -> "ecdsa-p256";
+            case "ed25519", "ed-25519", "eddsa" -> "ed25519";
+            default -> "rsa2048";
+        };
+    }
+
+    /** DER 编码的 ECDSA 签名 → r||s 各 32 字节 */
+    private static byte[] derToRawEcdsa(byte[] der) {
+        java.io.ByteArrayOutputStream rOut = new java.io.ByteArrayOutputStream();
+        java.io.ByteArrayOutputStream sOut = new java.io.ByteArrayOutputStream();
+        int i = 0;
+        if (der[i++] != 0x30) {
+            throw new IllegalStateException("ECDSA 签名格式异常");
+        }
+        int lenByte = der[i++] & 0xff;
+        if ((lenByte & 0x80) != 0) {
+            int n = lenByte & 0x7f;
+            i += n;
+        }
+        for (int part = 0; part < 2; part++) {
+            if (der[i++] != 0x02) {
+                throw new IllegalStateException("ECDSA 签名 R/S 格式异常");
+            }
+            int len = der[i++] & 0xff;
+            while (len > 0 && der[i] == 0) {
+                i++;
+                len--;
+            }
+            java.io.ByteArrayOutputStream target = part == 0 ? rOut : sOut;
+            for (int k = 0; k < 32 - len; k++) {
+                target.write(0);
+            }
+            target.write(der, i, len);
+            i += len;
+        }
+        byte[] out = new byte[64];
+        System.arraycopy(rOut.toByteArray(), 0, out, 0, 32);
+        System.arraycopy(sOut.toByteArray(), 0, out, 32, 32);
+        return out;
+    }
+
     // ══ 内部 ═══════════════════════════════════════════════════════
 
-    private PrivateKey loadOrGenerateKey() throws Exception {
-        Path path = Path.of(keyPath);
-        if (Files.exists(path)) {
+    /**
+     * 载入或生成密钥对：支持 rsa2048 / ecdsa-p256 / ed25519。
+     *
+     * 私钥存 PKCS#8 PEM；公钥（SPKI）另存 <keyPath>.pub，保证重启后公钥不变。
+     */
+    private java.security.KeyPair loadOrGenerateKeyPair() throws Exception {
+        Path path = Path.of(keyPath.replace(".pem", "-" + algorithm + ".pem"));
+        Path pubPath = Path.of(path + ".pub");
+
+        if (Files.exists(path) && Files.exists(pubPath)) {
             String pem = Files.readString(path, StandardCharsets.UTF_8)
                     .replace("-----BEGIN PRIVATE KEY-----", "")
                     .replace("-----END PRIVATE KEY-----", "")
                     .replaceAll("\\s", "");
-            return KeyFactory.getInstance("RSA")
+            PrivateKey priv = KeyFactory.getInstance(algJca())
                     .generatePrivate(new PKCS8EncodedKeySpec(Base64.getDecoder().decode(pem)));
+            byte[] spki = Base64.getDecoder().decode(Files.readString(pubPath, StandardCharsets.UTF_8).trim());
+            PublicKey pub = KeyFactory.getInstance(algJca())
+                    .generatePublic(new X509EncodedKeySpec(spki));
+            return new java.security.KeyPair(pub, priv);
         }
-        KeyPairGenerator gen = KeyPairGenerator.getInstance("RSA");
-        gen.initialize(2048);
-        KeyPair pair = gen.generateKeyPair();
+
+        KeyPair pair;
+        switch (algorithm) {
+            case "ecdsa-p256" -> {
+                KeyPairGenerator gen = KeyPairGenerator.getInstance("EC");
+                gen.initialize(new java.security.spec.ECGenParameterSpec("secp256r1"));
+                pair = gen.generateKeyPair();
+            }
+            case "ed25519" -> pair = KeyPairGenerator.getInstance("Ed25519").generateKeyPair();
+            default -> {
+                KeyPairGenerator gen = KeyPairGenerator.getInstance("RSA");
+                gen.initialize(2048);
+                pair = gen.generateKeyPair();
+            }
+        }
         writePem(path, pair.getPrivate().getEncoded());
-        log.warn("已生成新的响应签名密钥：{}（请立即备份，删除后所有客户端验签会失效）", path.toAbsolutePath());
-        return pair.getPrivate();
+        Files.writeString(pubPath, Base64.getEncoder().encodeToString(pair.getPublic().getEncoded()),
+                StandardCharsets.UTF_8);
+        log.warn("已生成新的响应签名密钥（{}）：{}（请备份，删除后所有客户端验签会失效）",
+                algorithm, path.toAbsolutePath());
+        return pair;
     }
 
     private void writePem(Path path, byte[] pkcs8) throws IOException {

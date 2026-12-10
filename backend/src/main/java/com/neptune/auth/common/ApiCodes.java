@@ -18,6 +18,9 @@ public final class ApiCodes {
     public static final String NONCE_UNKNOWN = "nonce_unknown";
     public static final String NONCE_USED = "nonce_used";
 
+    // 载荷加密层
+    public static final String ENC_BAD = "enc_bad";
+
     // 设备
     public static final String DEVICE_MISMATCH = "device_mismatch";
     /** 设备变更且 IP 也变了：需要解绑（自助扣时长 / 找代理免费） */

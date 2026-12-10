@@ -21,6 +21,8 @@ _unused_views/
 # ── 密钥（验证签名私钥，泄露等于授权被伪造）───────────
 backend/keys/
 *.pem
+backend/keys/
+*.pem.pub
 *.p12
 *.jks
 

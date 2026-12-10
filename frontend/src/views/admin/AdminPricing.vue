@@ -309,7 +309,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 </template>
 
 <style scoped>
-.price-page { max-width: 1080px; }
+.price-page { max-width: 1560px; }
 
 /* ── 页头 ── */
 .page-bar {
@@ -386,7 +386,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 /* ── 两列布局（左基准价卡 / 右等级卡） ── */
 .price-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
   gap: 12px;
   align-items: start;
   margin-bottom: 12px;

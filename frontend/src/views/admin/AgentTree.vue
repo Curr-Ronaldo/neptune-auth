@@ -99,7 +99,7 @@ const current = computed(() => flatNodes.value.find((x) => x.n.id === selectedId
 
 const pathLabel = computed(() => {
   const cur = current.value
-  if (!cur) return '总代理'
+  if (!cur) return '超级管理员'
   const chain: string[] = []
   let id: number | null = cur.n.id
   const byId = new Map(flatNodes.value.map((x) => [x.n.id, x]))
@@ -110,7 +110,7 @@ const pathLabel = computed(() => {
     chain.unshift(node.n.username)
     id = node.parentId
   }
-  return chain.slice(0, -1).join(' / ') || '总代理'
+  return chain.slice(0, -1).join(' / ') || '超级管理员'
 })
 
 const childrenOfCurrent = computed(() => current.value?.n.children || [])
@@ -287,7 +287,7 @@ onBeforeUnmount(() => {
           <span class="org-strip" aria-hidden="true" />
           <span class="org-name">{{ x.n.username }}</span>
           <span class="org-meta">
-            <span class="org-leader">{{ x.n.parent_id == null ? '总代理' : '分代理' }}</span>
+            <span class="org-leader">{{ x.n.parent_id == null ? '超级管理员' : '分代理' }}</span>
             <span class="org-count">{{ x.n.cards }} 张</span>
           </span>
           <span
@@ -307,7 +307,7 @@ onBeforeUnmount(() => {
           <h2 class="org-card-title">{{ current.n.username }}</h2>
           <dl class="org-card-rows">
             <dt>类型</dt>
-            <dd>{{ current.n.parent_id == null ? '总代理' : '分代理' }}</dd>
+            <dd>{{ current.n.parent_id == null ? '超级管理员' : '分代理' }}</dd>
             <dt>提卡价</dt>
             <dd>{{ money(current.n.unit_price) }}/小时</dd>
             <dt>余额</dt>

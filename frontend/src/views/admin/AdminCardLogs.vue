@@ -562,8 +562,8 @@ onMounted(() => load())
 /* ══ 时间列：等宽字体，禁止折行 ══ */
 .time-cell {
   font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  color: var(--text-secondary);
+  font-size: var(--fs-small);
+  color: var(--text-tertiary);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -571,6 +571,8 @@ onMounted(() => load())
 /* ══ 卡号列：等宽 ══ */
 .a-code-sm {
   font-family: var(--font-mono);
-  font-size: var(--fs-sm);
+  font-size: var(--fs-small);
+  color: var(--text-tertiary);
+  letter-spacing: 0;
 }
 </style>

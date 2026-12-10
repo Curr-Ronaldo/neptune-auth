@@ -217,8 +217,10 @@
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: var(--fs-body);
-  line-height: 1.5;
+  /* 对齐页面提示句（.fc-note）的观感：小一号、行高更松、颜色更柔 */
+  font-size: var(--fs-small);
+  line-height: 1.7;
+  letter-spacing: 0;
 }
 .a-table thead th {
   position: sticky;
@@ -227,10 +229,10 @@
   height: 36px;
   padding: 0 12px;
   text-align: left;
-  font-size: var(--fs-sm);
+  font-size: var(--fs-small);
   font-weight: 500;
   letter-spacing: 0;
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
   background: var(--bg-layout);
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
@@ -244,7 +246,7 @@
   padding: 0 12px;
   white-space: nowrap;
   border-bottom: 1px solid var(--a-line-faint);
-  color: var(--a-ink);
+  color: var(--text-secondary);
   vertical-align: middle;
 }
 .a-table tbody td:first-child { padding-left: 18px; }

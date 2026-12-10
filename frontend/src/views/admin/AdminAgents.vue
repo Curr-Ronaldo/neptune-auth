@@ -502,7 +502,7 @@ onBeforeUnmount(() => {
               <!-- 上级代理 -->
               <td>
                 <span v-if="a.parent_name" class="parent-pill">{{ a.parent_name }}</span>
-                <span v-else class="muted">—（总代理）</span>
+                <span v-else class="muted">—（超级管理员）</span>
               </td>
 
               <!-- 等级 -->

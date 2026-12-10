@@ -287,7 +287,7 @@ onBeforeUnmount(() => {
           <span class="org-strip" aria-hidden="true" />
           <span class="org-name">{{ x.n.username }}</span>
           <span class="org-meta">
-            <span class="org-leader">{{ x.n.parent_id == null ? '超级管理员' : '分代理' }}</span>
+            <span class="org-leader">{{ x.depth === 0 ? '超级管理员' : x.depth === 1 ? '总代理' : '分代理' }}</span>
             <span class="org-count">{{ x.n.cards }} 张</span>
           </span>
           <span
@@ -307,7 +307,7 @@ onBeforeUnmount(() => {
           <h2 class="org-card-title">{{ current.n.username }}</h2>
           <dl class="org-card-rows">
             <dt>类型</dt>
-            <dd>{{ current.n.parent_id == null ? '超级管理员' : '分代理' }}</dd>
+            <dd>{{ current.depth === 0 ? '超级管理员' : current.depth === 1 ? '总代理' : '分代理' }}</dd>
             <dt>提卡价</dt>
             <dd>{{ money(current.n.unit_price) }}/小时</dd>
             <dt>余额</dt>

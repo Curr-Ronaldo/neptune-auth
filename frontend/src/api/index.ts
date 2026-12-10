@@ -87,6 +87,10 @@ export interface AgentInfo {
   must_change_password: boolean
   last_login_time?: string
   created_at: string
+  /** 页面+操作级权限 key，如 cards:view；未配置时为全部 key */
+  perms?: string[]
+  /** true = 该代理未配置权限（默认全部允许） */
+  perms_default?: boolean
 }
 
 export interface CardType {

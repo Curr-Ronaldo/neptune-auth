@@ -247,6 +247,7 @@ watch(
   z-index: 1200;
   background: rgba(24, 24, 27, 0.28);
   display: flex;
+  justify-content: flex-end;
 }
 
 /* 左侧抽屉 */
@@ -257,8 +258,8 @@ watch(
   display: flex;
   flex-direction: column;
   background: var(--bg-container);
-  border-right: 1px solid var(--border);
-  box-shadow: 8px 0 32px rgba(24, 24, 27, 0.10);
+  border-left: 1px solid var(--border);
+  box-shadow: -8px 0 32px rgba(24, 24, 27, 0.10);
 }
 
 .perm-slide-enter-active,
@@ -275,7 +276,7 @@ watch(
 }
 .perm-slide-enter-from .perm-drawer,
 .perm-slide-leave-to .perm-drawer {
-  transform: translateX(-100%);
+  transform: translateX(100%);
 }
 
 /* 头部 */

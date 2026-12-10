@@ -9,6 +9,9 @@ const route = useRoute()
 const router = useRouter()
 
 const agent = ref<AgentInfo | null>(null)
+/** 当前代理的权限 key（perms_default=true 时表示"未配置，全部允许"） */
+const perms = ref<string[]>([])
+const permsDefault = ref(true)
 const collapsed = ref(false)
 const mobileOpen = ref(false)
 
@@ -161,10 +164,43 @@ const money = (v: number | undefined) => `¥${(Number(v) || 0).toFixed(2)}`
 async function loadAgent() {
   try {
     agent.value = await api.get<AgentInfo>('/api/v1/agent/me')
+    perms.value = agent.value?.perms ?? []
+    permsDefault.value = agent.value?.perms_default !== false
   } catch {
     // 401 已由全局处理器跳转
   }
 }
+
+/** 路由名 → 权限页面 key（与后端 AgentPermissionService 的目录一致） */
+const PAGE_KEY: Record<string, string> = {
+  dashboard: 'dashboard',
+  generate: 'generate',
+  cards: 'cards',
+  cardTypes: 'cardTypes',
+  batches: 'batches',
+  redeemOrders: 'redeemOrders',
+  recharge: 'recharge',
+  ledger: 'ledger',
+  logs: 'logs',
+}
+
+/** 有该页任意一个操作权限即显示入口 */
+function canPage(routeName: string): boolean {
+  if (permsDefault.value) return true
+  const key = PAGE_KEY[routeName]
+  if (!key) return true
+  return perms.value.some((p) => p.startsWith(key + ':'))
+}
+
+/** 按权限过滤后的菜单（无权限的页面直接不显示） */
+const visibleGroups = computed(() =>
+  groups
+    .map((g) => ({ ...g, items: g.items.filter((it) => canPage(it.name)) }))
+    .filter((g) => g.items.length > 0),
+)
+
+/** 顶部「生成卡密」按钮：需要生成权限 */
+const canGenerate = computed(() => canPage('generate'))
 
 function logout() {
   clearToken()
@@ -195,7 +231,7 @@ onBeforeUnmount(() => {
   <div class="shell" :class="{ 'is-collapsed': collapsed }">
     <!-- ── 侧栏 ─────────────────────────────────────────────── -->
     <aside class="sidebar" :class="{ 'is-mobile-open': mobileOpen }">
-      <SideNav badge="代理门户" :groups="groups" :collapsed="collapsed" @navigate="go">
+      <SideNav badge="代理门户" :groups="visibleGroups" :collapsed="collapsed" @navigate="go">
         <template #footer>
       <div class="sidebar-footer">
         <div
@@ -356,7 +392,7 @@ onBeforeUnmount(() => {
             </svg>
             <span>{{ money(agent?.balance) }}</span>
           </div>
-          <button class="btn btn-primary btn-sm" @click="go('generate')">
+          <button v-if="canGenerate" class="btn btn-primary btn-sm" @click="go('generate')">
             <span class="plus-circle">
               <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
                 <path d="M12 5v14M5 12h14" />

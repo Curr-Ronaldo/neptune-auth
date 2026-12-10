@@ -1,0 +1,213 @@
+package com.neptune.auth.controller;
+
+import com.neptune.auth.common.BusinessException;
+import com.neptune.auth.config.AuthInterceptor;
+import com.neptune.auth.service.CardService;
+import com.neptune.auth.service.CardTypeService;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 卡密与卡密类型接口（代理商侧）。
+ *
+ * GET  /api/v1/agent/card-types                卡密类型列表
+ * POST /api/v1/agent/card-types                新增卡密类型（自建天数）
+ * POST /api/v1/agent/generate                  生成卡密
+ * GET  /api/v1/agent/cards                     我的卡密
+ * GET  /api/v1/agent/generate-batches          生成批次
+ */
+@RestController
+@RequestMapping("/api/v1/agent")
+public class AgentCardController {
+
+    private final CardService cardService;
+    private final CardTypeService cardTypeService;
+
+    public AgentCardController(CardService cardService, CardTypeService cardTypeService) {
+        this.cardService = cardService;
+        this.cardTypeService = cardTypeService;
+    }
+
+    private static Long agentId(HttpServletRequest request) {
+        Object v = request.getAttribute(AuthInterceptor.ATTR_AGENT_ID);
+        if (v == null) {
+            throw new BusinessException("未登录", 401);
+        }
+        return (Long) v;
+    }
+
+    // ── 卡密类型 ────────────────────────────────────────────────────────────
+
+    @GetMapping("/card-types")
+    public Map<String, Object> cardTypes(HttpServletRequest request) {
+        return cardTypeService.list(agentId(request));
+    }
+
+    @PostMapping("/card-types")
+    public Map<String, Object> createCardType(@RequestBody Map<String, Object> body,
+                                              HttpServletRequest request) {
+        Long aid = agentId(request);
+        String name = str(body.get("name"));
+        String prefix = str(body.get("prefix"));
+        Integer days = intVal(body.get("duration_days"));
+        BigDecimal pointsPerDay = decVal(body.get("points_per_day"));
+        BigDecimal unitPrice = decVal(body.get("unit_price"));
+        String remark = str(body.get("remark"));
+        Object en = body.get("enabled");
+        boolean enabled = en == null || (en instanceof Boolean b ? b : !"0".equals(String.valueOf(en)) && !"false".equals(String.valueOf(en)));
+        return cardTypeService.create(aid, name, prefix, days, pointsPerDay, unitPrice, remark, enabled);
+    }
+
+    // ── 生成卡密 ────────────────────────────────────────────────────────────
+
+    @PostMapping("/card-types/toggle")
+    public Map<String, Object> toggleCardType(@RequestBody Map<String, Object> body,
+                                              HttpServletRequest request) {
+        Long aid = agentId(request);
+        Long id = longVal(body.get("id"));
+        if (id == null) {
+            throw new BusinessException("缺少 id");
+        }
+        Object raw = body.get("enabled");
+        boolean enabled = raw instanceof Boolean b ? b : longVal(raw) != null && longVal(raw) == 1L;
+        return cardTypeService.toggle(aid, id, enabled);
+    }
+
+    /**
+     * POST /api/v1/agent/card-types/update
+     * 修改自己创建的卡密类型（平台公共类型不可改）
+     */
+    @PostMapping("/card-types/update")
+    public Map<String, Object> updateCardType(@RequestBody Map<String, Object> body,
+                                              HttpServletRequest request) {
+        Long aid = agentId(request);
+        Long id = longVal(body.get("id"));
+        if (id == null) {
+            throw new BusinessException("缺少 id");
+        }
+        Boolean enabled = null;
+        Object en = body.get("enabled");
+        if (en != null) {
+            enabled = en instanceof Boolean b ? b : !"0".equals(String.valueOf(en)) && !"false".equals(String.valueOf(en));
+        }
+        return cardTypeService.update(
+                aid,
+                id,
+                str(body.get("name")),
+                str(body.get("prefix")),
+                intVal(body.get("duration_days")),
+                decVal(body.get("points_per_day")),
+                decVal(body.get("unit_price")),
+                str(body.get("remark")),
+                enabled);
+    }
+
+    @PostMapping("/generate")
+    public Map<String, Object> generate(@RequestBody Map<String, Object> body,
+                                        HttpServletRequest request) {
+        Long aid = agentId(request);
+        Long typeId = longVal(body.get("card_type_id"));
+        Integer count = intVal(body.get("count"));
+        if (typeId == null || count == null) {
+            throw new BusinessException("缺少 card_type_id 或 count");
+        }
+        String remark = str(body.get("remark"));
+        return cardService.generate(aid, typeId, count, remark);
+    }
+
+    // ── 卡密列表 ────────────────────────────────────────────────────────────
+
+    @GetMapping("/cards")
+    public Map<String, Object> cards(@RequestParam(defaultValue = "1") int page,
+                                     @RequestParam(name = "page_size", defaultValue = "10") int pageSize,
+                                     @RequestParam(name = "card_type_id", required = false) Long typeId,
+                                     @RequestParam(required = false) String status,
+                                     @RequestParam(required = false) String keyword,
+                                     @RequestParam(name = "batch_id", required = false) String batchId,
+                                     HttpServletRequest request) {
+        return cardService.listCards(agentId(request), page, pageSize, typeId, status, keyword, batchId);
+    }
+
+    // ── 批次列表 ────────────────────────────────────────────────────────────
+
+    @GetMapping("/generate-batches")
+    public Map<String, Object> batches(@RequestParam(defaultValue = "1") int page,
+                                       @RequestParam(name = "page_size", defaultValue = "10") int pageSize,
+                                       @RequestParam(required = false) Integer days,
+                                       @RequestParam(name = "card_type_id", required = false) String cardTypeId,
+                                       HttpServletRequest request) {
+        Long aid = agentId(request);
+        Long typeId = cardTypeId == null || cardTypeId.isBlank() ? null : longVal(cardTypeId);
+        return cardService.listBatches(aid, page, pageSize, days, typeId);
+    }
+
+    // ── 批量操作 ────────────────────────────────────────────────────────────
+
+    /**
+     * POST /api/v1/agent/cards/batch-action
+     * {"ids":[1,2,3], "action":"disable" | "enable" | "delete"}
+     */
+    @PostMapping("/cards/batch-action")
+    public Map<String, Object> batchAction(@RequestBody Map<String, Object> body,
+                                           HttpServletRequest request) {
+        Long aid = agentId(request);
+        String action = str(body.get("action"));
+        if (action == null || action.isBlank()) {
+            throw new BusinessException("缺少 action");
+        }
+        List<Long> ids = new ArrayList<>();
+        Object raw = body.get("ids");
+        if (raw instanceof List<?> list) {
+            for (Object o : list) {
+                Long v = longVal(o);
+                if (v != null) ids.add(v);
+            }
+        }
+        return cardService.batchAction(aid, ids, action);
+    }
+
+    // ── 工具 ────────────────────────────────────────────────────────────────
+
+    private static String str(Object o) {
+        return o == null ? null : String.valueOf(o);
+    }
+
+    private static Integer intVal(Object o) {
+        if (o == null) return null;
+        if (o instanceof Number n) return n.intValue();
+        try {
+            return Integer.parseInt(String.valueOf(o).trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static Long longVal(Object o) {
+        if (o == null) return null;
+        if (o instanceof Number n) return n.longValue();
+        try {
+            return Long.parseLong(String.valueOf(o).trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static BigDecimal decVal(Object o) {
+        if (o == null) return null;
+        try {
+            return new BigDecimal(String.valueOf(o).trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+}

@@ -1,0 +1,261 @@
+﻿# 验证后端自测脚本（批 1：账号有效期 / 充值 / 解绑 / 心跳续期 / 限流 / 版本公告）
+#
+# 用法（后端必须在跑）：
+#   powershell -File tools\auth_smoke.ps1
+#   powershell -File tools\auth_smoke.ps1 -BaseUrl http://127.0.0.1:8081
+#
+# 注意：
+# 1. 限流计数在服务端内存里，连跑两次可能撞上 429 —— 跑之前重启后端最稳。
+# 2. 会往库里写：smoke<时间> 测试账号（A/B/C 三个）、SMOKE-*-A/B 测试卡、兑换/解绑记录。
+# 3. 本文件必须带 UTF-8 BOM，否则 Windows PowerShell 5.1 按 GBK 读会把中文注释解析崩掉。
+
+param(
+    [string]$BaseUrl = 'http://127.0.0.1:8081',
+    [string]$MysqlExe = 'F:\EServer-data\childApp\server\mysql-8.0\bin\mysql.exe',
+    [string]$Db = 'neptune_auth'
+)
+
+$ErrorActionPreference = 'Stop'
+$script:pass = 0
+$script:fail = 0
+$tag = Get-Date -Format 'HHmmss'
+
+# ── HTTP ──────────────────────────────────────────────────────
+function Api {
+    param([string]$Method, [string]$Path, [hashtable]$Body)
+    $url = "$BaseUrl$Path"
+    try {
+        $req = [System.Net.HttpWebRequest]::Create($url)
+        $req.Method = $Method
+        $req.Timeout = 20000
+        $req.ReadWriteTimeout = 20000
+        $req.ContentType = 'application/json; charset=utf-8'
+        if ($Method -ne 'GET') {
+            $json = if ($Body) { $Body | ConvertTo-Json -Compress } else { '{}' }
+            $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
+            $req.ContentLength = $bytes.Length
+            $stream = $req.GetRequestStream()
+            $stream.Write($bytes, 0, $bytes.Length)
+            $stream.Close()
+        }
+        $resp = $null
+        try {
+            $resp = $req.GetResponse()
+        } catch [System.Net.WebException] {
+            $resp = $_.Exception.Response
+        }
+        if (-not $resp) { return @{ Status = 0; Body = @{ error = 'no response' } } }
+        $status = [int]$resp.StatusCode
+        $sr = New-Object System.IO.StreamReader($resp.GetResponseStream(), [System.Text.Encoding]::UTF8)
+        $text = $sr.ReadToEnd()
+        $sr.Close()
+        $resp.Close()
+        $parsed = $null
+        try { $parsed = $text | ConvertFrom-Json } catch { $parsed = New-Object psobject -Property @{ raw = $text } }
+        return @{ Status = $status; Body = $parsed }
+    } catch {
+        return @{ Status = 0; Body = New-Object psobject -Property @{ error = $_.Exception.Message } }
+    }
+}
+
+# ── MySQL ─────────────────────────────────────────────────────
+function Mysql {
+    param([string]$Query)
+    # mysql 会把 "Using a password on the command line" 写到 stderr，
+    # 在 $ErrorActionPreference='Stop' 下会被当成终止错误，这里局部放开并过滤掉。
+    $old = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = & $MysqlExe -h 127.0.0.1 -u root -proot --default-character-set=utf8mb4 -N -e "USE $Db; $Query" 2>&1
+        return @($out | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] })
+    } finally {
+        $ErrorActionPreference = $old
+    }
+}
+
+function Sql { param([string]$Query) Mysql $Query | Out-Null }
+
+# ── 断言 ──────────────────────────────────────────────────────
+function Check {
+    param([string]$Name, [bool]$Ok, [string]$Detail = '')
+    if ($Ok) {
+        $script:pass++
+        Write-Host ("  [PASS] {0}" -f $Name) -ForegroundColor Green
+    } else {
+        $script:fail++
+        Write-Host ("  [FAIL] {0}  {1}" -f $Name, $Detail) -ForegroundColor Red
+    }
+}
+
+function Section { param([string]$T) Write-Host "`n== $T" -ForegroundColor Cyan }
+
+function Brief { param($Body) return ($Body | ConvertTo-Json -Compress -Depth 4) }
+
+# ══ 准备测试数据 ══════════════════════════════════════════════
+$typeId = (Mysql "SELECT id FROM agent_card_type ORDER BY id LIMIT 1;" | Select-Object -First 1)
+if (-not $typeId) { throw '库里没有 agent_card_type，先建一个卡密类型' }
+$typeId = "$typeId".Trim()
+
+$cardA = "SMOKE-$tag-A"
+$cardB = "SMOKE-$tag-B"
+Sql "DELETE FROM agent_card WHERE code LIKE 'SMOKE-$tag-%';"
+Sql "INSERT INTO agent_card (card_type_id, agent_id, code, status, batch_id, duration_days, unit_price, points_cost, machine_code, redeemed_count, create_by) VALUES ($typeId, 1, '$cardA', 'unused', 'smoke', 30, 2.0, 30, '', 0, 'smoke'), ($typeId, 1, '$cardB', 'unused', 'smoke', 7, 2.0, 7, '', 0, 'smoke');"
+
+# 找一张"已激活但没充过账号"的老卡，用来验证"设备激活过的卡不能充账号"
+$oldCard = (Mysql "SELECT code FROM agent_card WHERE status = 'activated' AND (user_id IS NULL OR user_id = 0) AND code NOT LIKE 'SMOKE-%' ORDER BY id LIMIT 1;" | Select-Object -First 1)
+if ($oldCard) { $oldCard = "$oldCard".Trim() }
+
+$userA = "smoke${tag}a"
+$userB = "smoke${tag}b"
+$userC = "smoke${tag}c"
+$pwd = 'smoke123456'
+$hwidA = "SMOKE-HWID-$tag"
+
+Write-Host "账号 A=$userA B=$userB C=$userC / 机器码 $hwidA"
+Write-Host "卡 A=$cardA (30天) B=$cardB (7天) 老卡=$oldCard"
+
+# ══ 1 元信息 ═════════════════════════════════════════════════
+Section '1 元信息'
+$v = Api GET '/api/v1/client/version?soft=Neptune&v=1.0.0'
+Check 'GET /client/version 返回最新版本' ($v.Status -eq 200 -and $v.Body.latest) (Brief $v.Body)
+Check '心跳间隔已下发' ($v.Body.heartbeat_interval_ms -ge 1000) $v.Body.heartbeat_interval_ms
+$b = Api GET '/api/v1/client/bulletin'
+Check 'GET /client/bulletin' ($b.Status -eq 200 -and $b.Body.ok) (Brief $b.Body)
+
+# ══ 2 注册（带卡 = 注册即充值）═══════════════════════════════
+Section '2 注册'
+$r1 = Api POST '/api/v1/client/register' @{ username = $userA; password = $pwd; hwid = $hwidA; card = $cardA }
+Check 'register 带卡成功' ($r1.Body.ok -eq $true) (Brief $r1.Body)
+Check 'register 已把卡充进账号（expire_at 非空）' ($null -ne $r1.Body.expire_at) (Brief $r1.Body)
+$userIdA = $r1.Body.user_id
+Check 'repeat register 同名被拒' ((Api POST '/api/v1/client/register' @{ username = $userA; password = $pwd; hwid = $hwidA }).Status -ne 200)
+
+# ══ 3 登录 ═══════════════════════════════════════════════════
+Section '3 登录'
+$l1 = Api POST '/api/v1/client/login' @{ username = $userA; password = $pwd; hwid = $hwidA }
+Check 'login 成功' ($l1.Body.ok -eq $true) (Brief $l1.Body)
+Check 'login 返回账号有效期（remain_seconds > 0）' ($l1.Body.account.remain_seconds -gt 0) (Brief $l1.Body.account)
+Check 'login 返回 ttl_seconds（会话 TTL 可配）' ($l1.Body.ttl_seconds -gt 0) $l1.Body.ttl_seconds
+$sidA = $l1.Body.session_id
+
+# ══ 4 卡密充值 ═══════════════════════════════════════════════
+Section '4 卡密充值'
+$r2 = Api POST '/api/v1/client/recharge' @{ session_id = $sidA; code = $cardA; machine_code = $hwidA }
+Check '同一张卡重复充值被拒' ($r2.Status -ne 200) (Brief $r2.Body)
+
+$r3 = Api POST '/api/v1/client/recharge' @{ session_id = $sidA; code = $cardB; machine_code = $hwidA }
+Check '第二张卡充值成功' ($r3.Body.ok -eq $true) (Brief $r3.Body)
+Check '天数 = 卡面 7 天' ([int]$r3.Body.add_days -eq 7) $r3.Body.add_days
+if ($r3.Body.account_expire_before -and $r3.Body.account_expire_after) {
+    $delta = ([datetime]$r3.Body.account_expire_after - [datetime]$r3.Body.account_expire_before).TotalDays
+    Check '充值前后差值 = 7 天（天数叠加，不是覆盖）' ([math]::Abs($delta - 7) -lt 0.01) "delta=$delta"
+}
+
+if ($oldCard) {
+    $r4 = Api POST '/api/v1/client/recharge' @{ session_id = $sidA; code = $oldCard; machine_code = $hwidA }
+    Check '已用于设备激活的老卡不能充账号' ($r4.Status -ne 200) (Brief $r4.Body)
+} else {
+    Write-Host '  [SKIP] 库里没有"已激活未充账号"的老卡' -ForegroundColor Yellow
+}
+
+$r5 = Api POST '/api/v1/client/recharge' @{ username = $userA; password = 'wrong-password'; code = $cardB; machine_code = $hwidA }
+Check '错误密码不能充值（401）' ($r5.Status -eq 401) (Brief $r5.Body)
+
+# ══ 5 心跳续期 ═══════════════════════════════════════════════
+Section '5 心跳续期'
+$e1 = $null
+$monotonic = $true
+for ($i = 1; $i -le 3; $i++) {
+    Start-Sleep -Milliseconds 1100
+    $h = Api POST '/api/v1/client/heartbeat' @{ session_id = $sidA; hwid = $hwidA }
+    if ($h.Status -ne 200) { $monotonic = $false; Check "心跳第 $i 次失败" $false (Brief $h.Body); break }
+    $cur = [datetime]$h.Body.session_expire_at
+    if ($e1 -and $cur -le $e1) { $monotonic = $false }
+    $e1 = $cur
+}
+Check '心跳连续 3 次且 session_expire_at 单调递增（会话不再 30 分钟硬死）' $monotonic
+
+$h2 = Api POST '/api/v1/client/heartbeat' @{ session_id = $sidA; hwid = 'OTHER-MACHINE' }
+Check '心跳带错误机器码被拒（403）' ($h2.Status -eq 403) (Brief $h2.Body)
+
+# ══ 6 到期强制退出 ═══════════════════════════════════════════
+Section '6 到期语义'
+Sql "UPDATE client_user SET expire_time = DATE_SUB(NOW(), INTERVAL 1 DAY) WHERE id = $userIdA;"
+Sql "UPDATE agent_card SET expire_time = DATE_SUB(NOW(), INTERVAL 1 DAY) WHERE user_id = $userIdA;"
+$h3 = Api POST '/api/v1/client/heartbeat' @{ session_id = $sidA; hwid = $hwidA }
+Check '账号到期 → 401 + force_exit=true + reason=expired' ($h3.Status -eq 401 -and $h3.Body.force_exit -eq $true -and $h3.Body.reason -eq 'expired') (Brief $h3.Body)
+Sql "UPDATE client_user SET expire_time = DATE_ADD(NOW(), INTERVAL 30 DAY) WHERE id = $userIdA;"
+Sql "UPDATE agent_card SET expire_time = DATE_ADD(NOW(), INTERVAL 30 DAY) WHERE user_id = $userIdA;"
+
+# ══ 7 解绑 ═══════════════════════════════════════════════════
+Section '7 解绑'
+$l2 = Api POST '/api/v1/client/login' @{ username = $userA; password = $pwd; hwid = $hwidA }
+$sid2 = $l2.Body.session_id
+Check '到期恢复后能重新登录' ($l2.Body.ok -eq $true) (Brief $l2.Body)
+
+$u1 = Api POST '/api/v1/client/unbind' @{ username = $userA; password = $pwd }
+Check '在线时解绑 → 409 拒绝' ($u1.Status -eq 409) (Brief $u1.Body)
+
+Api POST '/api/v1/client/logout' @{ session_id = $sid2; reason = 'smoke' } | Out-Null
+$u2 = Api POST '/api/v1/client/unbind' @{ username = $userA; password = $pwd }
+Check '离线后解绑成功' ($u2.Body.ok -eq $true) (Brief $u2.Body)
+Check '解绑后剩余次数 0' ([int]$u2.Body.unbind_left -eq 0) $u2.Body.unbind_left
+Check '解绑释放了卡上的机器码' ([int]$u2.Body.released_cards -ge 1) $u2.Body.released_cards
+
+$newHwid = "SMOKE-NEW-HWID-$tag"
+$l3 = Api POST '/api/v1/client/login' @{ username = $userA; password = $pwd; hwid = $newHwid }
+Check '解绑后新机器可登录' ($l3.Body.ok -eq $true) (Brief $l3.Body)
+if ($l3.Body.session_id) { Api POST '/api/v1/client/logout' @{ session_id = $l3.Body.session_id; reason = 'smoke' } | Out-Null }
+
+$u3 = Api POST '/api/v1/client/unbind' @{ username = $userA; password = $pwd }
+Check '配额用完后解绑被拒（403）' ($u3.Status -eq 403) (Brief $u3.Body)
+
+# ══ 8 改密（超级密码，用独立账号 B，避免撞上 A 的限流计数）═══
+Section '8 改密'
+$regB = Api POST '/api/v1/client/register' @{ username = $userB; password = $pwd; hwid = "SMOKE-HWID-B-$tag" }
+Check '账号 B 注册成功' ($regB.Body.ok -eq $true) (Brief $regB.Body)
+
+$p1 = Api POST '/api/v1/client/password' @{ username = $userB; super_password = $pwd; new_password = 'smoke654321' }
+Check '用超级密码改密成功' ($p1.Body.ok -eq $true) (Brief $p1.Body)
+
+$lb1 = Api POST '/api/v1/client/login' @{ username = $userB; password = 'smoke654321'; hwid = "SMOKE-HWID-B-$tag" }
+Check '新登录密码可用' ($lb1.Body.ok -eq $true) (Brief $lb1.Body)
+if ($lb1.Body.session_id) { Api POST '/api/v1/client/logout' @{ session_id = $lb1.Body.session_id; reason = 'smoke' } | Out-Null }
+
+$lb2 = Api POST '/api/v1/client/login' @{ username = $userB; password = $pwd; hwid = "SMOKE-HWID-B-$tag" }
+Check '旧登录密码失效（401）' ($lb2.Status -eq 401) (Brief $lb2.Body)
+
+$p2 = Api POST '/api/v1/client/password' @{ username = $userB; super_password = 'wrong-super'; new_password = 'smoke111222' }
+Check '错误超级密码被拒（401）' ($p2.Status -eq 401) (Brief $p2.Body)
+
+$p3 = Api POST '/api/v1/client/password' @{ username = $userB; super_password = $pwd; new_password = $pwd }
+Check '超级密码本身不变（改密不影响 super_password）' ($p3.Body.ok -eq $true) (Brief $p3.Body)
+
+# ══ 9 限流（独立账号 C）══════════════════════════════════════
+Section '9 限流'
+$regC = Api POST '/api/v1/client/register' @{ username = $userC; password = $pwd; hwid = "SMOKE-HWID-C-$tag" }
+Check '账号 C 注册成功' ($regC.Body.ok -eq $true) (Brief $regC.Body)
+
+$blocked = $false
+$codes = @()
+for ($i = 1; $i -le 10; $i++) {
+    $x = Api POST '/api/v1/client/login' @{ username = $userC; password = 'definitely-wrong'; hwid = "SMOKE-HWID-C-$tag" }
+    $codes += $x.Status
+    if ($x.Status -eq 429) { $blocked = $true; break }
+}
+Check '同账号连续错密码会触发 429' $blocked ($codes -join ',')
+
+# ══ 10 老接口回归 ════════════════════════════════════════════
+Section '10 老接口回归'
+$ag = Api POST '/api/v1/agent/login' @{ username = 'admin'; password = 'admin123' }
+Check '代理登录未受影响' ($ag.Body.ok -eq $true) (Brief $ag.Body)
+$ad = Api POST '/api/v1/admin/auth/login' @{ username = 'superadmin'; password = 'Admin@123' }
+Check '管理员登录未受影响' ($ad.Body.ok -eq $true) (Brief $ad.Body)
+$st = Api GET '/api/v1/client/status?code=NOPE'
+Check '卡密查询未受影响（不存在 → 404）' ($st.Status -eq 404) (Brief $st.Body)
+$hb = Api POST '/api/v1/client/heartbeat' @{ session_id = 'not-exist'; hwid = 'x' }
+Check '无效会话心跳 → 401' ($hb.Status -eq 401) (Brief $hb.Body)
+
+# ══ 汇总 ════════════════════════════════════════════════════
+Write-Host ("`n===== PASS {0} / FAIL {1} =====" -f $script:pass, $script:fail) -ForegroundColor $(if ($script:fail) { 'Red' } else { 'Green' })
+if ($script:fail -gt 0) { exit 1 }

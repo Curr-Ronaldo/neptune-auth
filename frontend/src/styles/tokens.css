@@ -1,0 +1,510 @@
+/* ============================================================================
+   Neptune 设计系统 —— Codex / 代码编辑器面板风格
+   ----------------------------------------------------------------------------
+   规则：灰度体系 + 单一蓝色强调 + 4px 圆角 + 细分割线 + 极弱阴影 + 120ms 过渡
+   字体：Inter（界面）+ JetBrains Mono（卡密/ID/日志/数值）
+   禁止：玻璃拟态、霓虹、渐变、大圆角、发光、放大动画
+   ========================================================================== */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap');
+
+:root {
+  /* ── 颜色（实测）──────────────────────────────────────────────────── */
+  --bg-layout: #fafafa;
+  --bg-container: #ffffff;
+  --bg-elevated: #ffffff;
+  --bg-muted: #f4f4f5;
+  --bg-hover: rgba(0, 0, 0, 0.04);
+
+  --text-primary: #18181b;
+  --text-secondary: #52525b;
+  /* ⚠️ 用途限定：3.45:1，达「次要文字 ≥3:1」，未达正文 4.5:1。
+     只许用于标签、时间戳、辅助说明、占位符；禁止承载正文或关键信息。 */
+  --text-tertiary: #71717a;
+  --text-inverse: #ffffff;
+
+  /* 边界线：主边界（侧栏/顶栏/分组）用 --border，卡片内细分隔用 --border-subtle */
+  --border: #e4e4e7;
+  --border-strong: #d4d4d8;
+  --border-subtle: #ececee;
+
+  --primary: #18181b;
+  --primary-hover: #27272a;
+  --primary-active: #09090b;
+
+  /* 反相面层：深色卡片头（充值资金卡 / 卡密类型卡头）
+     独立于 --primary，因为 --primary 在暗色主题会反相成白色 */
+  --surface-inverse: #17181a;
+  --border-inverse: rgba(255, 255, 255, 0.14);
+
+  --fill-hover: rgba(0, 0, 0, 0.06);
+  --fill-active: rgba(0, 0, 0, 0.12);
+
+  /* 状态色 */
+  --success: #16a34a;
+  --success-bg: rgba(34, 197, 94, 0.1);
+  --info: #2563eb;
+  --info-bg: rgba(37, 99, 235, 0.1);
+  --warning: #d97706;
+  --warning-bg: rgba(234, 179, 8, 0.1);
+  --danger: #dc2626;
+  --danger-bg: rgba(239, 68, 68, 0.1);
+  --neutral: #9ca3af;
+  --neutral-bg: rgba(156, 163, 175, 0.1);
+
+  /* ── 圆角（实测分布：999px / 14px / 10px / 9px / 6px）────────────── */
+  --radius-chip: 999px;
+  --radius-pill: 999px;
+  --radius-card: 10px;
+  --radius-control: 8px;
+  --radius-small: 6px;
+  --radius-tiny: 4px;
+
+  /* ── 字体 ──────────────────────────────────────────────────────────── */
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Display",
+    "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, Monaco, monospace;
+
+  /* 字号（实测：标题 22 / 主数字 32 / 卡片数字 23-30 / 正文 14 / 小字 12） */
+  --fs-digit-xl: 32px;
+  --fs-digit-lg: 26px;
+  --fs-digit-md: 22px;
+  --fs-title: 21px;
+  --fs-subtitle: 16px;
+  --fs-body: 13.5px;
+  --fs-md: 14px;
+  --fs-lg: 17px;
+  --fs-caption: 12.5px;
+  --fs-small: 11.5px;
+
+  /* ── 尺寸（实测：侧栏 268 / 卡片 padding 20-22 / 导航项 36）──────── */
+  --sidebar-width: 220px;
+  --card-pad-x: 18px;
+  --card-pad-y: 16px;
+  --card-gap: 16px;
+  --nav-item-h: 28px;
+  --button-h: 28px;
+  --button-h-major: 32px;
+  --input-h: 28px;
+
+  /* ── 阴影（实测双层极淡）─────────────────────────────────────────── */
+  /* Codex：卡片无阴影，只靠 1px 边框分离 */
+  --shadow-card: none;
+  --shadow-float: 0 2px 8px rgba(24, 24, 27, 0.06);
+  --shadow-dialog: 0 4px 16px rgba(24, 24, 27, 0.1);
+  --shadow-pop: 0 4px 12px rgba(24, 24, 27, 0.08);
+  /** 外观面板这类更高的浮层 */
+  --shadow-pop-lg: 0 6px 18px rgba(24, 24, 27, 0.1);
+  /** 侧栏选中项：靠底色+左条，不用阴影 */
+  --shadow-nav-active: none;
+  /** 分段控件选中项 */
+  --shadow-seg: 0 1px 2px rgba(24, 24, 27, 0.06);
+  /** 登录卡片 */
+  --shadow-login-card: 0 2px 12px rgba(24, 24, 27, 0.06);
+
+  /* ── 间距刻度（density 8：8–32px 主导，dashboard 紧凑档）─────────── */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+
+  /* ── 焦点环（键盘可达性，2px 描边 + 2px 间隙）────────────────────── */
+  --focus-ring: #2563eb;
+  --focus-ring-width: 1.5px;
+  --focus-ring-offset: 1px;
+  /* 输入框聚焦时的柔光 */
+  --focus-halo: rgba(37, 99, 235, 0.12);
+  --focus-halo-neutral: rgba(0, 0, 0, 0.04);
+
+  /* ── 面层（支撑硬编码色值替换）───────────────────────────────────── */
+  --surface-soft: #fcfcfd;
+  --surface-subtle: #f4f4f5;
+  --surface-sunken: #f0f0f1;
+  --surface-sunken-strong: #e4e4e7;
+  --surface-tint-info: #eff4ff;
+  --surface-tint-success: #f2fbf5;
+  --surface-tint-warning: #fffbf0;
+  --surface-tint-danger: #fdf3f2;
+  --surface-tint-blue: #eff6ff;
+  --surface-tint-blue-strong: #e6eeff;
+  --surface-hover: #f4f4f5;
+  --surface-row-hover: #fafafa;
+  --surface-row-selected: #f5f8ff;
+
+  /* ── 卡片描边（略强于 --border-subtle）───────────────────────────── */
+  --border-card: #e4e4e7;
+  --border-pop: #e4e4e7;
+  /** 状态胶囊描边：与 tint 底色配套，比正文色淡 */
+  --border-success: #c8ebd4;
+  --border-info: #cadcfd;
+  --border-warning: #f6e4b0;
+  --border-danger: #f8d7d4;
+  /** 统计卡片的成功态细描边 */
+  --border-success-soft: #d6ebdc;
+  /** 危险角标背景 */
+  --badge-danger-bg: #fbe4e2;
+
+  /* ── 状态文字色（比状态底色更深，保证 pill 文字 ≥4.5:1）──────────── */
+  --success-text: #15803d;
+  --info-text: #1d4ed8;
+  --warning-text: #a16207;
+  --danger-text: #b8332b;
+  --danger-text-strong: #b91c1c;
+  /** 危险操作高亮（退出登录等）比 danger-text 略亮 */
+  --danger-text-bright: #e8443b;
+  --neutral-text: #6b7280;
+  /** 主按钮上的文字（Vento 实测是 #f8f8f8 而非纯白） */
+  --btn-primary-text: #f8f8f8;
+  --accent-blue: #2563eb;
+  /** 开关开启态：比 --info 亮一档，对齐 Codex */
+  --switch-on: #3b82f6;
+  --switch-on-hover: #2f7af0;
+  --accent-blue-hover: #1d4ed8;
+  --accent-blue-soft: #a8c6f5;
+  --accent-green: #16a34a;
+  --accent-amber: #d97706;
+  --accent-gold: #e8c060;
+  --accent-gold-soft: #f2ecdd;
+
+  /* ── 深色卡内部的白色层级（充值卡/卡密类型卡头）─────────────────── */
+  --on-dark-strong: #ffffff;
+  --on-dark-medium: rgba(255, 255, 255, 0.9);
+  --on-dark-soft: rgba(255, 255, 255, 0.72);
+  --on-dark-faint: rgba(255, 255, 255, 0.55);
+  --on-dark-ghost: rgba(255, 255, 255, 0.4);
+  --on-dark-surface: rgba(255, 255, 255, 0.06);
+  --on-dark-surface-hover: rgba(255, 255, 255, 0.12);
+  --on-dark-border: rgba(255, 255, 255, 0.18);
+  --on-dark-badge: rgba(255, 255, 255, 0.16);
+
+  /* ── 骨架屏 / 滚动条 / Toast ─────────────────────────────────────── */
+  --skeleton-shine: #e8e8e8;
+  --scrollbar-thumb: rgba(0, 0, 0, 0.1);
+  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.2);
+  --toast-success-bg: #f0fdf4;
+  --toast-success-border: #bbf7d0;
+  --toast-danger-bg: #fef2f2;
+  --toast-danger-border: #fecaca;
+
+  /* ── 遮罩 ─────────────────────────────────────────────────────────── */
+  --overlay-soft: rgba(0, 0, 0, 0.26);
+  --overlay: rgba(0, 0, 0, 0.28);
+  --overlay-strong: rgba(0, 0, 0, 0.32);
+
+  /* ── 动效时长（skill: Subtle 档 150–400ms）───────────────────────── */
+  --dur-fast: 0.12s;
+  --dur-base: 0.12s;
+  --dur-slow: 0.16s;
+  --ease-standard: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* ── 基础重置 ─────────────────────────────────────────────────────────── */
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  background: var(--bg-layout);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: var(--fs-body);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  font-variant-numeric: tabular-nums;
+}
+
+button {
+  font-family: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+  color: inherit;
+  padding: 0;
+}
+
+input,
+select,
+textarea {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* ── 键盘焦点环（全局基线）──────────────────────────────────────────────
+   鼠标点击不显示，Tab 键导航显示。禁止单独用 outline: none 抹掉焦点。 */
+:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+  border-radius: var(--radius-small);
+}
+
+/* 输入类控件用柔光替代硬描边，避免和自身 border 打架 */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* ── 通用工具类 ───────────────────────────────────────────────────────── */
+.mono {
+  font-family: var(--font-mono);
+}
+
+/* 长 token（卡密 / 订单号 / 邮箱承载的机器码）不撑破容器 */
+.break-token {
+  word-break: break-all;
+  overflow-wrap: anywhere;
+}
+
+/* 单行截断，配合父级 min-width: 0 使用 */
+.truncate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 多行截断 */
+.clamp-2 {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 可收缩的胶囊文字容器（chip/badge 内长文本用） */
+.chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.text-secondary {
+  color: var(--text-secondary);
+}
+
+.text-tertiary {
+  color: var(--text-tertiary);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+}
+
+.row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.gap-6 { gap: 6px; }
+.gap-8 { gap: 8px; }
+.gap-12 { gap: 12px; }
+.gap-16 { gap: 16px; }
+
+/* ── 滚动条（Vento 风格：细、淡）────────────────────────────────────── */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb);
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
+}
+
+/* ── 动效降级：用户要求减少动效时关掉装饰性动画 ────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* 骨架屏不再闪烁，显示静态底色 */
+  .skeleton {
+    animation: none !important;
+    background: var(--bg-muted) !important;
+  }
+}
+
+/* ============================================================================
+   主题切换：明暗外观 / 主题色 / 背景色调
+   由 AppLayout 的外观面板写入 <html> 的 data-* 属性
+   ========================================================================== */
+
+/* ── 暗色外观 ─────────────────────────────────────────────── */
+[data-theme='dark'] {
+  /* 底色与卡片只差一档，靠边框分离——避免卡片像灰块 */
+  --bg-layout: #090a0d;
+  --bg-container: #0f1014;
+  --bg-elevated: #131418;
+  --bg-muted: #16171c;
+  --bg-hover: rgba(255, 255, 255, 0.06);
+
+  /* 正文雪白 */
+  --text-primary: #f7f7fa;
+  --text-secondary: #b6b6c0;
+  --text-tertiary: #82828d;
+  --text-inverse: #090a0d;
+
+  --border: #292a32;
+  --border-strong: #3b3c46;
+  --border-subtle: #1e1f26;
+  --border-card: rgba(255, 255, 255, 0.09);
+  --border-pop: rgba(255, 255, 255, 0.08);
+
+  --fill-hover: rgba(255, 255, 255, 0.07);
+  --fill-active: rgba(255, 255, 255, 0.13);
+
+  /* 主按钮反相：白底 + 深字（对齐 Vento 深色主题） */
+  --primary: #f0f0f4;
+  --primary-hover: #ffffff;
+  --primary-active: #d9d9e0;
+  --btn-primary-text: #0a0b0e;
+
+  /* 暗色下反相面比卡片更深，仍与页面可区分 */
+  --surface-inverse: #05060a;
+  --border-inverse: rgba(255, 255, 255, 0.1);
+
+  /* 面层同步压深 */
+  --surface-soft: #121317;
+  --surface-subtle: #17181d;
+  --surface-sunken: #1b1c22;
+  --surface-sunken-strong: #23242b;
+  --surface-tint-info: rgba(37, 99, 235, 0.15);
+  --surface-tint-success: rgba(34, 197, 94, 0.14);
+  --surface-tint-warning: rgba(234, 179, 8, 0.14);
+  --surface-tint-danger: rgba(239, 68, 68, 0.14);
+  --surface-tint-blue: rgba(37, 99, 235, 0.16);
+  --surface-tint-blue-strong: rgba(37, 99, 235, 0.24);
+  --surface-hover: rgba(255, 255, 255, 0.06);
+  --surface-row-hover: rgba(255, 255, 255, 0.035);
+  --surface-row-selected: rgba(37, 99, 235, 0.13);
+
+  --border-success: rgba(34, 197, 94, 0.3);
+  --border-info: rgba(37, 99, 235, 0.3);
+  --border-warning: rgba(234, 179, 8, 0.3);
+  --border-danger: rgba(239, 68, 68, 0.3);
+  --border-success-soft: rgba(34, 197, 94, 0.22);
+  --badge-danger-bg: rgba(239, 68, 68, 0.2);
+
+  /* 状态文字：暗底提亮 */
+  --success-text: #56e08a;
+  --info-text: #85b4ff;
+  --warning-text: #fcc63d;
+  --danger-text: #ff9a91;
+  --danger-text-strong: #ffada5;
+  --danger-text-bright: #ff8578;
+  --neutral-text: #a4a4ae;
+
+  --focus-halo: rgba(96, 155, 255, 0.26);
+  --focus-halo-neutral: rgba(255, 255, 255, 0.09);
+  --focus-ring: #5b9bff;
+
+  /* 滚动条 / 骨架 / Toast */
+  --skeleton-shine: #22232a;
+  --scrollbar-thumb: rgba(255, 255, 255, 0.14);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.24);
+  --toast-success-bg: rgba(34, 197, 94, 0.15);
+  --toast-success-border: rgba(34, 197, 94, 0.34);
+  --toast-danger-bg: rgba(239, 68, 68, 0.15);
+  --toast-danger-border: rgba(239, 68, 68, 0.34);
+
+  /* 遮罩 */
+  --overlay-soft: rgba(0, 0, 0, 0.6);
+  --overlay: rgba(0, 0, 0, 0.66);
+  --overlay-strong: rgba(0, 0, 0, 0.74);
+
+  /* 阴影：暗色下加深 */
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32), 0 2px 4px rgba(0, 0, 0, 0.2);
+  --shadow-float: 0 4px 12px rgba(0, 0, 0, 0.45), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-dialog: 0 12px 32px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.36);
+  --shadow-pop: 0 0 0 0.5px rgba(255, 255, 255, 0.07), 0 12px 32px rgba(0, 0, 0, 0.55),
+    0 2px 8px rgba(0, 0, 0, 0.36);
+}
+
+/* ── 主题色（默认黑，其余为彩色强调）────────────────────────── */
+[data-accent='blue'] {
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-active: #1e40af;
+}
+
+[data-accent='sky'] {
+  --primary: #0ea5e9;
+  --primary-hover: #0284c7;
+  --primary-active: #0369a1;
+}
+
+[data-accent='teal'] {
+  --primary: #14b8a6;
+  --primary-hover: #0d9488;
+  --primary-active: #0f766e;
+}
+
+[data-accent='emerald'] {
+  --primary: #10b981;
+  --primary-hover: #059669;
+  --primary-active: #047857;
+}
+
+[data-accent='amber'] {
+  --primary: #f59e0b;
+  --primary-hover: #d97706;
+  --primary-active: #b45309;
+}
+
+/* ── 背景色调 ─────────────────────────────────────────────── */
+[data-bg='cool'] {
+  --bg-layout: #f4f7f9;
+  --bg-muted: #eef2f4;
+}
+
+[data-bg='olive'] {
+  --bg-layout: #f7f7f3;
+  --bg-muted: #f1f1ea;
+}
+
+[data-bg='moss'] {
+  --bg-layout: #f4f7f5;
+  --bg-muted: #ecf1ee;
+}
+
+[data-bg='sand'] {
+  --bg-layout: #faf8f4;
+  --bg-muted: #f3f0e9;
+}

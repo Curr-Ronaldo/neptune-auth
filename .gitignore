@@ -1,0 +1,34 @@
+# ── 构建产物 ────────────────────────────────────────────
+backend/target/
+frontend/node_modules/
+frontend/dist/
+
+# ── 运行期数据（绝对不要进仓库）────────────────────────
+# backend/_dbdump 里是 mysqldump 全量导出：真实用户名、bcrypt 哈希、卡密、IP
+# backend/logs 里有登录失败记录和客户端机器码
+backend/_dbdump/
+backend/logs/
+*.log
+
+# ── 本地备份（不是源码，删了可以重建）─────────────────
+frontend/_src_backup_*/
+backend/_src_backup_*/
+
+# ── 素材与未启用页面 ──────────────────────────────────
+_screenshots/
+_unused_views/
+
+# ── 密钥（验证签名私钥，泄露等于授权被伪造）───────────
+backend/keys/
+*.pem
+*.p12
+*.jks
+
+# ── 编辑器 / 系统 ─────────────────────────────────────
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+*.tmp
+*.tmpdir/

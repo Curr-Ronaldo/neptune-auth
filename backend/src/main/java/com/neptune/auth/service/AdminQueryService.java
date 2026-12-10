@@ -1,0 +1,323 @@
+package com.neptune.auth.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.neptune.auth.common.BusinessException;
+import com.neptune.auth.domain.entity.Agent;
+import com.neptune.auth.domain.entity.AgentCard;
+import com.neptune.auth.domain.entity.AgentCardType;
+import com.neptune.auth.domain.entity.AgentGenerateBatch;
+import com.neptune.auth.domain.entity.AgentRechargeCode;
+import com.neptune.auth.domain.entity.AgentRedeemOrder;
+import com.neptune.auth.mapper.AgentCardMapper;
+import com.neptune.auth.mapper.AgentCardTypeMapper;
+import com.neptune.auth.mapper.AgentGenerateBatchMapper;
+import com.neptune.auth.mapper.AgentMapper;
+import com.neptune.auth.mapper.AgentRechargeCodeMapper;
+import com.neptune.auth.mapper.AgentRedeemOrderMapper;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * 管理端只读查询：卡密、批次、领取记录、验证日志、在线会话。
+ */
+@Service
+public class AdminQueryService {
+
+    private final AgentMapper agentMapper;
+    private final AgentCardMapper cardMapper;
+    private final AgentCardTypeMapper typeMapper;
+    private final AgentGenerateBatchMapper batchMapper;
+    private final AgentRedeemOrderMapper redeemMapper;
+    private final AgentRechargeCodeMapper codeMapper;
+
+    public AdminQueryService(AgentMapper agentMapper,
+                             AgentCardMapper cardMapper,
+                             AgentCardTypeMapper typeMapper,
+                             AgentGenerateBatchMapper batchMapper,
+                             AgentRedeemOrderMapper redeemMapper,
+                             AgentRechargeCodeMapper codeMapper) {
+        this.agentMapper = agentMapper;
+        this.cardMapper = cardMapper;
+        this.typeMapper = typeMapper;
+        this.batchMapper = batchMapper;
+        this.redeemMapper = redeemMapper;
+        this.codeMapper = codeMapper;
+    }
+
+    private Map<Long, String> agentNames() {
+        return agentMapper.selectList(new LambdaQueryWrapper<>()).stream()
+                .collect(Collectors.toMap(Agent::getId, Agent::getUsername, (a, b) -> a, LinkedHashMap::new));
+    }
+
+    // ══ 全网卡密 ══════════════════════════════════════════════════
+
+    public Map<String, Object> cards(int page, int pageSize, String keyword, String status,
+                                     Long agentId, Long typeId, String batchId) {
+        LambdaQueryWrapper<AgentCard> qw = new LambdaQueryWrapper<>();
+        if (keyword != null && !keyword.isBlank()) {
+            String k = keyword.trim();
+            qw.and(w -> w.like(AgentCard::getCode, k)
+                    .or().like(AgentCard::getMachineCode, k));
+        }
+        if (status != null && !status.isBlank() && !"all".equals(status)) {
+            if ("expiring".equals(status)) {
+                qw.eq(AgentCard::getStatus, "activated")
+                        .lt(AgentCard::getExpireTime, LocalDateTime.now().plusDays(3))
+                        .gt(AgentCard::getExpireTime, LocalDateTime.now());
+            } else {
+                qw.eq(AgentCard::getStatus, status);
+            }
+        }
+        if (agentId != null) qw.eq(AgentCard::getAgentId, agentId);
+        if (typeId != null) qw.eq(AgentCard::getCardTypeId, typeId);
+        if (batchId != null && !batchId.isBlank()) qw.eq(AgentCard::getBatchId, batchId);
+        qw.orderByDesc(AgentCard::getCreateTime);
+
+        IPage<AgentCard> p = cardMapper.selectPage(new Page<>(page, pageSize), qw);
+        Map<Long, String> agents = agentNames();
+        Map<Long, String> types = typeMapper.selectList(new LambdaQueryWrapper<>()).stream()
+                .collect(Collectors.toMap(AgentCardType::getId, AgentCardType::getName, (a, b) -> a, LinkedHashMap::new));
+        LocalDateTime now = LocalDateTime.now();
+
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (AgentCard c : p.getRecords()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", c.getId());
+            m.put("code", c.getCode());
+            m.put("status", c.getStatus());
+            m.put("agent_id", c.getAgentId());
+            m.put("agent_name", agents.getOrDefault(c.getAgentId(), "#" + c.getAgentId()));
+            m.put("type_name", types.getOrDefault(c.getCardTypeId(), "—"));
+            m.put("batch_id", c.getBatchId());
+            m.put("duration_days", c.getDurationDays());
+            m.put("unit_price", c.getUnitPrice());
+            m.put("machine_code", c.getMachineCode());
+            m.put("user_id", c.getUserId());
+            m.put("activated_time", c.getActivatedTime());
+            m.put("expire_time", c.getExpireTime());
+            m.put("last_redeem_time", c.getLastRedeemTime());
+            m.put("disabled_reason", c.getDisabledReason());
+            m.put("disabled_by", c.getDisabledBy());
+            m.put("create_time", c.getCreateTime());
+            m.put("alive", c.getExpireTime() != null && c.getExpireTime().isAfter(now)
+                    && "activated".equals(c.getStatus()));
+            items.add(m);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("items", items);
+        out.put("total", p.getTotal());
+        return out;
+    }
+
+    // ══ 卡密类型（平台级）════════════════════════════════════════
+
+    public Map<String, Object> cardTypes(String keyword) {
+        LambdaQueryWrapper<AgentCardType> qw = new LambdaQueryWrapper<>();
+        if (keyword != null && !keyword.isBlank()) {
+            qw.and(w -> w.like(AgentCardType::getName, keyword.trim())
+                    .or().like(AgentCardType::getPrefix, keyword.trim()));
+        }
+        qw.orderByAsc(AgentCardType::getSortOrder).orderByAsc(AgentCardType::getId);
+
+        Map<Long, String> agents = agentNames();
+        List<AgentCardType> all = typeMapper.selectList(qw);
+
+        // 每个类型下的卡的库存
+        Map<Long, Long> stockMap = new LinkedHashMap<>();
+        for (AgentCard c : cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
+                .eq(AgentCard::getStatus, "unused"))) {
+            stockMap.merge(c.getCardTypeId(), 1L, Long::sum);
+        }
+
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (AgentCardType t : all) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", t.getId());
+            m.put("agent_id", t.getAgentId());
+            m.put("creator", t.getAgentId() == null || t.getAgentId() == 0
+                    ? "平台" : agents.getOrDefault(t.getAgentId(), "#" + t.getAgentId()));
+            m.put("name", t.getName());
+            m.put("prefix", t.getPrefix());
+            m.put("duration_days", t.getDurationDays());
+            m.put("points_per_day", t.getPointsPerDay());
+            m.put("unit_price", t.getUnitPrice());
+            m.put("original_price", t.getOriginalPrice());
+            m.put("enabled", t.getEnabled());
+            m.put("remark", t.getRemark());
+            m.put("sort_order", t.getSortOrder());
+            m.put("stock", stockMap.getOrDefault(t.getId(), 0L));
+            m.put("create_time", t.getCreateTime());
+
+            // 与代理端 CardTypeService.toMap 保持一致：整卡价 = 单价 × 天数 × 24 小时
+            if (t.getDurationDays() != null && t.getUnitPrice() != null) {
+                java.math.BigDecimal days = java.math.BigDecimal.valueOf(t.getDurationDays());
+                java.math.BigDecimal hours = days.multiply(java.math.BigDecimal.valueOf(24));
+                m.put("price", t.getUnitPrice().multiply(hours)
+                        .setScale(2, java.math.RoundingMode.HALF_UP));
+                if (t.getOriginalPrice() != null) {
+                    m.put("original_total", t.getOriginalPrice().multiply(hours)
+                            .setScale(2, java.math.RoundingMode.HALF_UP));
+                }
+                if (t.getPointsPerDay() != null) {
+                    m.put("points_cost", t.getPointsPerDay()
+                            .multiply(java.math.BigDecimal.valueOf(24))
+                            .multiply(days)
+                            .setScale(2, java.math.RoundingMode.HALF_UP));
+                }
+            }
+            items.add(m);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("items", items);
+        out.put("total", items.size());
+        return out;
+    }
+
+    // ══ 生成批次 ══════════════════════════════════════════════════
+
+    public Map<String, Object> batches(int page, int pageSize, Long agentId, String batchId) {
+        LambdaQueryWrapper<AgentGenerateBatch> qw = new LambdaQueryWrapper<>();
+        if (agentId != null) qw.eq(AgentGenerateBatch::getAgentId, agentId);
+        if (batchId != null && !batchId.isBlank()) qw.eq(AgentGenerateBatch::getBatchId, batchId);
+        qw.orderByDesc(AgentGenerateBatch::getCreateTime);
+
+        IPage<AgentGenerateBatch> p = batchMapper.selectPage(new Page<>(page, pageSize), qw);
+        Map<Long, String> agents = agentNames();
+
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (AgentGenerateBatch b : p.getRecords()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", b.getId());
+            m.put("batch_id", b.getBatchId());
+            m.put("agent_id", b.getAgentId());
+            m.put("agent_name", agents.getOrDefault(b.getAgentId(), "#" + b.getAgentId()));
+            m.put("card_type_id", b.getCardTypeId());
+            m.put("count", b.getCards());
+            m.put("duration_days", b.getDaysEach());
+            m.put("unit_price", b.getUnitPrice());
+            m.put("total_cost", b.getAmount());
+            m.put("remark", b.getRemark());
+            m.put("create_time", b.getCreateTime());
+            items.add(m);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("items", items);
+        out.put("total", p.getTotal());
+        return out;
+    }
+
+    // ══ 领取记录 / 验证日志 ═══════════════════════════════════════
+
+    public Map<String, Object> redeems(int page, int pageSize, String keyword, String result,
+                                       Long agentId, String from, String to) {
+        LambdaQueryWrapper<AgentRedeemOrder> qw = new LambdaQueryWrapper<>();
+        if (keyword != null && !keyword.isBlank()) {
+            String k = keyword.trim();
+            qw.and(w -> w.like(AgentRedeemOrder::getMachineCode, k)
+                    .or().like(AgentRedeemOrder::getClientIp, k));
+        }
+        if (agentId != null) qw.eq(AgentRedeemOrder::getAgentId, agentId);
+        LocalDateTime f = parseTime(from);
+        LocalDateTime t = parseTime(to);
+        if (f != null) qw.ge(AgentRedeemOrder::getCreateTime, f);
+        if (t != null) qw.le(AgentRedeemOrder::getCreateTime, t);
+        qw.orderByDesc(AgentRedeemOrder::getCreateTime);
+
+        IPage<AgentRedeemOrder> p = redeemMapper.selectPage(new Page<>(page, pageSize), qw);
+        Map<Long, String> agents = agentNames();
+
+        // 卡号映射
+        List<Long> cardIds = p.getRecords().stream()
+                .map(AgentRedeemOrder::getCardId).filter(java.util.Objects::nonNull).distinct().toList();
+        Map<Long, String> cardCodes = new LinkedHashMap<>();
+        if (!cardIds.isEmpty()) {
+            for (AgentCard c : cardMapper.selectBatchIds(cardIds)) {
+                cardCodes.put(c.getId(), c.getCode());
+            }
+        }
+
+        List<Map<String, Object>> items = new ArrayList<>();
+        for (AgentRedeemOrder r : p.getRecords()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", r.getId());
+            m.put("create_time", r.getCreateTime());
+            m.put("machine_code", r.getMachineCode());
+            m.put("card_id", r.getCardId());
+            m.put("card_code", cardCodes.getOrDefault(r.getCardId(), "—"));
+            m.put("client_ip", r.getClientIp());
+            m.put("result", r.getResult());
+            m.put("success", "ok".equalsIgnoreCase(r.getResult()) || "success".equalsIgnoreCase(r.getResult()) ? 1 : 0);
+            m.put("message", r.getMessage());
+            m.put("agent_id", r.getAgentId());
+            m.put("agent_name", r.getAgentId() == null ? "—"
+                    : agents.getOrDefault(r.getAgentId(), "#" + r.getAgentId()));
+            items.add(m);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("items", items);
+        out.put("total", p.getTotal());
+        return out;
+    }
+
+    // ══ 在线会话 ══════════════════════════════════════════════════
+
+    /** 近 N 分钟内有验证请求的卡（按机器码去重） */
+    public Map<String, Object> sessions(int minutes) {
+        LocalDateTime since = LocalDateTime.now().minusMinutes(Math.max(1, minutes));
+        List<AgentCard> cards = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
+                .isNotNull(AgentCard::getLastRedeemTime)
+                .ge(AgentCard::getLastRedeemTime, since)
+                .ne(AgentCard::getMachineCode, "")
+                .orderByDesc(AgentCard::getLastRedeemTime));
+
+        Map<Long, String> agents = agentNames();
+        LocalDateTime now = LocalDateTime.now();
+        List<Map<String, Object>> items = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+
+        for (AgentCard c : cards) {
+            if (!seen.add(c.getMachineCode())) continue;   // 同机器只留最新那张
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("machine_code", c.getMachineCode());
+            m.put("card_code", c.getCode());
+            m.put("last_redeem_time", c.getLastRedeemTime());
+            m.put("expire_time", c.getExpireTime());
+            m.put("status", c.getStatus());
+            m.put("agent_name", agents.getOrDefault(c.getAgentId(), "#" + c.getAgentId()));
+            long mins = c.getExpireTime() == null ? 0
+                    : java.time.Duration.between(now, c.getExpireTime()).toMinutes();
+            m.put("remain_minutes", Math.max(0, mins));
+            items.add(m);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("items", items);
+        out.put("total", items.size());
+        out.put("since_minutes", minutes);
+        return out;
+    }
+
+    // ══ 工具 ═══════════════════════════════════════════════════════
+
+    private static LocalDateTime parseTime(String s) {
+        if (s == null || s.isBlank()) return null;
+        try {
+            return LocalDateTime.parse(s.length() == 10 ? s + "T00:00:00" : s);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+}

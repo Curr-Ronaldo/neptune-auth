@@ -1,0 +1,498 @@
+package com.neptune.auth.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.neptune.auth.common.BusinessException;
+import com.neptune.auth.common.ClientExitException;
+import com.neptune.auth.domain.entity.AgentCard;
+import com.neptune.auth.domain.entity.ClientSession;
+import com.neptune.auth.domain.entity.ClientUser;
+import com.neptune.auth.mapper.AgentCardMapper;
+import com.neptune.auth.mapper.ClientUserMapper;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 客户端认证：注册 / 登录 / 心跳 / 卡密校验。
+ *
+ * 与卡密（RedeemService、ClientRechargeService）分工：
+ * - 本服务管「账号」：注册、登录、会话、心跳
+ * - RedeemService 管「卡密 ↔ 机器」：验证、硬件绑定（老模式）
+ * - ClientRechargeService 管「卡密 ↔ 账号」：充值累加天数
+ *
+ * 有效期判定：账号维度 = max(client_user.expire_time, 名下/本机未过期卡的最大 expire_time)。
+ * 两边都算，老卡（只绑了机器没充进账号）不至于升级后被判到期。
+ */
+@Service
+public class ClientAuthService {
+
+    private final ClientUserMapper userMapper;
+    private final AgentCardMapper cardMapper;
+    private final ClientSecurityService security;
+    private final ClientCardLogService cardLog;
+    private final ClientRechargeService rechargeService;
+    private final ClientMetaService meta;
+    private final ClientRateLimiter limiter;
+    private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
+
+    /** 会话 TTL（秒）：每次心跳按这个值滚动续期 */
+    private final long ttlSeconds;
+
+    public ClientAuthService(ClientUserMapper userMapper,
+                             AgentCardMapper cardMapper,
+                             ClientSecurityService security,
+                             ClientCardLogService cardLog,
+                             ClientRechargeService rechargeService,
+                             ClientMetaService meta,
+                             ClientRateLimiter limiter,
+                             @Value("${neptune.auth.client-session-ttl-seconds:300}") long ttlSeconds) {
+        this.userMapper = userMapper;
+        this.cardMapper = cardMapper;
+        this.security = security;
+        this.cardLog = cardLog;
+        this.rechargeService = rechargeService;
+        this.meta = meta;
+        this.limiter = limiter;
+        this.ttlSeconds = Math.max(60, ttlSeconds);
+    }
+
+    // ══ 注册 ═══════════════════════════════════════════════════════
+
+    @Transactional
+    public Map<String, Object> register(String username, String password, String hwid, String card,
+                                        String ip, String userAgent) {
+        if (username == null || !username.trim().matches("[a-zA-Z0-9_]{3,32}")) {
+            throw new BusinessException("用户名只能包含字母、数字、下划线，3-32 位");
+        }
+        if (password == null || password.length() < 6) {
+            throw new BusinessException("密码至少 6 位");
+        }
+        String name = username.trim();
+        String machine = normalizeHwid(hwid);
+
+        limiter.hitLoginByIp(ip);
+
+        // 注册不查黑名单：被封的账号可以直接开新号重新买卡
+        Long exists = userMapper.selectCount(new LambdaQueryWrapper<ClientUser>()
+                .eq(ClientUser::getUsername, name));
+        if (exists != null && exists > 0) {
+            security.logLogin(null, name, hwid, ip, userAgent, false, "用户名已存在");
+            throw new BusinessException("用户名已被占用");
+        }
+
+        ClientUser u = new ClientUser();
+        u.setUsername(name);
+        u.setPassword(encoder.encode(password));
+        // 超级密码默认等于登录密码，用户改密后可自行区分
+        u.setSuperPassword(encoder.encode(password));
+        u.setMachineCode(machine);
+        u.setStatus("active");
+        u.setEnabled(1);
+        u.setUnbindCount(0);
+        u.setRegisterIp(ip);
+        u.setDeleted(0);
+        userMapper.insert(u);
+
+        security.logLogin(u.getId(), name, hwid, ip, userAgent, true, "注册成功");
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("user_id", u.getId());
+        out.put("username", u.getUsername());
+        out.put("machine_code", u.getMachineCode());
+
+        // 注册即充值：带卡密时顺便把天数充进账号
+        if (card != null && !card.isBlank()) {
+            Map<String, Object> recharge = rechargeService.recharge(u, card, machine, ip);
+            out.put("expire_at", recharge.get("account_expire_after"));
+            out.put("remain_days", recharge.get("remain_days"));
+            out.put("recharged", true);
+        }
+        return out;
+    }
+
+    // ══ 登录 ═══════════════════════════════════════════════════════
+
+    @Transactional
+    public Map<String, Object> login(String username, String password, String hwid,
+                                     String ip, String userAgent) {
+        if (username == null || username.isBlank() || password == null || password.isBlank()) {
+            throw new BusinessException("请输入用户名和密码");
+        }
+        String name = username.trim();
+
+        limiter.hitLoginByIp(ip);
+        limiter.hitLoginByUser(name);
+
+        ClientUser u = userMapper.selectOne(new LambdaQueryWrapper<ClientUser>()
+                .eq(ClientUser::getUsername, name));
+
+        if (u == null || !matches(password, u.getPassword())) {
+            security.logLogin(null, name, hwid, ip, userAgent, false, "账号或密码错误");
+            cardLog.log("login", "client", null, null, u == null ? null : u.getId(), name,
+                    ip, hwid, null, null, "账号或密码错误", false);
+            throw new BusinessException("账号或密码错误", 401);
+        }
+
+        if (u.getEnabled() == null || u.getEnabled() != 1 || "banned".equals(u.getStatus())) {
+            String reason = u.getBanReason() == null || u.getBanReason().isBlank()
+                    ? "账号已被封停" : u.getBanReason();
+            security.logLogin(u.getId(), name, hwid, ip, userAgent, false, reason);
+            cardLog.log("login", "client", null, null, u.getId(), name,
+                    ip, hwid, null, null, reason, false);
+            throw new BusinessException(reason, 403);
+        }
+
+        // 账号级黑名单（唯一生效的判定维度）
+        String userBan = security.checkBanned(u.getId());
+        if (userBan != null) {
+            security.logLogin(u.getId(), name, hwid, ip, userAgent, false, userBan);
+            throw new BusinessException(userBan, 403);
+        }
+
+        // 首次登录绑定设备指纹；已绑定则校验
+        String machine = normalizeHwid(hwid);
+        String boundHwid = u.getMachineCode();
+        if (boundHwid == null || boundHwid.isBlank()) {
+            u.setMachineCode(machine);
+        } else if (!machine.isEmpty() && !boundHwid.equalsIgnoreCase(machine)) {
+            security.logLogin(u.getId(), name, hwid, ip, userAgent, false, "设备指纹不匹配");
+            throw new BusinessException("该账号已绑定其他设备，请先解绑或联系管理员", 403);
+        }
+
+        u.setLastLoginTime(LocalDateTime.now());
+        u.setLastLoginIp(ip);
+        userMapper.updateById(u);
+
+        // 建会话
+        ClientSession session = security.createSession(
+                u.getId(), u.getUsername(), machine, ip, userAgent, null, ttlSeconds);
+
+        security.logLogin(u.getId(), name, hwid, ip, userAgent, true, "登录成功");
+        cardLog.log("login", "client", null, null, u.getId(), u.getUsername(),
+                ip, machine, null, null, "登录成功", true);
+
+        LocalDateTime accountExpire = effectiveExpire(u);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("session_id", session.getSessionId());
+        out.put("expire_at", session.getExpireAt());
+        out.put("ttl_seconds", ttlSeconds);
+        out.put("heartbeat_interval_ms", meta.heartbeatIntervalMs());
+
+        Map<String, Object> account = new LinkedHashMap<>();
+        account.put("id", u.getId());
+        account.put("username", u.getUsername());
+        account.put("machine_code", u.getMachineCode());
+        account.put("expire_at", accountExpire);
+        account.put("remain_seconds", remainSeconds(accountExpire));
+        out.put("account", account);
+
+        // 兼容老客户端字段
+        Map<String, Object> user = new LinkedHashMap<>();
+        user.put("id", u.getId());
+        user.put("username", u.getUsername());
+        user.put("machine_code", u.getMachineCode());
+        out.put("user", user);
+
+        out.put("cards", listActiveCards(u));
+        return out;
+    }
+
+    // ══ 账号密码校验（不带会话副作用，充值/查询用）════════════════════
+
+    /**
+     * 只校验账号密码 + 封停状态，不建会话、不绑设备。
+     *
+     * 给"账号 + 卡密充值"这种调用用：它不该因为充值顺手把用户登上线。
+     */
+    public ClientUser authenticate(String username, String password, String hwid, String ip) {
+        if (username == null || username.isBlank() || password == null || password.isBlank()) {
+            throw new BusinessException("请输入账号和密码");
+        }
+        String name = username.trim();
+        limiter.hitLoginByIp(ip);
+        limiter.hitLoginByUser(name);
+
+        ClientUser u = userMapper.selectOne(new LambdaQueryWrapper<ClientUser>()
+                .eq(ClientUser::getUsername, name));
+        if (u == null || !matches(password, u.getPassword())) {
+            cardLog.log("auth", "client", null, null, u == null ? null : u.getId(), name,
+                    ip, hwid, null, null, "账号或密码错误", false);
+            throw new BusinessException("账号或密码错误", 401);
+        }
+        if (u.getEnabled() == null || u.getEnabled() != 1 || "banned".equals(u.getStatus())) {
+            String reason = u.getBanReason() == null || u.getBanReason().isBlank()
+                    ? "账号已被封停" : u.getBanReason();
+            throw new BusinessException(reason, 403);
+        }
+        String banReason = security.checkBanned(u.getId());
+        if (banReason != null) {
+            throw new BusinessException(banReason, 403);
+        }
+        return u;
+    }
+
+    /** 按 ID 取账号（会话已校验时用） */
+    public ClientUser userById(Long userId) {
+        ClientUser u = userId == null ? null : userMapper.selectById(userId);
+        if (u == null) {
+            throw new BusinessException("账号不存在", 401);
+        }
+        return u;
+    }
+
+    // ══ 心跳 ═══════════════════════════════════════════════════════
+
+    /**
+     * 心跳：滚动续期 + 到期判定。
+     *
+     * 到期/被封/被踢一律抛 {@link ClientExitException}，客户端据此直接退出进程，
+     * 而不是停在登录界面反复重试。
+     */
+    public Map<String, Object> heartbeat(String sessionId, String hwid, String ip) {
+        if (sessionId == null || sessionId.isBlank()) {
+            throw new BusinessException("缺少 session_id");
+        }
+        ClientSession s = findSession(sessionId);
+        if (s == null) {
+            throw new BusinessException("会话不存在，请重新登录", 401);
+        }
+        if (s.getKicked() != null && s.getKicked() == 1) {
+            throw new ClientExitException(
+                    s.getKickReason() == null || s.getKickReason().isBlank()
+                            ? "已被踢下线" : s.getKickReason(), "kicked");
+        }
+        if (s.getExpireAt() == null || s.getExpireAt().isBefore(LocalDateTime.now())) {
+            throw new BusinessException("会话已过期，请重新登录", 401);
+        }
+
+        String machine = normalizeHwid(hwid);
+        // 设备指纹变化 → 直接拒绝
+        if (!machine.isEmpty()
+                && s.getHwid() != null && !s.getHwid().isBlank()
+                && !s.getHwid().equalsIgnoreCase(machine)) {
+            throw new BusinessException("设备指纹与会话不一致", 403);
+        }
+
+        ClientUser u = userMapper.selectById(s.getUserId());
+        if (u == null) {
+            throw new ClientExitException("账号不存在", "gone");
+        }
+        if (u.getEnabled() == null || u.getEnabled() != 1 || "banned".equals(u.getStatus())) {
+            String reason = u.getBanReason() == null || u.getBanReason().isBlank()
+                    ? "账号已被封停" : u.getBanReason();
+            security.kickUser(u.getId(), reason);
+            throw new ClientExitException(reason, "banned", 403);
+        }
+        String banReason = security.checkBanned(u.getId());
+        if (banReason != null) {
+            security.kickUser(u.getId(), banReason);
+            throw new ClientExitException(banReason, "banned", 403);
+        }
+
+        LocalDateTime accountExpire = effectiveExpire(u);
+        if (accountExpire == null || accountExpire.isBefore(LocalDateTime.now())) {
+            security.kickUser(u.getId(), "账号已到期");
+            throw new ClientExitException("账号已到期，请充值后再登录", "expired");
+        }
+
+        ClientSession renewed = security.renew(s.getId(), ttlSeconds);
+
+        u.setLastHeartbeat(LocalDateTime.now());
+        u.setLastHeartbeatIp(ip);
+        userMapper.updateById(u);
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("session_expire_at", renewed == null ? null : renewed.getExpireAt());
+        out.put("account_expire_at", accountExpire);
+        out.put("remain_seconds", remainSeconds(accountExpire));
+        out.put("remain_days", Math.max(0, Duration.between(LocalDateTime.now(), accountExpire).toDays()));
+        out.put("heartbeat_interval_ms", meta.heartbeatIntervalMs());
+        out.put("force_exit", false);
+
+        // 兼容老客户端字段
+        out.put("expire_at", renewed == null ? null : renewed.getExpireAt());
+        out.put("remain_minutes", remainSeconds(accountExpire) / 60);
+        return out;
+    }
+
+    // ══ 卡密校验（带会话）═════════════════════════════════════════
+
+    /** 校验会话 + 黑名单，通过返回会话；不通过抛异常 */
+    public ClientSession requireSession(String sessionId, String hwid, String ip) {
+        if (sessionId == null || sessionId.isBlank()) {
+            throw new BusinessException("缺少 session_id，请先登录", 401);
+        }
+        ClientSession s = findSession(sessionId);
+        if (s == null) throw new BusinessException("会话不存在，请重新登录", 401);
+        if (s.getKicked() != null && s.getKicked() == 1) {
+            throw new ClientExitException(
+                    s.getKickReason() == null || s.getKickReason().isBlank()
+                            ? "已被踢下线" : s.getKickReason(), "kicked");
+        }
+        if (s.getExpireAt() == null || s.getExpireAt().isBefore(LocalDateTime.now())) {
+            throw new BusinessException("会话已过期，请重新登录", 401);
+        }
+        String banReason = security.checkBanned(s.getUserId());
+        if (banReason != null) {
+            throw new BusinessException(banReason, 403);
+        }
+        security.touch(sessionId);
+        return s;
+    }
+
+    // ══ 退出 ═══════════════════════════════════════════════════════
+
+    public Map<String, Object> logout(String sessionId, String reason) {
+        if (sessionId == null || sessionId.isBlank()) {
+            return Map.of("ok", true);
+        }
+        ClientSession s = findSession(sessionId);
+        if (s != null) {
+            s.setKicked(1);
+            s.setKickReason(reason == null || reason.isBlank() ? "主动退出" : reason);
+            security.kick(s.getId(), s.getKickReason());
+            cardLog.log("logout", "client", null, null, s.getUserId(), s.getUsername(),
+                    s.getIp(), s.getHwid(), null, null, s.getKickReason(), true);
+        }
+        return Map.of("ok", true);
+    }
+
+    // ══ 改密 ═══════════════════════════════════════════════════════
+
+    /**
+     * 改密。
+     *
+     * 优先用超级密码校验（客户端"改密"页那一栏填的是超级密码，对齐 QPLib 的
+     * QPUserSetPass(user, super_pass, new_pass)）；superPassword 为空时退回旧密码。
+     */
+    @Transactional
+    public Map<String, Object> changePassword(String username, String oldPwd, String superPwd,
+                                              String newPwd) {
+        if (username == null || username.isBlank()) throw new BusinessException("缺少用户名");
+        if (newPwd == null || newPwd.length() < 6) throw new BusinessException("新密码至少 6 位");
+
+        ClientUser u = userMapper.selectOne(new LambdaQueryWrapper<ClientUser>()
+                .eq(ClientUser::getUsername, username.trim()));
+        if (u == null) throw new BusinessException("账号不存在", 404);
+
+        boolean bySuper = superPwd != null && !superPwd.isBlank();
+        String expected = bySuper ? u.getSuperPassword() : u.getPassword();
+        boolean verified;
+        if (bySuper && (expected == null || expected.isBlank())) {
+            // 老账号没有超级密码列的历史值：退回登录密码
+            expected = u.getPassword();
+        }
+        verified = matches(bySuper ? superPwd : oldPwd, expected);
+        if (!verified) {
+            throw new BusinessException(bySuper ? "超级密码不正确" : "旧密码不正确", 401);
+        }
+
+        u.setPassword(encoder.encode(newPwd));
+        userMapper.updateById(u);
+
+        // 改密后踢掉所有会话
+        security.kickUser(u.getId(), "修改密码，需重新登录");
+        cardLog.log("password", "client", null, null, u.getId(), u.getUsername(),
+                null, null, null, null, "修改密码", true);
+        return Map.of("ok", true);
+    }
+
+    // ══ 工具 ═══════════════════════════════════════════════════════
+
+    /** 账号当前有效到期时间：账号字段、名下卡、本机绑定的卡三者取最大 */
+    private LocalDateTime effectiveExpire(ClientUser u) {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime exp = u.getExpireTime();
+
+        List<AgentCard> byUser = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
+                .eq(AgentCard::getUserId, u.getId())
+                .eq(AgentCard::getStatus, "activated")
+                .gt(AgentCard::getExpireTime, now));
+        for (AgentCard c : byUser) {
+            exp = later(exp, c.getExpireTime());
+        }
+
+        String machine = u.getMachineCode();
+        if (machine != null && !machine.isBlank()) {
+            List<AgentCard> byMachine = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
+                    .eq(AgentCard::getMachineCode, machine)
+                    .eq(AgentCard::getStatus, "activated")
+                    .gt(AgentCard::getExpireTime, now));
+            for (AgentCard c : byMachine) {
+                exp = later(exp, c.getExpireTime());
+            }
+        }
+        return exp;
+    }
+
+    private static LocalDateTime later(LocalDateTime a, LocalDateTime b) {
+        if (a == null) return b;
+        if (b == null) return a;
+        return b.isAfter(a) ? b : a;
+    }
+
+    private static long remainSeconds(LocalDateTime expireAt) {
+        if (expireAt == null) return 0;
+        long s = Duration.between(LocalDateTime.now(), expireAt).getSeconds();
+        return Math.max(0, s);
+    }
+
+    /** 机器码归一化：去空格、统一大写（老库里存的可能大小写混杂） */
+    static String normalizeHwid(String hwid) {
+        return hwid == null ? "" : hwid.trim().toUpperCase(java.util.Locale.ROOT);
+    }
+
+    private ClientSession findSession(String sessionId) {
+        return security.findBySessionId(sessionId);
+    }
+
+    private boolean matches(String raw, String hash) {
+        if (raw == null || hash == null) return false;
+        try {
+            return encoder.matches(raw, hash);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /** 该账号名下有效的卡（按账号归属 + 本机机器码） */
+    private List<Map<String, Object>> listActiveCards(ClientUser u) {
+        List<Map<String, Object>> out = new ArrayList<>();
+        String machineCode = u.getMachineCode();
+
+        LocalDateTime now = LocalDateTime.now();
+        List<AgentCard> cards = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
+                .eq(AgentCard::getStatus, "activated")
+                .gt(AgentCard::getExpireTime, now)
+                .and(w -> {
+                    w.eq(AgentCard::getUserId, u.getId());
+                    if (machineCode != null && !machineCode.isBlank()) {
+                        w.or().eq(AgentCard::getMachineCode, machineCode);
+                    }
+                })
+                .orderByDesc(AgentCard::getExpireTime));
+
+        for (AgentCard c : cards) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("code", c.getCode());
+            m.put("expire_time", c.getExpireTime());
+            m.put("duration_days", c.getDurationDays());
+            long mins = Duration.between(now, c.getExpireTime()).toMinutes();
+            m.put("remain_minutes", Math.max(0, mins));
+            out.add(m);
+        }
+        return out;
+    }
+}

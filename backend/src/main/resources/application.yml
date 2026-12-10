@@ -1,0 +1,76 @@
+server:
+  port: 8081
+  servlet:
+    encoding:
+      charset: UTF-8
+      force: true
+
+spring:
+  application:
+    name: neptune-auth
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://127.0.0.1:3306/neptune_auth?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: root
+    password: root
+    hikari:
+      maximum-pool-size: 10
+      minimum-idle: 2
+      connection-timeout: 10000
+  jackson:
+    date-format: yyyy-MM-dd'T'HH:mm:ss.SSSXXX
+    time-zone: Asia/Shanghai
+    default-property-inclusion: non_null
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+    # 生产环境改成 org.apache.ibatis.logging.nologging.NoLoggingImpl
+    log-impl: org.apache.ibatis.logging.stdout.StdOutImpl
+  global-config:
+    banner: false
+    db-config:
+      id-type: auto
+      logic-delete-field: deleted
+      logic-delete-value: 1
+      logic-not-delete-value: 0
+
+# 业务配置
+neptune:
+  auth:
+    # 代理 JWT 签名密钥（生产环境务必替换）
+    jwt-secret: neptune-auth-CHANGE-ME-3f8a9c2e7b1d4056a1b2c3d4e5f60718
+    # 代理令牌有效期（秒）：7 天
+    jwt-expire-seconds: 604800
+    # 管理员 JWT 签名密钥（与代理密钥不同，两种令牌互不通用）
+    admin-jwt-secret: neptune-admin-CHANGE-ME-9a2b4c6d8e0f1a3b5c7d9e1f3a5b7c9d
+    # 管理员令牌有效期（秒）：12 小时
+    admin-jwt-expire-seconds: 43200
+    # 默认每天消耗点数（生成卡密时 = durationDays × pointsPerDay）
+    default-points-per-day: 1.00
+    # 平台基准单价（元/天）
+    default-unit-price: 2.00
+    # 单批次最大张数
+    max-batch: 500
+    # 同一机器码允许的并发激活数（1 = 一机一卡）
+    max-machines-per-card: 1
+    # 客户端会话 TTL（秒）：心跳按此滚动续期，别再改回"只 touch 不续期"
+    client-session-ttl-seconds: 300
+    # 心跳间隔下发默认值（毫秒）：实际值以 system_setting.client.heartbeat_interval_ms 为准
+    client-heartbeat-interval-ms: 30000
+    # 解绑：允许次数（<0 不限）与冷却小时数（<=0 不冷却）
+    unbind:
+      quota: 1
+      cooldown-hours: 24
+    # 登录/注册限流：窗口秒数内同一 key 的最大尝试次数
+    rate-limit:
+      window-seconds: 300
+      login-per-ip: 30
+      login-per-user: 8
+
+logging:
+  level:
+    root: info
+    com.neptune.auth: debug
+  file:
+    name: ./logs/neptune-auth.log

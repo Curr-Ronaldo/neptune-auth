@@ -1,0 +1,548 @@
+/* ============================================================================
+   组件样式：卡片 / 按钮 / 输入框 / 标签 / 表格 / 分页 / 空态
+   全部按 Vento Hub 实测尺寸与圆角还原。
+   ========================================================================== */
+
+/* ── 卡片 ─────────────────────────────────────────────────────────────── */
+.card {
+  background: var(--bg-container);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  padding: var(--card-pad-y) var(--card-pad-x);
+}
+
+.card-flat {
+  background: var(--bg-container);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  padding: var(--card-pad-y) var(--card-pad-x);
+}
+
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: var(--fs-body);
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.card-title .hint {
+  font-size: var(--fs-small);
+  color: var(--text-tertiary);
+  font-weight: 400;
+}
+
+/* ── 按钮 ─────────────────────────────────────────────────────────────── */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--button-h);
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  font-size: var(--fs-body);
+  font-weight: 400;
+  color: var(--text-primary);
+  background: transparent;
+  transition: background 0.12s ease, color 0.12s ease;
+  white-space: nowrap;
+}
+
+.btn:hover {
+  background: var(--fill-hover);
+}
+
+.btn:active {
+  background: var(--fill-active);
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.btn:disabled:hover {
+  background: transparent;
+}
+
+.btn-primary {
+  background: var(--primary);
+  /* 用专属 token：暗色下按钮底仍是深灰，文字必须是白的 */
+  color: var(--btn-primary-text);
+  font-weight: 500;
+}
+
+.btn-primary:hover {
+  background: var(--primary-hover);
+}
+
+.btn-primary:active {
+  background: var(--primary-active);
+}
+
+.btn-primary:disabled {
+  background: var(--neutral);
+  opacity: 0.5;
+}
+
+.btn-outline {
+  border: 1px solid var(--border);
+  background: var(--bg-container);
+}
+
+.btn-outline:hover {
+  background: var(--fill-hover);
+}
+
+.btn-major {
+  height: var(--button-h-major);
+}
+
+.btn-sm {
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--fs-caption);
+}
+
+.btn-icon {
+  width: var(--button-h);
+  padding: 0;
+}
+
+/* ── 输入框 ───────────────────────────────────────────────────────────── */
+.input {
+  width: 100%;
+  height: var(--input-h);
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-container);
+  font-size: var(--fs-body);
+  color: var(--text-primary);
+  outline: none;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.input::placeholder {
+  color: var(--text-tertiary);
+}
+
+.input:focus {
+  border-color: var(--text-secondary);
+  box-shadow: 0 0 0 3px var(--focus-halo-neutral);
+}
+
+.input-lg {
+  height: 44px;
+  font-size: var(--fs-subtitle);
+}
+
+.select {
+  height: var(--input-h);
+  padding: 0 28px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-container)
+    url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%238a8a8a' stroke-width='2'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E")
+    no-repeat right 10px center;
+  font-size: var(--fs-body);
+  color: var(--text-primary);
+  outline: none;
+  appearance: none;
+  cursor: pointer;
+}
+
+.select:focus {
+  border-color: var(--text-secondary);
+}
+
+/* ── 标签 / 徽章 ──────────────────────────────────────────────────────── */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: var(--radius-chip);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.chip-success { background: var(--success-bg); color: var(--success); }
+.chip-info    { background: var(--info-bg);    color: var(--info); }
+.chip-warning { background: var(--warning-bg); color: var(--warning-text); }
+.chip-danger  { background: var(--danger-bg);  color: var(--danger); }
+.chip-neutral { background: var(--neutral-bg); color: var(--neutral-text); }
+.chip-plain   { background: var(--bg-muted);   color: var(--text-secondary); }
+
+.chip-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: none;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: var(--radius-small);
+  background: var(--bg-muted);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+
+/* 深色卡片头里的徽章（卡密类型卡片用） */
+.badge-dark {
+  background: var(--on-dark-badge);
+  color: var(--on-dark-medium);
+}
+
+/* ── 表格 ─────────────────────────────────────────────────────────────── */
+.table-wrap {
+  background: var(--bg-container);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  overflow: hidden;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-body);
+}
+
+.table thead th {
+  height: 40px;
+  padding: 0 16px;
+  text-align: left;
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  color: var(--text-tertiary);
+  background: var(--bg-muted);
+  border-bottom: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+.table tbody td {
+  height: 48px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  vertical-align: middle;
+}
+
+.table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.table tbody tr:hover {
+  background: var(--bg-hover);
+}
+
+.table-empty {
+  padding: 56px 0;
+  text-align: center;
+  color: var(--text-tertiary);
+  font-size: var(--fs-caption);
+}
+
+/* ── 骨架屏 ───────────────────────────────────────────────────────────── */
+.skeleton {
+  /* Codex：无渐变微光，只用静态底色 */
+  background: var(--bg-muted);
+  animation: skeleton-loading 1.4s ease infinite;
+  border-radius: var(--radius-small);
+}
+
+@keyframes skeleton-loading {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+
+/* ── 分页 ─────────────────────────────────────────────────────────────── */
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 16px;
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+}
+
+.pager button {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-small);
+  border: 1px solid var(--border);
+  background: var(--bg-container);
+  font-size: var(--fs-caption);
+  transition: background 0.12s ease;
+}
+
+.pager button:hover:not(:disabled) {
+  background: var(--fill-hover);
+}
+
+.pager button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.pager button.active {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--btn-primary-text);
+}
+
+/* ── 空态 ─────────────────────────────────────────────────────────────── */
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 60px 0;
+  color: var(--text-tertiary);
+}
+
+.empty-icon {
+  width: 40px;
+  height: 40px;
+  opacity: 0.3;
+}
+
+/* ── 分隔线 ───────────────────────────────────────────────────────────── */
+.divider {
+  height: 1px;
+  background: var(--border-subtle);
+  margin: 14px 0;
+}
+
+/* ── 统计卡（小卡片，用于顶部数据）────────────────────────────────────── */
+.stat {
+  background: var(--bg-container);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  padding: 16px 18px;
+}
+
+.stat-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--fs-caption);
+  color: var(--text-tertiary);
+  margin-bottom: 8px;
+}
+
+.stat-value {
+  font-size: var(--fs-digit-md);
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-value .unit {
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  color: var(--text-secondary);
+  margin-left: 3px;
+}
+
+.stat-desc {
+  font-size: var(--fs-small);
+  color: var(--text-tertiary);
+  margin-top: 6px;
+}
+
+/* ── 提示条 ───────────────────────────────────────────────────────────── */
+.alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  font-size: var(--fs-caption);
+  line-height: 1.6;
+}
+
+.alert-danger {
+  background: var(--danger-bg);
+  color: var(--danger-text-strong);
+}
+
+.alert-info {
+  background: var(--info-bg);
+  color: var(--info-text);
+}
+
+.alert-success {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+
+/* ── Toast ────────────────────────────────────────────────────────────── */
+.toast-host {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: var(--radius-control);
+  background: var(--bg-container);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
+  font-size: var(--fs-caption);
+  color: var(--text-primary);
+  animation: toast-in 0.18s ease;
+  pointer-events: auto;
+  max-width: 420px;
+}
+
+.toast.toast-danger {
+  background: var(--toast-danger-bg);
+  border-color: var(--toast-danger-border);
+  color: var(--danger-text-strong);
+}
+
+.toast.toast-success {
+  background: var(--toast-success-bg);
+  border-color: var(--toast-success-border);
+  color: var(--success-text);
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ============================================================================
+   深色主题：卡种卡片（Generate / CardTypes 共用 .type-card）
+   结构对齐 Vento 深色：上半区（头部+价格）稍亮，下半区（名称+底栏）更暗
+   ========================================================================== */
+html[data-theme='dark'] .type-card {
+  /* 名称区底色：黑 */
+  background: #090a0d;
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+/* 头部（前缀 + 价格）：灰色，卡片最亮的一层 */
+html[data-theme='dark'] .type-card .type-top,
+html[data-theme='dark'] .type-card .type-price,
+html[data-theme='dark'] .type-card .type-hero {
+  background: #1a1c22;
+}
+
+/* 头部与价格之间不要分隔线，看起来是一个整体 */
+html[data-theme='dark'] .type-card .type-price {
+  border-top: none;
+}
+
+/* 名称区：露出卡片暗底 */
+html[data-theme='dark'] .type-card .type-body {
+  background: transparent;
+}
+
+/* 底栏：黑灰，比名称区亮、比头部暗 */
+html[data-theme='dark'] .type-card .type-foot {
+  background: #121318;
+  border-top-color: rgba(255, 255, 255, 0.05);
+}
+
+html[data-theme='dark'] .type-card:hover {
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+}
+
+/* 选中：白色 1.5px 描边（不是蓝色） */
+html[data-theme='dark'] .type-card.active {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 1.5px #ffffff, 0 2px 14px rgba(0, 0, 0, 0.55);
+}
+
+html[data-theme='dark'] .type-card.active:hover {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 1.5px #ffffff, 0 2px 14px rgba(0, 0, 0, 0.55);
+}
+
+/* 卡片主体文字 */
+html[data-theme='dark'] .type-card .type-name {
+  color: #f7f7fa;
+}
+
+html[data-theme='dark'] .type-card .type-hint,
+html[data-theme='dark'] .type-card .type-unit,
+html[data-theme='dark'] .type-card .body-sub {
+  color: #82828d;
+}
+
+/* 底部「选择此卡种」：深灰底白字 */
+html[data-theme='dark'] .type-card .pick-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f7f7fa;
+}
+
+html[data-theme='dark'] .type-card .pick-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+/* 已选中：白底黑字 */
+html[data-theme='dark'] .type-card .pick-btn.picked {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #0a0b0e;
+  font-weight: 500;
+}
+
+html[data-theme='dark'] .type-card .pick-btn.picked:hover {
+  background: #f0f0f4;
+}
+
+/* 卡片内的「有效期」chip：深色底 */
+html[data-theme='dark'] .type-card .chip-plain {
+  background: rgba(255, 255, 255, 0.08);
+  color: #b6b6c0;
+}
+
+/* CardTypes 的库存框 */
+html[data-theme='dark'] .type-card .stock-box {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.08);
+}

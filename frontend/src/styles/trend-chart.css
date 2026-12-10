@@ -1,0 +1,97 @@
+/* ============================================================================
+   TrendChart 样式 —— 原样搬自 MailNex 的 styles/instruments.css（183-222 行）
+   仅把它的 token 语义映射到本项目已有变量，选择器与数值一个没改。
+   ========================================================================== */
+
+/* ── 变量映射：MailNex token → Neptune token ───────────────────────────── */
+.trend {
+  /* MailNex 的变量名 → 本项目 token（只映射值，选择器不动） */
+  --blue: var(--accent-blue);
+  --blue-soft: var(--surface-tint-blue);
+  --ink: var(--text-primary);
+  --ink-muted: var(--text-secondary);
+  --ink-faint: var(--text-tertiary);
+  --line-strong: var(--border-subtle);
+  --surface-solid: var(--bg-container);
+  --tick: var(--border-strong);
+  --tick-strong: var(--text-secondary);
+  --red: var(--accent-green);
+  --hatch-ink: var(--surface-tint-blue);
+  --r-sm: var(--radius-small);
+  --font-mono: var(--font-mono);
+}
+
+/* ── 以下是原文，未作任何修改 ──────────────────────────────────────────── */
+.trend { position: relative; width: 100%; touch-action: pan-y; }
+.trend svg { display: block; overflow: visible; }
+.trend.tone-blue { --trend-ink: var(--blue); }
+.trend.tone-ink { --trend-ink: var(--ink); }
+.trend-stop { stop-color: var(--trend-ink); }
+.trend-grid line { stroke: var(--line-strong); stroke-dasharray: 1 5; stroke-linecap: round; }
+.trend-axis text { font-family: var(--font-mono); font-size: 10px; fill: var(--ink-faint); font-variant-numeric: tabular-nums; }
+.trend-line { fill: none; stroke: var(--trend-ink); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.trend-base { stroke: var(--line-strong); }
+.trend-tick { fill: var(--tick); }
+.trend-stem { stroke: var(--trend-ink); stroke-width: 2; stroke-linecap: round; }
+.trend-stem.is-secondary { stroke: var(--red); stroke-width: 1.6; stroke-dasharray: 3 3; }
+.trend-stem-label { font-family: var(--font-mono); font-size: 11px; font-weight: 600; fill: var(--ink); }
+.trend-line-2 { fill: none; stroke: var(--red); stroke-width: 1.6; stroke-dasharray: 4 4; stroke-linecap: round; opacity: .8; }
+.trend-band { opacity: .9; }
+.hatch-line { stroke: var(--hatch-ink); stroke-width: 1.6; }
+.trend-nodes circle { fill: var(--surface-solid); stroke: var(--trend-ink); stroke-width: 2; }
+.trend-nodes .trend-halo { fill: var(--blue-soft); stroke: none; }
+.trend-cursor { stroke: var(--tick-strong); stroke-dasharray: 2 3; }
+.trend-cursor.is-h { stroke: var(--tick); }
+.trend-dot { fill: var(--surface-solid); stroke: var(--trend-ink); stroke-width: 2.4; }
+.trend-tip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 128px;
+  padding: 9px 12px;
+  border-radius: var(--r-sm);
+  font-size: 12px;
+  color: var(--ink-muted);
+  pointer-events: none;
+}
+.trend-tip-row { display: flex; align-items: center; gap: 7px; }
+.trend-tip-row b { margin-left: auto; font-size: 13px; color: var(--ink); }
+.tip-key { width: 8px; height: 3px; border-radius: 2px; background: var(--trend-ink, var(--blue)); }
+.tip-key.is-secondary { background: var(--red); }
+
+/* 图例浮层（Codex：纯色实底，无毛玻璃） */
+.trend-tip.m-float {
+  background: var(--bg-container);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-float);
+  z-index: 5;
+}
+
+.trend-tip .eyebrow {
+  font-size: 11px;
+  color: var(--ink-faint);
+  letter-spacing: 0.02em;
+}
+
+.trend-tip .tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── 动效降级：用户要求减少动效时关闭描边生长与悬停过渡 ──────────── */
+@media (prefers-reduced-motion: reduce) {
+  .trend-cursor,
+  .trend-line,
+  .trend-line-2,
+  .trend-dot,
+  .trend-nodes circle {
+    transition: none !important;
+    animation: none !important;
+  }
+
+  .trend-tip.m-float {
+    backdrop-filter: none;
+  }
+}

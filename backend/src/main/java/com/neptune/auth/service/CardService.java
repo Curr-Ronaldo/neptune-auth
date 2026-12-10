@@ -1,0 +1,488 @@
+package com.neptune.auth.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.neptune.auth.common.BusinessException;
+import com.neptune.auth.domain.entity.Agent;
+import com.neptune.auth.domain.entity.AgentCard;
+import com.neptune.auth.domain.entity.AgentCardType;
+import com.neptune.auth.domain.entity.AgentGenerateBatch;
+import com.neptune.auth.domain.entity.AgentLedger;
+import com.neptune.auth.mapper.AgentCardMapper;
+import com.neptune.auth.mapper.AgentCardTypeMapper;
+import com.neptune.auth.mapper.AgentGenerateBatchMapper;
+import com.neptune.auth.mapper.AgentLedgerMapper;
+import com.neptune.auth.mapper.AgentMapper;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.security.SecureRandom;
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+
+/**
+ * 卡密生成与批次管理。
+ *
+ * 核心规则：
+ *   单张扣款 = durationDays × 24 × unitPrice（单价按小时，如 ¥0.50/小时）
+ *   单张点数 = durationDays × 24 × pointsPerHour（1 点/小时）
+ *   批次总额 = 张数 × 单张扣款
+ */
+@Service
+public class CardService {
+
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private static final char[] HEX = "0123456789ABCDEF".toCharArray();
+
+    private final AgentMapper agentMapper;
+    private final AgentCardTypeMapper cardTypeMapper;
+    private final AgentCardMapper cardMapper;
+    private final AgentGenerateBatchMapper batchMapper;
+    private final AgentLedgerMapper ledgerMapper;
+    private final LogService logService;
+
+    public CardService(AgentMapper agentMapper,
+                       AgentCardTypeMapper cardTypeMapper,
+                       AgentCardMapper cardMapper,
+                       AgentGenerateBatchMapper batchMapper,
+                       AgentLedgerMapper ledgerMapper,
+                       LogService logService) {
+        this.agentMapper = agentMapper;
+        this.cardTypeMapper = cardTypeMapper;
+        this.cardMapper = cardMapper;
+        this.batchMapper = batchMapper;
+        this.ledgerMapper = ledgerMapper;
+        this.logService = logService;
+    }
+
+    // ── 工具 ────────────────────────────────────────────────────────────────
+
+    private static String randomHex(int bytes) {
+        byte[] buf = new byte[bytes];
+        RANDOM.nextBytes(buf);
+        char[] out = new char[bytes * 2];
+        for (int i = 0; i < bytes; i++) {
+            int v = buf[i] & 0xFF;
+            out[i * 2] = HEX[v >>> 4];
+            out[i * 2 + 1] = HEX[v & 0x0F];
+        }
+        return new String(out);
+    }
+
+    // ── 生成卡密 ────────────────────────────────────────────────────────────
+
+    /**
+     * 批量生成卡密。
+     *
+     * @param agentId  代理商 ID
+     * @param typeId   卡密类型 ID
+     * @param count    张数
+     * @return 生成的卡密码列表 + 批次信息
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> generate(Long agentId, Long typeId, int count) {
+        return generate(agentId, typeId, count, null);
+    }
+
+    public Map<String, Object> generate(Long agentId, Long typeId, int count, String remark) {
+        if (count <= 0) {
+            throw new BusinessException("生成张数必须大于 0");
+        }
+
+        Agent agent = agentMapper.selectById(agentId);
+        if (agent == null || agent.getEnabled() == null || agent.getEnabled() != 1) {
+            throw new BusinessException("代理商不存在或已停用");
+        }
+        int maxBatch = agent.getMaxBatch() == null ? 500 : agent.getMaxBatch();
+        if (count > maxBatch) {
+            throw new BusinessException("单批次最多 " + maxBatch + " 张");
+        }
+
+        AgentCardType type = cardTypeMapper.selectById(typeId);
+        if (type == null || type.getEnabled() == null || type.getEnabled() != 1) {
+            throw new BusinessException("卡密类型不存在或已停用");
+        }
+        // 归属校验：平台公共类型（agentId=0）所有代理商可用，否则只能用自己的
+        if (type.getAgentId() != null && type.getAgentId() != 0 && !type.getAgentId().equals(agentId)) {
+            throw new BusinessException("无权使用该卡密类型");
+        }
+
+        BigDecimal unitPrice = type.getUnitPrice();
+        int days = type.getDurationDays();
+        BigDecimal pointsPerHour = type.getPointsPerDay() == null ? BigDecimal.ONE : type.getPointsPerDay();
+
+        // 统一按小时计价：天数 → 小时
+        BigDecimal hours = BigDecimal.valueOf(days).multiply(BigDecimal.valueOf(24));
+        BigDecimal perCardAmount = unitPrice.multiply(hours)
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal totalAmount = perCardAmount.multiply(BigDecimal.valueOf(count))
+                .setScale(2, RoundingMode.HALF_UP);
+        BigDecimal perCardPoints = pointsPerHour.multiply(hours)
+                .setScale(2, RoundingMode.HALF_UP);
+
+        if (agent.getBalance().compareTo(totalAmount) < 0) {
+            throw new BusinessException("余额不足：需要 ¥" + totalAmount + "，当前 ¥" + agent.getBalance());
+        }
+
+        // 1. 扣款
+        BigDecimal balanceAfter = agent.getBalance().subtract(totalAmount).setScale(2, RoundingMode.HALF_UP);
+        agent.setBalance(balanceAfter);
+        agent.setUpdateBy("agent:" + agent.getUsername());
+        agentMapper.updateById(agent);
+
+        // 2. 批次
+        String batchId = "batch_" + randomHex(8).toLowerCase(Locale.ROOT);
+        AgentGenerateBatch batch = new AgentGenerateBatch();
+        batch.setBatchId(batchId);
+        batch.setAgentId(agentId);
+        batch.setCardTypeId(typeId);
+        batch.setTypeName(type.getName());
+        batch.setCards(count);
+        batch.setDaysEach(days);
+        batch.setUnitPrice(unitPrice);
+        batch.setAmount(totalAmount);
+        batch.setRemark(remark == null || remark.isBlank() ? null : remark.trim());
+        batch.setCreateBy("agent:" + agent.getUsername());
+        batchMapper.insert(batch);
+
+        // 3. 卡密
+        List<String> codes = new ArrayList<>(count);
+        LocalDateTime now = LocalDateTime.now();
+        for (int i = 0; i < count; i++) {
+            String code = type.getPrefix() + "-" + randomHex(16);
+            AgentCard card = new AgentCard();
+            card.setCardTypeId(typeId);
+            card.setAgentId(agentId);
+            card.setCode(code);
+            card.setStatus("unused");
+            card.setBatchId(batchId);
+            card.setDurationDays(days);
+            card.setUnitPrice(unitPrice);
+            card.setPointsCost(perCardPoints);
+            card.setMachineCode("");
+            card.setRedeemedCount(0);
+            card.setCreateBy("agent:" + agent.getUsername());
+            card.setCreateTime(now);
+            cardMapper.insert(card);
+            codes.add(code);
+        }
+
+        // 4. 流水
+        AgentLedger ledger = new AgentLedger();
+        ledger.setAgentId(agentId);
+        ledger.setAmount(totalAmount.negate());
+        ledger.setBalanceAfter(balanceAfter);
+        ledger.setBizType("generate");
+        ledger.setUnitPrice(unitPrice);
+        ledger.setRef(batchId);
+        ledger.setRemark("生成 " + count + " 张「" + type.getName() + "」");
+        ledger.setOperator("agent:" + agent.getUsername());
+        ledgerMapper.insert(ledger);
+
+        logService.write("agent", "generate", "info",
+                "生成 " + count + " 张「" + type.getName() + "」，扣款 ¥" + totalAmount,
+                "agent:" + agent.getUsername(), "");
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("batch_id", batchId);
+        result.put("cards", count);
+        result.put("days_each", days);
+        result.put("unit_price", unitPrice);
+        result.put("amount", totalAmount);
+        result.put("balance", balanceAfter);
+        result.put("codes", codes);
+        return result;
+    }
+
+    // ── 批次列表 ────────────────────────────────────────────────────────────
+
+    public Map<String, Object> listBatches(Long agentId, int page, int pageSize) {
+        return listBatches(agentId, page, pageSize, null, null);
+    }
+
+    /**
+     * 批次列表。
+     *
+     * @param days   时间范围（1=今日 / 7 / 30 / null=全部）
+     * @param typeId 卡种过滤（null=全部）
+     */
+    public Map<String, Object> listBatches(Long agentId, int page, int pageSize,
+                                           Integer days, Long typeId) {
+        Page<AgentGenerateBatch> p = new Page<>(page, pageSize);
+        // agentId=null 表示全网（管理端视角）
+        LambdaQueryWrapper<AgentGenerateBatch> q = new LambdaQueryWrapper<>();
+        if (agentId != null) {
+            q.eq(AgentGenerateBatch::getAgentId, agentId);
+        }
+        q.orderByDesc(AgentGenerateBatch::getCreateTime);
+        if (days != null && days > 0) {
+            q.ge(AgentGenerateBatch::getCreateTime, LocalDateTime.now().minusDays(days));
+        }
+        if (typeId != null) {
+            q.eq(AgentGenerateBatch::getCardTypeId, typeId);
+        }
+        Page<AgentGenerateBatch> result = batchMapper.selectPage(p, q);
+
+        List<Map<String, Object>> items = new ArrayList<>();
+        int pageCards = 0;
+        int pageUnused = 0;
+        BigDecimal pageAmount = BigDecimal.ZERO;
+
+        for (AgentGenerateBatch b : result.getRecords()) {
+            // 统计本批各状态数量
+            Map<String, Long> stat = countByStatus(b.getBatchId());
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("batch_id", b.getBatchId());
+            m.put("cards", b.getCards());
+            m.put("days_each", b.getDaysEach());
+            m.put("amount", b.getAmount());
+            m.put("unit_price", b.getUnitPrice());
+            m.put("card_type_id", b.getCardTypeId());
+            m.put("card_type_name", b.getTypeName());
+            m.put("remark", b.getRemark());
+            m.put("unused", stat.getOrDefault("unused", 0L));
+            m.put("activated", stat.getOrDefault("activated", 0L));
+            m.put("expiring", stat.getOrDefault("expiring", 0L));
+            m.put("expired", stat.getOrDefault("expired", 0L));
+            m.put("disabled", stat.getOrDefault("disabled", 0L));
+            m.put("created_at", b.getCreateTime());
+            items.add(m);
+
+            pageCards += b.getCards() == null ? 0 : b.getCards();
+            pageUnused += stat.getOrDefault("unused", 0L).intValue();
+            if (b.getAmount() != null) {
+                pageAmount = pageAmount.add(b.getAmount());
+            }
+        }
+
+        // 顶部三张统计卡
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("total_batches", result.getTotal());
+        summary.put("page_cards", pageCards);
+        summary.put("page_unused", pageUnused);
+        summary.put("page_amount", pageAmount.setScale(2, RoundingMode.HALF_UP));
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("items", items);
+        out.put("total", result.getTotal());
+        out.put("page", page);
+        out.put("page_size", pageSize);
+        out.put("summary", summary);
+        return out;
+    }
+
+    /** 按批次统计状态：activated 里 3 天内到期的算 expiring */
+    private Map<String, Long> countByStatus(String batchId) {
+        List<AgentCard> cards = cardMapper.selectList(
+                new LambdaQueryWrapper<AgentCard>().eq(AgentCard::getBatchId, batchId));
+        LocalDateTime soon = LocalDateTime.now().plusDays(3);
+        Map<String, Long> stat = new LinkedHashMap<>();
+        for (AgentCard c : cards) {
+            String s = c.getStatus();
+            if ("activated".equals(s) && c.getExpireTime() != null
+                    && c.getExpireTime().isBefore(soon)) {
+                s = "expiring";
+            }
+            stat.merge(s, 1L, Long::sum);
+        }
+        return stat;
+    }
+
+    // ── 卡密列表 ────────────────────────────────────────────────────────────
+
+    public Map<String, Object> listCards(Long agentId, int page, int pageSize,
+                                         Long typeId, String status, String keyword) {
+        return listCards(agentId, page, pageSize, typeId, status, keyword, null);
+    }
+
+    public Map<String, Object> listCards(Long agentId, int page, int pageSize,
+                                         Long typeId, String status, String keyword, String batchId) {
+        Page<AgentCard> p = new Page<>(page, pageSize);
+        // agentId=null 表示全网（管理端视角）；非 null 时只查该代理
+        LambdaQueryWrapper<AgentCard> q = new LambdaQueryWrapper<>();
+        if (agentId != null) {
+            q.eq(AgentCard::getAgentId, agentId);
+        }
+        q.orderByDesc(AgentCard::getCreateTime);
+        if (typeId != null) {
+            q.eq(AgentCard::getCardTypeId, typeId);
+        }
+        if (status != null && !status.isBlank()) {
+            q.eq(AgentCard::getStatus, status);
+        }
+        if (keyword != null && !keyword.isBlank()) {
+            q.like(AgentCard::getCode, keyword.trim());
+        }
+        if (batchId != null && !batchId.isBlank()) {
+            q.eq(AgentCard::getBatchId, batchId.trim());
+        }
+        Page<AgentCard> result = cardMapper.selectPage(p, q);
+
+        // 预取类型名，避免 N+1
+        Map<Long, String> typeNames = new LinkedHashMap<>();
+        for (AgentCardType t : cardTypeMapper.selectList(null)) {
+            typeNames.put(t.getId(), t.getName());
+        }
+
+        List<Map<String, Object>> items = new ArrayList<>();
+        LocalDateTime now = LocalDateTime.now();
+        for (AgentCard c : result.getRecords()) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("id", c.getId());
+            m.put("code", c.getCode());
+            m.put("card_type_id", c.getCardTypeId());
+            m.put("type_name", typeNames.getOrDefault(c.getCardTypeId(), ""));
+            m.put("status", effectiveStatus(c, now));
+            m.put("batch_id", c.getBatchId());
+            m.put("duration_days", c.getDurationDays());
+            m.put("unit_price", c.getUnitPrice());
+            m.put("points_cost", c.getPointsCost());
+            m.put("machine_code", c.getMachineCode());
+            m.put("redeemed_count", c.getRedeemedCount());
+            m.put("activated_at", c.getActivatedTime());
+            m.put("expire_at", c.getExpireTime());
+            m.put("last_redeem_at", c.getLastRedeemTime());
+            m.put("disabled_reason", c.getDisabledReason());
+            m.put("created_at", c.getCreateTime());
+
+            // 剩余天数与剩余价值（前端进度条 / 退款估算用）
+            long remainDays = 0;
+            if (c.getExpireTime() != null) {
+                remainDays = java.time.Duration.between(now, c.getExpireTime()).toDays();
+                if (remainDays < 0) remainDays = 0;
+            }
+            m.put("remain_days", remainDays);
+            // 剩余价值 = 剩余天数 × 24 小时 × 每小时单价（与按小时计价一致）
+            java.math.BigDecimal residual = c.getUnitPrice() == null
+                    ? java.math.BigDecimal.ZERO
+                    : c.getUnitPrice()
+                        .multiply(java.math.BigDecimal.valueOf(remainDays))
+                        .multiply(java.math.BigDecimal.valueOf(24))
+                        .setScale(2, java.math.RoundingMode.HALF_UP);
+            m.put("residual_value", residual);
+            items.add(m);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("items", items);
+        out.put("total", result.getTotal());
+        out.put("page", page);
+        out.put("page_size", pageSize);
+        return out;
+    }
+
+    /** 已激活但过了到期时间 -> 展示为 expired */
+    private String effectiveStatus(AgentCard card, LocalDateTime now) {
+        if ("activated".equals(card.getStatus())
+                && card.getExpireTime() != null
+                && card.getExpireTime().isBefore(now)) {
+            return "expired";
+        }
+        return card.getStatus();
+    }
+
+    // ── 批量操作 ────────────────────────────────────────────────────────────
+
+    /**
+     * 批量作废 / 恢复 / 删除。
+     *
+     * @param action disable 作废（unused 按面值退回余额） / enable 恢复 / delete 删除
+     */
+    public Map<String, Object> batchAction(Long agentId, List<Long> ids, String action) {
+        if (ids == null || ids.isEmpty()) {
+            throw new BusinessException("请先勾选卡密");
+        }
+        if (ids.size() > 500) {
+            throw new BusinessException("单次最多处理 500 张");
+        }
+
+        Agent agent = agentMapper.selectById(agentId);
+        if (agent == null) {
+            throw new BusinessException("代理商不存在", 404);
+        }
+
+        List<AgentCard> cards = cardMapper.selectBatchIds(ids);
+        int affected = 0;
+        BigDecimal refundTotal = BigDecimal.ZERO;
+
+        for (AgentCard c : cards) {
+            if (c.getAgentId() == null || !c.getAgentId().equals(agentId)) {
+                continue;  // 只处理自己的卡
+            }
+
+            switch (action) {
+                case "disable" -> {
+                    if ("disabled".equals(c.getStatus())) {
+                        continue;
+                    }
+                    // 未激活的卡作废时按面值退回余额
+                    if ("unused".equals(c.getStatus()) && c.getUnitPrice() != null) {
+                        // 未激活按面值全退：天数 × 24 小时 × 每小时单价
+                        BigDecimal refund = c.getUnitPrice()
+                                .multiply(BigDecimal.valueOf(c.getDurationDays()))
+                                .multiply(BigDecimal.valueOf(24))
+                                .setScale(2, RoundingMode.HALF_UP);
+                        refundTotal = refundTotal.add(refund);
+                    }
+                    c.setStatus("disabled");
+                    c.setDisabledReason("代理手动作废");
+                    c.setUpdateBy("agent:" + agent.getUsername());
+                    cardMapper.updateById(c);
+                    affected++;
+                }
+                case "enable" -> {
+                    if (!"disabled".equals(c.getStatus())) {
+                        continue;
+                    }
+                    // 恢复：未激活过就回到 unused，否则回到 activated
+                    c.setStatus(c.getActivatedTime() == null ? "unused" : "activated");
+                    c.setDisabledReason(null);
+                    c.setUpdateBy("agent:" + agent.getUsername());
+                    cardMapper.updateById(c);
+                    affected++;
+                }
+                case "delete" -> {
+                    cardMapper.deleteById(c.getId());
+                    affected++;
+                }
+                default -> throw new BusinessException("不支持的操作：" + action);
+            }
+        }
+
+        // 有退款就记流水
+        if (refundTotal.compareTo(BigDecimal.ZERO) > 0) {
+            BigDecimal balanceAfter = agent.getBalance().add(refundTotal).setScale(2, RoundingMode.HALF_UP);
+            agent.setBalance(balanceAfter);
+            agent.setUpdateBy("agent:" + agent.getUsername());
+            agentMapper.updateById(agent);
+
+            AgentLedger ledger = new AgentLedger();
+            ledger.setAgentId(agentId);
+            ledger.setAmount(refundTotal);
+            ledger.setBalanceAfter(balanceAfter);
+            ledger.setBizType("refund");
+            ledger.setUnitPrice(agent.getUnitPrice());
+            ledger.setRef("batch-action");
+            ledger.setRemark("作废 " + affected + " 张未激活卡密退回");
+            ledger.setOperator("agent:" + agent.getUsername());
+            ledgerMapper.insert(ledger);
+        }
+
+        logService.write("agent", "card-" + action, "info",
+                "批量" + ("disable".equals(action) ? "作废" : "enable".equals(action) ? "恢复" : "删除")
+                        + " " + affected + " 张卡密",
+                "agent:" + agent.getUsername(), "");
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("affected", affected);
+        out.put("refund", refundTotal);
+        return out;
+    }
+}

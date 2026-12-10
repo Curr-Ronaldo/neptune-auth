@@ -19,6 +19,8 @@ interface AgentRow {
   last_login_time?: string
   last_login_ip?: string
   create_time?: string
+  parent_id?: number | null
+  parent_name?: string | null
 }
 
 interface TierRow {
@@ -469,6 +471,7 @@ onBeforeUnmount(() => {
           <thead>
             <tr>
               <th>代理账号</th>
+                <th style="width: 132px">上级代理</th>
               <th style="width:118px">等级</th>
               <th style="width:92px">折扣</th>
               <th style="width:112px">到手单价</th>
@@ -480,8 +483,8 @@ onBeforeUnmount(() => {
             </tr>
           </thead>
           <tbody>
-            <tr v-if="loading"><td colspan="9" class="td-center">加载中…</td></tr>
-            <tr v-else-if="!filtered.length"><td colspan="9" class="td-center">暂无代理</td></tr>
+            <tr v-if="loading"><td colspan="10" class="td-center">加载中…</td></tr>
+            <tr v-else-if="!filtered.length"><td colspan="10" class="td-center">暂无代理</td></tr>
 
             <tr v-for="a in filtered" v-else :key="a.id">
               <!-- 账号 -->
@@ -496,14 +499,18 @@ onBeforeUnmount(() => {
                 </div>
               </td>
 
+              <!-- 上级代理 -->
+              <td>
+                <span v-if="a.parent_name" class="parent-pill">{{ a.parent_name }}</span>
+                <span v-else class="muted">—（总代理）</span>
+              </td>
+
               <!-- 等级 -->
               <td>
                 <template v-if="tierOf(a)">
                   <span class="tier-badge">L{{ tierOf(a)!.level }}</span>
                   <span class="tier-name">{{ tierOf(a)!.name }}</span>
 
-    <!-- ══ 权限抽屉 ══ -->
-    <AgentPermDrawer :open="showPerm" :agent="permAgent" @close="showPerm = false" @saved="load(false)" />
                 </template>
                 <span v-else class="muted">未匹配档位</span>
               </td>
@@ -860,6 +867,9 @@ onBeforeUnmount(() => {
       </div>
     </Transition>
   </Teleport>
+
+    <!-- ══ 权限抽屉 ══ -->
+    <AgentPermDrawer :open="showPerm" :agent="permAgent" @close="showPerm = false" @saved="load(false)" />
 </template>
 
 <style scoped>
@@ -978,6 +988,18 @@ onBeforeUnmount(() => {
 /* 账号单元格 */
 .cell-acc { display: flex; align-items: center; gap: 6px; }
 .acc-name { font-weight: 500; color: var(--text-primary); }
+.parent-pill {
+  display: inline-block;
+  max-width: 118px;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: #eef4ff;
+  color: #1d4ed8;
+  font-size: var(--fs-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .acc-sub {
   margin-top: 2px;
   font-size: var(--fs-2xs, 10px);

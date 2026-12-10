@@ -60,10 +60,18 @@ public class AdminAgentService {
             cardCount.merge(c.getAgentId(), 1L, Long::sum);
         }
 
+        // id → 账号名，用于展示「上级代理」
+        Map<Long, String> nameById = new LinkedHashMap<>();
+        for (Agent a : agentMapper.selectList(new LambdaQueryWrapper<Agent>().select(Agent::getId, Agent::getUsername))) {
+            nameById.put(a.getId(), a.getUsername());
+        }
+
         List<Map<String, Object>> items = new ArrayList<>();
         for (Agent a : p.getRecords()) {
             Map<String, Object> m = toMap(a);
             m.put("cards_total", cardCount.getOrDefault(a.getId(), 0L));
+            m.put("parent_name", a.getParentId() == null
+                    ? null : nameById.getOrDefault(a.getParentId(), "#" + a.getParentId()));
             items.add(m);
         }
 

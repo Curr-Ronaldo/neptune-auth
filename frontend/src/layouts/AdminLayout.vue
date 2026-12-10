@@ -102,16 +102,7 @@ const navGroups = [
       { name: 'adminPinReports', label: '证书 Pin', icon: 'key', status: '' },
     ],
   },
-    {
-    title: '日志中心',
-    items: [
-      { name: 'adminLogsSystem', label: '系统日志', icon: 'shield', status: '' },
-      { name: 'adminLogsAgent', label: '代理日志', icon: 'user', status: '' },
-      { name: 'adminCardLogs', label: '卡密日志', icon: 'ticket', status: '' },
-      { name: 'adminLogsBackup', label: '备份日志', icon: 'database', status: '' },
-    ],
-  },
- {
+  {
     title: '卡密管理',
     items: [
       { name: 'adminCardsGenerate', label: '生成卡密', icon: 'plus', status: '' },
@@ -141,6 +132,15 @@ const navGroups = [
       { name: 'adminAgentTree', label: '代理总览', icon: 'tree', status: '' },
       { name: 'adminAgents', label: '代理列表', icon: 'user', status: '' },
       { name: 'adminAgentTiers', label: '代理等级', icon: 'layers', status: '' },
+    ],
+  },
+  {
+    title: '日志中心',
+    items: [
+      { name: 'adminLogsSystem', label: '系统日志', icon: 'shield', status: '' },
+      { name: 'adminLogsAgent', label: '代理日志', icon: 'user', status: '' },
+      { name: 'adminCardLogs', label: '卡密日志', icon: 'ticket', status: '' },
+      { name: 'adminLogsBackup', label: '备份日志', icon: 'database', status: '' },
     ],
   },
   {

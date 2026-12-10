@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /**
- * 代理总览（树状画布）
+ * 代理总览（组织架构风格画布）
  *
- * 数据源：GET /api/v1/admin/agents/tree（按 agent.parent_id 组装）
- * 布局：叶子按 DFS 顺序占位，父节点取首尾子节点的中点；连接线用不包边的折线（M/V/H/V）。
+ * 布局：经典 tidy tree —— 每个子树先量宽度，子节点按顺序铺开，父节点居中于子节点之上，
+ * 兄弟子树互不重叠。连接线走「竖干 + 横总线 + 竖落」，与参考图一致。
  */
 import { computed, onMounted, ref } from 'vue'
 import { adminApi as api } from '../../api/admin'
@@ -19,20 +19,17 @@ interface TreeNode {
   parent_id: number | null
   cards: number
   children: TreeNode[]
-  // 布局计算字段
+  _w?: number
   _x?: number
   _y?: number
-  _px?: number
-  _py?: number
   _depth?: number
-  _parentName?: string
 }
 
-const NODE_W = 136
-const NODE_H = 56
+const NODE_W = 150
+const NODE_H = 58
 const GAP_X = 26
-const GAP_Y = 96
-const PAD = 48
+const GAP_Y = 104
+const PAD = 56
 
 const roots = ref<TreeNode[]>([])
 const total = ref(0)
@@ -40,62 +37,97 @@ const maxDepth = ref(0)
 const loading = ref(false)
 const error = ref('')
 const selectedId = ref<number | null>(null)
+const zoom = ref(1)
 
 const flat = ref<TreeNode[]>([])
-const edges = ref<{ d: string; depth: number }[]>([])
-const canvasSize = ref({ w: 800, h: 400 })
+const links = ref<{ d: string; depth: number }[]>([])
+const box = ref({ w: 800, h: 400 })
 
 const selected = computed(() => flat.value.find((n) => n.id === selectedId.value) || null)
+const self = computed(() => selected.value || flat.value[0] || null)
 
-/** 父名查找（详情面板显示"上级"） */
-function nodeName(id: number | null): string {
-  if (id == null) return '—（根代理）'
-  return flat.value.find((n) => n.id === id)?.username || `#${id}`
+const parentName = computed(() => {
+  const n = self.value
+  if (!n) return '—'
+  if (n.parent_id == null) return '总代理（根节点）'
+  return flat.value.find((x) => x.id === n.parent_id)?.username || `#${n.parent_id}`
+})
+
+function measure(n: TreeNode): number {
+  const kids = n.children || []
+  if (!kids.length) {
+    n._w = NODE_W
+    return NODE_W
+  }
+  let sum = 0
+  kids.forEach((k, i) => {
+    sum += measure(k) + (i ? GAP_X : 0)
+  })
+  n._w = Math.max(sum, NODE_W)
+  return n._w
 }
 
-function buildLayout(list: TreeNode[]) {
-  const flatNodes: TreeNode[] = []
-  let leafSeq = 0
-
-  const walk = (n: TreeNode, depth: number) => {
-    n._depth = depth
-    const kids = n.children || []
-    if (kids.length === 0) {
-      n._x = leafSeq++
-    } else {
-      kids.forEach((k) => walk(k, depth + 1))
-      n._x = (kids[0]._x! + kids[kids.length - 1]._x!) / 2
-    }
-    flatNodes.push(n)
+function place(n: TreeNode, left: number, depth: number) {
+  n._depth = depth
+  n._y = depth * (NODE_H + GAP_Y)
+  const kids = n.children || []
+  if (!kids.length) {
+    n._x = left + (NODE_W - NODE_W) / 2 + (n._w! - NODE_W) / 2
+    return
   }
-  list.forEach((r) => walk(r, 0))
+  let cursor = left
+  kids.forEach((k) => {
+    place(k, cursor, depth + 1)
+    cursor += k._w! + GAP_X
+  })
+  const first = kids[0]._x!
+  const last = kids[kids.length - 1]._x!
+  n._x = (first + last) / 2
+}
 
-  let maxX = 0
-  let maxY = 0
-  flatNodes.forEach((n) => {
-    n._px = PAD + n._x! * (NODE_W + GAP_X)
-    n._py = PAD + n._depth! * (NODE_H + GAP_Y)
-    maxX = Math.max(maxX, n._px + NODE_W)
-    maxY = Math.max(maxY, n._py + NODE_H)
+function layout(list: TreeNode[]) {
+  const out: TreeNode[] = []
+  list.forEach((r) => {
+    measure(r)
+  })
+  let cursor = 0
+  list.forEach((r) => {
+    place(r, cursor, 0)
+    cursor += r._w! + GAP_X * 2
   })
 
-  const lines: { d: string; depth: number }[] = []
-  const connect = (parent: TreeNode) => {
-    ;(parent.children || []).forEach((c) => {
-      const x1 = parent._px! + NODE_W / 2
-      const y1 = parent._py! + NODE_H
-      const x2 = c._px! + NODE_W / 2
-      const y2 = c._py!
-      const mid = y1 + (y2 - y1) / 2
-      lines.push({ d: `M ${x1} ${y1} V ${mid} H ${x2} V ${y2}`, depth: c._depth || 0 })
-      connect(c)
-    })
+  const paths: { d: string; depth: number }[] = []
+  const walk = (n: TreeNode) => {
+    n._x = PAD + n._x!
+    n._y = PAD + n._y!
+    out.push(n)
+    const kids = n.children || []
+    if (kids.length) {
+      const px = n._x + NODE_W / 2
+      const py = n._y + NODE_H
+      const busY = py + GAP_Y / 2
+      // 竖干
+      paths.push({ d: `M ${px} ${py} V ${busY}`, depth: n._depth || 0 })
+      const xs = kids.map((k) => k._x! + NODE_W / 2)
+      // 横总线（多于一个子节点时才需要）
+      if (kids.length > 1) {
+        paths.push({ d: `M ${Math.min(...xs)} ${busY} H ${Math.max(...xs)}`, depth: n._depth || 0 })
+      }
+      // 竖落
+      kids.forEach((k) => {
+        const cx = k._x!
+        paths.push({ d: `M ${cx + NODE_W / 2} ${busY} V ${k._y!}`, depth: k._depth || 0 })
+      })
+    }
+    kids.forEach(walk)
   }
-  list.forEach(connect)
+  list.forEach(walk)
 
-  flat.value = flatNodes
-  edges.value = lines
-  canvasSize.value = { w: Math.max(maxX + PAD, 640), h: Math.max(maxY + PAD, 320) }
+  flat.value = out
+  links.value = paths
+  const maxX = Math.max(...out.map((n) => n._x! + NODE_W), 0)
+  const maxY = Math.max(...out.map((n) => n._y! + NODE_H), 0)
+  box.value = { w: Math.max(maxX + PAD, 720), h: Math.max(maxY + PAD, 340) }
 }
 
 async function load() {
@@ -106,10 +138,8 @@ async function load() {
     roots.value = res.roots || []
     total.value = res.total || 0
     maxDepth.value = res.max_depth || 0
-    buildLayout(roots.value)
-    if (selectedId.value == null && flat.value.length) {
-      selectedId.value = flat.value[0].id
-    }
+    layout(roots.value)
+    if (!selectedId.value && flat.value.length) selectedId.value = flat.value[0].id
   } catch (e: any) {
     error.value = e?.message || '加载失败'
   } finally {
@@ -117,20 +147,25 @@ async function load() {
   }
 }
 
-function select(n: TreeNode) {
-  selectedId.value = n.id
+function zoomIn() {
+  zoom.value = Math.min(1.6, +(zoom.value + 0.1).toFixed(2))
+}
+function zoomOut() {
+  zoom.value = Math.max(0.5, +(zoom.value - 0.1).toFixed(2))
+}
+function zoomReset() {
+  zoom.value = 1
 }
 
-function tierText(n: TreeNode): string {
-  const t = n.manual_tier || 0
-  return t > 0 ? `L${t}` : '默认'
+function money(v: number | string): string {
+  return `¥${Number(v || 0).toFixed(2)}`
 }
 
-onMounted(() => load())
+onMounted(load)
 </script>
 
 <template>
-  <div class="admin-page tree-page">
+  <div class="admin-page org-page">
     <header class="a-head a-rise">
       <div>
         <h1 class="a-title">代理总览</h1>
@@ -143,96 +178,104 @@ onMounted(() => load())
 
     <div v-if="error" class="err-note">{{ error }}</div>
 
-    <!-- 统计 -->
-    <div class="stats">
-      <div class="stat"><span class="stat-k">代理总数</span><span class="stat-v">{{ total }}</span></div>
-      <div class="stat"><span class="stat-k">根代理</span><span class="stat-v">{{ roots.length }}</span></div>
-      <div class="stat"><span class="stat-k">最深层级</span><span class="stat-v">{{ maxDepth + 1 }}</span></div>
-    </div>
+    <div class="stage" :style="{ minHeight: Math.max(box.h * zoom, 420) + 'px' }">
+      <!-- 左上：选中节点信息 -->
+      <aside v-if="self" class="float float-info">
+        <div class="fi-label">{{ self.parent_id == null ? '总代理' : '分代理' }}</div>
+        <div class="fi-name">{{ self.username }}</div>
+        <dl class="fi-list">
+          <div><dt>上级</dt><dd>{{ parentName }}</dd></div>
+          <div><dt>提卡价</dt><dd>{{ money(self.unit_price) }}/h</dd></div>
+          <div><dt>余额</dt><dd>{{ money(self.balance) }}</dd></div>
+          <div><dt>卡密</dt><dd>{{ self.cards }} 张</dd></div>
+          <div><dt>状态</dt><dd>
+            <span class="chip" :class="self.enabled === 1 ? 'chip-success' : 'chip-neutral'">
+              {{ self.enabled === 1 ? '正常' : '已停用' }}
+            </span>
+          </dd></div>
+        </dl>
+      </aside>
 
-    <div class="canvas-wrap" :style="{ minHeight: canvasSize.h + 'px' }">
-      <div v-if="loading" class="canvas-loading">加载中…</div>
-      <div v-else-if="!flat.length" class="canvas-loading">还没有代理</div>
+      <!-- 右上：读数 -->
+      <aside class="float float-stat">
+        <div class="fs-title">层级读数</div>
+        <div class="fs-row"><span>代理总数</span><b>{{ total }}</b></div>
+        <div class="fs-row"><span>根代理</span><b>{{ roots.length }}</b></div>
+        <div class="fs-row"><span>最深层级</span><b>{{ maxDepth + 1 }}</b></div>
+      </aside>
 
-      <div v-else class="canvas" :style="{ width: canvasSize.w + 'px', height: canvasSize.h + 'px' }">
-        <svg class="links" :width="canvasSize.w" :height="canvasSize.h">
-          <path v-for="(e, i) in edges" :key="i" :d="e.d" :class="['link', 'd' + e.depth]" />
-        </svg>
+      <div v-if="loading" class="stage-loading">加载中…</div>
+      <div v-else-if="!flat.length" class="stage-loading">还没有代理</div>
 
-        <button
-          v-for="n in flat"
-          :key="n.id"
-          class="node"
-          :class="[{ 'is-root': n._depth === 0, 'is-selected': n.id === selectedId, 'is-off': n.enabled === 0 }, 'd' + n._depth]"
-          :style="{ left: n._px + 'px', top: n._py + 'px', width: NODE_W + 'px', height: NODE_H + 'px' }"
-          @click="select(n)"
+      <!-- 画布 -->
+      <div v-else class="canvas-scroll">
+        <div
+          class="canvas"
+          :style="{ width: box.w + 'px', height: box.h + 'px', transform: `scale(${zoom})`, transformOrigin: 'top left' }"
         >
-          <span class="node-name">{{ n.username }}</span>
-          <span class="node-meta">
-            <em class="tier">{{ tierText(n) }}</em>
-            <em class="cards">{{ n.cards }} 张</em>
-          </span>
-        </button>
+          <svg class="links" :width="box.w" :height="box.h">
+            <path v-for="(l, i) in links" :key="i" :d="l.d" :class="['link', 'd' + l.depth]" />
+          </svg>
+
+          <button
+            v-for="n in flat"
+            :key="n.id"
+            class="node"
+            :class="[{ 'is-root': n._depth === 0, 'is-sel': n.id === selectedId, 'is-off': n.enabled === 0 }, 'd' + n._depth]"
+            :style="{ left: n._x + 'px', top: n._y + 'px', width: NODE_W + 'px', height: NODE_H + 'px' }"
+            @click="selectedId = n.id"
+          >
+            <span class="node-main">
+              <span class="node-name">{{ n.username }}</span>
+              <span class="node-sub">{{ n.parent_id == null ? '总代理' : '分代理' }} · {{ (n.children || []).length }} 个下级</span>
+            </span>
+            <span class="node-badge">{{ n.cards }} 张</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 底部缩放 -->
+      <div class="float float-zoom">
+        <button class="z-btn" title="缩小" @click="zoomOut">−</button>
+        <span class="z-val">{{ Math.round(zoom * 100) }}%</span>
+        <button class="z-btn" title="放大" @click="zoomIn">+</button>
+        <button class="z-btn" title="还原" @click="zoomReset">⤾</button>
       </div>
     </div>
-
-    <!-- 详情 -->
-    <section v-if="selected" class="detail a-rise">
-      <div class="detail-head">
-        <strong>{{ selected.username }}</strong>
-        <span class="chip" :class="selected.enabled === 1 ? 'chip-success' : 'chip-neutral'">
-          {{ selected.enabled === 1 ? '启用中' : '已封禁' }}
-        </span>
-      </div>
-      <dl class="detail-grid">
-        <div><dt>上级代理</dt><dd>{{ nodeName(selected.parent_id) }}</dd></div>
-        <div><dt>下级数量</dt><dd>{{ (selected.children || []).length }}</dd></div>
-        <div><dt>等级</dt><dd>{{ tierText(selected) }}</dd></div>
-        <div><dt>折扣</dt><dd>{{ selected.discount }} 折</dd></div>
-        <div><dt>余额</dt><dd>¥{{ Number(selected.balance).toFixed(2) }}</dd></div>
-        <div><dt>制卡数</dt><dd>{{ selected.cards }}</dd></div>
-      </dl>
-    </section>
   </div>
 </template>
 
 <style scoped>
-.tree-page { padding-bottom: 24px; }
+.org-page { padding-bottom: 16px; }
 .err-note { margin: 8px 0; padding: 8px 12px; border-radius: var(--radius-control); background: #fdecea; color: #b3261e; font-size: var(--fs-caption); }
 
-.stats { display: flex; gap: 10px; margin: 10px 0 12px; }
-.stat {
-  display: flex; flex-direction: column; gap: 2px;
-  padding: 10px 14px; min-width: 120px;
-  background: var(--bg-container); border: 1px solid var(--border); border-radius: var(--radius-card);
-}
-.stat-k { font-size: var(--fs-caption); color: var(--text-tertiary); }
-.stat-v { font-size: 18px; font-weight: 600; color: var(--text-primary); }
-
-.canvas-wrap {
+/* ── 舞台 ── */
+.stage {
   position: relative;
-  overflow: auto;
+  margin-top: 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-card);
   background:
-    radial-gradient(circle, var(--border-subtle) 1px, transparent 1px) 0 0 / 18px 18px,
+    radial-gradient(circle, var(--border-subtle) 1px, transparent 1px) 0 0 / 20px 20px,
     var(--bg-container);
+  overflow: hidden;
 }
-.canvas-loading { padding: 60px 0; text-align: center; color: var(--text-tertiary); font-size: var(--fs-caption); }
+.stage-loading { padding: 90px 0; text-align: center; color: var(--text-tertiary); font-size: var(--fs-caption); }
+.canvas-scroll { overflow: auto; max-height: 640px; padding: 0; }
 .canvas { position: relative; }
 
 .links { position: absolute; inset: 0; pointer-events: none; }
-.link { fill: none; stroke: var(--border-strong); stroke-width: 1.4; }
-.link.d1 { stroke: #c7b9a6; }
-.link.d2 { stroke: #b8c4d6; }
-.link.d3 { stroke: #c0b8d8; }
+.link { fill: none; stroke: var(--border-strong); stroke-width: 1.3; stroke-linejoin: round; }
+.link.d1 { stroke: #cbb89d; }
+.link.d2 { stroke: #b7c6db; }
+.link.d3 { stroke: #bfb4d9; }
 
+/* ── 节点卡 ── */
 .node {
   position: absolute;
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 4px;
+  align-items: center;
+  gap: 8px;
   padding: 0 10px 0 14px;
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -244,44 +287,93 @@ onMounted(() => load())
 }
 .node::before {
   content: '';
-  position: absolute;
-  left: 0; top: 8px; bottom: 8px;
-  width: 3px;
-  border-radius: 3px;
-  background: var(--border-strong);
+  position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px;
+  border-radius: 3px; background: var(--border-strong);
 }
-.node.d0 { background: #18181b; border-color: #18181b; color: #fff; }
-.node.d0::before { background: #9ae6b4; }
-.node.d1::before { background: #e3c9a1; }
-.node.d2::before { background: #a9bfe0; }
-.node.d3::before { background: #c3b1e1; }
-.node:hover { transform: translateY(-1px); box-shadow: 0 4px 14px rgba(24, 24, 27, 0.10); }
-.node.is-selected { border-color: #1d4ed8; box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.18); }
+.node.d1::before { background: #e0c295; }
+.node.d2::before { background: #9fb8dd; }
+.node.d3::before { background: #b9a7dc; }
+.node:hover { transform: translateY(-1px); box-shadow: 0 6px 16px rgba(24, 24, 27, 0.10); }
+.node.is-sel { border-color: #1d4ed8; box-shadow: 0 0 0 2px rgba(29, 78, 216, 0.16); }
 .node.is-off { opacity: 0.55; }
 
-.node-name { font-size: var(--fs-body); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.node-meta { display: flex; align-items: center; gap: 6px; }
-.node-meta em {
-  font-style: normal;
+.node.is-root {
+  background: #18181b;
+  border-color: #18181b;
+  color: #fff;
+}
+.node.is-root::before { background: #9ae6b4; }
+
+.node-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.node-name {
+  font-size: 13px; font-weight: 600;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.node-sub { font-size: 10.5px; color: var(--text-tertiary); }
+.node.is-root .node-sub { color: rgba(255, 255, 255, 0.62); }
+.node-badge {
+  flex: none;
   font-size: 10.5px;
-  padding: 0 6px;
+  padding: 1px 7px;
   border-radius: var(--radius-pill);
   background: var(--bg-muted);
   color: var(--text-secondary);
-  line-height: 16px;
+  line-height: 15px;
 }
-.node.d0 .node-meta em { background: rgba(255, 255, 255, 0.14); color: #e9e9ec; }
+.node.is-root .node-badge { background: rgba(255, 255, 255, 0.16); color: #eaeaee; }
 
-.detail {
-  margin-top: 12px;
-  padding: 14px 16px;
-  background: var(--bg-container);
+/* ── 悬浮卡 ── */
+.float { position: absolute; z-index: 3; }
+.float-info {
+  left: 16px; top: 16px;
+  width: 214px;
+  padding: 12px 14px;
+  background: rgba(255, 255, 255, 0.94);
   border: 1px solid var(--border);
-  border-radius: var(--radius-card);
+  border-radius: 12px;
+  box-shadow: 0 6px 20px rgba(24, 24, 27, 0.06);
+  backdrop-filter: blur(6px);
 }
-.detail-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; font-size: var(--fs-body); }
-.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px 16px; margin: 0; }
-.detail-grid div { display: flex; flex-direction: column; gap: 2px; }
-.detail-grid dt { font-size: var(--fs-caption); color: var(--text-tertiary); }
-.detail-grid dd { margin: 0; font-size: var(--fs-body); color: var(--text-primary); }
+.fi-label { font-size: 10.5px; color: var(--text-tertiary); }
+.fi-name { font-size: 15px; font-weight: 600; margin: 2px 0 8px; color: var(--text-primary); }
+.fi-list { margin: 0; display: flex; flex-direction: column; gap: 5px; }
+.fi-list div { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.fi-list dt { font-size: 11px; color: var(--text-tertiary); flex: none; }
+.fi-list dd { margin: 0; font-size: 11.5px; color: var(--text-primary); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.float-stat {
+  right: 16px; top: 16px;
+  width: 168px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: #18181b;
+  color: #fff;
+  box-shadow: 0 8px 22px rgba(24, 24, 27, 0.18);
+}
+.fs-title { font-size: 10.5px; color: rgba(255, 255, 255, 0.55); margin-bottom: 6px; }
+.fs-row { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; padding: 2px 0; color: rgba(255, 255, 255, 0.78); }
+.fs-row b { color: #fff; font-weight: 600; }
+
+.float-zoom {
+  left: 50%; bottom: 14px;
+  transform: translateX(-50%);
+  display: flex; align-items: center; gap: 2px;
+  padding: 4px 6px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  box-shadow: 0 4px 14px rgba(24, 24, 27, 0.08);
+}
+.z-btn {
+  width: 24px; height: 24px;
+  display: grid; place-items: center;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+}
+.z-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.z-val { font-size: 11px; color: var(--text-tertiary); min-width: 34px; text-align: center; }
 </style>

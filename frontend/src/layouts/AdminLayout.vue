@@ -100,7 +100,6 @@ const navGroups = [
     items: [
       { name: 'adminUsers', label: '终端用户', icon: 'users', status: '' },
       { name: 'adminCardLogs', label: '卡密日志', icon: 'file', status: '' },
-      { name: 'adminDevices', label: '设备指纹', icon: 'shield', status: '' },
       { name: 'adminPinReports', label: '证书 Pin', icon: 'key', status: '' },
     ],
   },

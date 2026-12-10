@@ -15,8 +15,6 @@ const adminChildren = [
     meta: { title: '终端用户', group: '用户管理', admin: true } },
   { path: 'card-logs', name: 'adminCardLogs', component: () => import('../views/admin/AdminCardLogs.vue'),
     meta: { title: '卡密日志', group: '用户管理', admin: true } },
-  { path: 'devices', name: 'adminDevices', component: () => import('../views/admin/AdminDevices.vue'),
-    meta: { title: '设备指纹', group: '用户管理', admin: true } },
   { path: 'pin-reports', name: 'adminPinReports', component: () => import('../views/admin/AdminPinReports.vue'),
     meta: { title: '证书 Pin', group: '用户管理', admin: true } },
 

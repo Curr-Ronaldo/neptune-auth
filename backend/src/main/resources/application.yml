@@ -73,11 +73,11 @@ neptune:
     # ── P0-1：请求/响应签名与一次性挑战（客户端改造完成前保持关闭）──
     sign:
       # 总开关：false 时与改造前行为完全一致
-      enabled: true
+      enabled: false
       # 响应签名（RSA-2048，私钥只在服务端；开启后客户端必须验签）
-      response-enabled: true
+      response-enabled: false
       # 响应签名算法：rsa2048（CNG 原生）/ ecdsa-p256（CNG 原生）/ ed25519（需 libsodium）
-      algorithm: ed25519
+      algorithm: rsa2048
       # 请求载荷加密层（AES-256-CBC + HMAC，客户端带 X-Np-Enc: 1 时生效）
       envelope-enabled: false
       # 客户端请求签名用的 HMAC 共享密钥（可被逆向取得，作用见 docs/P0 方案 §4.2）
@@ -99,7 +99,7 @@ neptune:
       same-ip-subnet: false
     # ── 信任分（客户端分散校验上报；未开启时响应体不含相关字段）──
     trust:
-      enabled: true
+      enabled: false
       min-score: 60
       degrade-steps: [90, 180]
     # ── 历史流水保留期（每天 04:10 清理；不碰授权状态与审计日志）──

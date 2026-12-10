@@ -13,8 +13,14 @@ const adminChildren = [
   // ── 用户管理 ──
   { path: 'users', name: 'adminUsers', component: () => import('../views/admin/AdminUsers.vue'),
     meta: { title: '终端用户', group: '用户管理', admin: true } },
+  { path: 'logs-system', name: 'adminLogsSystem', component: () => import('../views/admin/AdminLogs.vue'),
+    meta: { title: '系统日志', group: '日志中心', logType: 'system', admin: true } },
+  { path: 'logs-agent', name: 'adminLogsAgent', component: () => import('../views/admin/AdminLogs.vue'),
+    meta: { title: '代理日志', group: '日志中心', logType: 'agent', admin: true } },
+  { path: 'logs-backup', name: 'adminLogsBackup', component: () => import('../views/admin/AdminLogs.vue'),
+    meta: { title: '备份日志', group: '日志中心', logType: 'backup', admin: true } },
   { path: 'card-logs', name: 'adminCardLogs', component: () => import('../views/admin/AdminCardLogs.vue'),
-    meta: { title: '卡密日志', group: '用户管理', admin: true } },
+    meta: { title: '卡密日志', group: '日志中心', logType: 'card', admin: true } },
   { path: 'pin-reports', name: 'adminPinReports', component: () => import('../views/admin/AdminPinReports.vue'),
     meta: { title: '证书 Pin', group: '用户管理', admin: true } },
 

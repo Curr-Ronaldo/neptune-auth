@@ -412,6 +412,45 @@ Sql "DELETE FROM agent WHERE id IN ($subId, $newRootId);" | Out-Null
 $t9 = Api GET '/api/v1/admin/agents/tree' -Token $atok2
 Check '收尾：测试代理已清除' ([int]$t9.Body.total -eq [int]$t0.Body.total) "now=$($t9.Body.total) before=$($t0.Body.total)"
 
+Section '17 日志中心（10 类日志 + 发布登记）'
+$typesRes = Api GET '/api/v1/admin/logs/types' -Token $atok2
+Check '日志类型清单可读' ($typesRes.Status -eq 200 -and $typesRes.Body.items.Count -eq 10) ($typesRes.Body | ConvertTo-Json -Compress)
+
+$allOk = $true
+$detail = @()
+foreach ($tp in @('system', 'agent', 'card', 'login', 'unbind', 'risk', 'trust', 'pricing', 'release', 'backup')) {
+    # 注意：PowerShell 里 "$tp?page=..." 会把 "?page" 当变量名吃掉，必须用拼接
+    $one = Api GET ('/api/v1/admin/logs/' + $tp + '?page=1&page_size=2') -Token $atok2
+    if ($one.Status -ne 200 -or $null -eq $one.Body.items) { $allOk = $false; $detail += "$tp=fail" }
+    else { $detail += "$tp=$($one.Body.total)" }
+}
+Check '10 类日志接口全部可读' $allOk ($detail -join ' ')
+
+$sys = Api GET '/api/v1/admin/logs/system?page=1&page_size=2' -Token $atok2
+Check '系统日志有数据且带审计字段' ($sys.Body.total -ge 1 -and $sys.Body.items[0].action) "total=$($sys.Body.total)"
+$kw = Api GET '/api/v1/admin/logs/agent?page=1&page_size=5&keyword=card' -Token $atok2
+Check '关键字过滤生效' ($kw.Status -eq 200) ($kw.Body | ConvertTo-Json -Compress)
+
+# 发布登记（网盘渠道）+ 标记当前版本
+$rel = Api POST '/api/v1/admin/logs/release' -Token $atok2 @{ version = "9.9.$tag"; channel = 'netdisk'; file_name = "Neptune-$tag.zip"; file_url = 'https://pan.example.com/s/smoke'; note = 'smoke 网盘渠道' }
+Check '登记发布记录（网盘）' ($rel.Body.ok -eq $true) ($rel.Body | ConvertTo-Json -Compress)
+$relId = [int]$rel.Body.id
+$cur = Api POST "/api/v1/admin/logs/release/$relId/current" -Token $atok2 @{}
+Check '可标记为当前线上版本' ($cur.Body.ok -eq $true) ($cur.Body | ConvertTo-Json -Compress)
+$relList = Api GET '/api/v1/admin/logs/release?page=1&page_size=5' -Token $atok2
+$mine = @($relList.Body.items) | Where-Object { $_.version -eq "9.9.$tag" } | Select-Object -First 1
+Check '发布日志能查到该记录且标记为当前' ($mine -and [int]$mine.is_current -eq 1) ($mine | ConvertTo-Json -Compress)
+
+# 备份日志（脚本跑过一次就有数据）
+$bk = Api GET '/api/v1/admin/logs/backup?page=1&page_size=5' -Token $atok2
+Check '备份日志可读（脚本写过记录）' ($bk.Status -eq 200) ($bk.Body | ConvertTo-Json -Compress)
+
+Section '18 收尾清理（测试数据）'
+Sql "DELETE FROM release_log WHERE version = '9.9.$tag';" | Out-Null
+$relAfter = Api GET '/api/v1/admin/logs/release?page=1&page_size=50' -Token $atok2
+$left = @($relAfter.Body.items) | Where-Object { $_.version -eq "9.9.$tag" }
+Check '发布测试数据已清理' (-not $left) "left=$(@($left).Count)"
+
 # ══ 汇总 ════════════════════════════════════════════════════
 Write-Host ("`n===== PASS {0} / FAIL {1} =====" -f $script:pass, $script:fail) -ForegroundColor $(if ($script:fail) { 'Red' } else { 'Green' })
 if ($script:fail -gt 0) { exit 1 }

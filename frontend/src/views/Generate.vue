@@ -89,12 +89,15 @@ const settle = computed(() => {
   const total = perCard * n
   const balance = Number(agent.value?.balance) || 0
   const diff = total - balance
+  // 作者端（超级管理员）生成不扣代理余额，因此永远"够"
+  const unbilled = isAdmin.value
   return {
     perCard,
     total,
     balance,
-    enough: balance >= total,
-    short: diff > 0 ? diff : 0,
+    unbilled,
+    enough: unbilled || balance >= total,
+    short: unbilled || diff <= 0 ? 0 : diff,
     points: Number(t.points_cost) * n,
     count: n,
   }
@@ -127,7 +130,7 @@ async function generate() {
     toastError('请先选择卡种')
     return
   }
-  if (settle.value && !settle.value.enough) {
+  if (!isAdmin.value && settle.value && !settle.value.enough) {
     toastError('余额不足，请先充值')
     return
   }
@@ -382,6 +385,18 @@ onMounted(() => {
 
           <div class="divider"></div>
 
+          <!-- 作者端：不扣余额，直接说明 -->
+          <div v-if="isAdmin" class="settle-row balance-row">
+            <span class="with-icon">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-4z" />
+              </svg>
+              作者端生成
+            </span>
+            <span class="settle-value is-rest">不扣代理余额</span>
+          </div>
+
+          <template v-else>
           <div class="settle-row balance-row">
             <span class="with-icon">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -447,11 +462,12 @@ onMounted(() => {
             </svg>
             <span>下单前自动核对最新单价，网络超时重试不会重复扣款</span>
           </p>
+          </template>
 
           <button
             class="submit-btn"
-            :class="{ disabled: !selected || submitting || (settle ? !settle.enough : true) }"
-            :disabled="!selected || submitting || (settle ? !settle.enough : true)"
+            :class="{ disabled: !selected || submitting || (!isAdmin && settle ? !settle.enough : false) }"
+            :disabled="!selected || submitting || (!isAdmin && settle ? !settle.enough : false)"
             @click="generate"
           >
             <span class="plus-circle">

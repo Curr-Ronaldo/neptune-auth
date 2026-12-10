@@ -168,6 +168,14 @@ public class CardService {
     }
 
     public Map<String, Object> generate(Long agentId, Long typeId, int count, String remark) {
+        return generate(agentId, typeId, count, remark, false);
+    }
+
+    /**
+     * @param unbilled true = 作者端（超级管理员）生成：不校验余额、不扣款、不记扣费流水
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> generate(Long agentId, Long typeId, int count, String remark, boolean unbilled) {
         if (count <= 0) {
             throw new BusinessException("生成张数必须大于 0");
         }
@@ -186,7 +194,9 @@ public class CardService {
             throw new BusinessException("卡密类型不存在或已停用");
         }
         // 归属校验：平台公共类型（agentId=0）所有代理商可用，否则只能用自己的
-        if (type.getAgentId() != null && type.getAgentId() != 0 && !type.getAgentId().equals(agentId)) {
+        // 作者端生成不受此限（超级管理员可以用任何卡种）
+        if (!unbilled && type.getAgentId() != null && type.getAgentId() != 0
+                && !type.getAgentId().equals(agentId)) {
             throw new BusinessException("无权使用该卡密类型");
         }
 
@@ -204,15 +214,17 @@ public class CardService {
         BigDecimal perCardPoints = pointsPerHour.multiply(hours)
                 .setScale(2, RoundingMode.HALF_UP);
 
-        if (agent.getBalance().compareTo(totalAmount) < 0) {
-            throw new BusinessException("余额不足：需要 ¥" + totalAmount + "，当前 ¥" + agent.getBalance());
+        BigDecimal balanceAfter = agent.getBalance() == null ? BigDecimal.ZERO : agent.getBalance();
+        if (!unbilled) {
+            if (balanceAfter.compareTo(totalAmount) < 0) {
+                throw new BusinessException("余额不足：需要 ¥" + totalAmount + "，当前 ¥" + balanceAfter);
+            }
+            // 1. 扣款（作者端生成不扣）
+            balanceAfter = balanceAfter.subtract(totalAmount).setScale(2, RoundingMode.HALF_UP);
+            agent.setBalance(balanceAfter);
+            agent.setUpdateBy("agent:" + agent.getUsername());
+            agentMapper.updateById(agent);
         }
-
-        // 1. 扣款
-        BigDecimal balanceAfter = agent.getBalance().subtract(totalAmount).setScale(2, RoundingMode.HALF_UP);
-        agent.setBalance(balanceAfter);
-        agent.setUpdateBy("agent:" + agent.getUsername());
-        agentMapper.updateById(agent);
 
         // 2. 批次
         String batchId = "batch_" + randomHex(8).toLowerCase(Locale.ROOT);
@@ -256,20 +268,23 @@ public class CardService {
         // 例：平台 0.5 → 总代理 0.5 → 分代理 0.7，分代理生成 1 小时卡：分代理扣 0.7，总代理得 0.2，平台净得 0.5
         shareToAncestors(agent, unitPrice, hours, BigDecimal.valueOf(count), now);
 
-        AgentLedger ledger = new AgentLedger();
-        ledger.setAgentId(agentId);
-        ledger.setAmount(totalAmount.negate());
-        ledger.setBalanceAfter(balanceAfter);
-        ledger.setBizType("generate");
-        ledger.setUnitPrice(unitPrice);
-        ledger.setRef(batchId);
-        ledger.setRemark("生成 " + count + " 张「" + type.getName() + "」");
-        ledger.setOperator("agent:" + agent.getUsername());
-        ledgerMapper.insert(ledger);
+        if (!unbilled) {
+            AgentLedger ledger = new AgentLedger();
+            ledger.setAgentId(agentId);
+            ledger.setAmount(totalAmount.negate());
+            ledger.setBalanceAfter(balanceAfter);
+            ledger.setBizType("generate");
+            ledger.setUnitPrice(unitPrice);
+            ledger.setRef(batchId);
+            ledger.setRemark("生成 " + count + " 张「" + type.getName() + "」");
+            ledger.setOperator("agent:" + agent.getUsername());
+            ledgerMapper.insert(ledger);
+        }
 
-        logService.write("agent", "generate", "info",
-                "生成 " + count + " 张「" + type.getName() + "」，扣款 ¥" + totalAmount,
-                "agent:" + agent.getUsername(), "");
+        logService.write(unbilled ? "admin" : "agent", "generate", "info",
+                "生成 " + count + " 张「" + type.getName() + "」"
+                        + (unbilled ? "（作者端生成，不扣代理余额）" : "，扣款 ¥" + totalAmount),
+                unbilled ? "admin" : "agent:" + agent.getUsername(), "");
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("batch_id", batchId);
@@ -277,6 +292,7 @@ public class CardService {
         result.put("days_each", days);
         result.put("unit_price", unitPrice);
         result.put("amount", totalAmount);
+        result.put("unbilled", unbilled);
         result.put("balance", balanceAfter);
         result.put("codes", codes);
         return result;

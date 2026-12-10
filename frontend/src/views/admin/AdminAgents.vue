@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { adminApi } from '../../api/admin'
+import AgentPermDrawer from './AgentPermDrawer.vue'
 
 interface AgentRow {
   id: number
@@ -41,6 +42,15 @@ const error = ref('')
 const basePrice = ref(0)
 const tiers = ref<TierRow[]>([])
 const submitting = ref(false)
+
+/* 权限抽屉 */
+const showPerm = ref(false)
+const permAgent = ref<AgentRow | null>(null)
+
+function openPerm(a: AgentRow) {
+  permAgent.value = a
+  showPerm.value = true
+}
 
 /* 新增 */
 const showCreate = ref(false)
@@ -478,6 +488,9 @@ onBeforeUnmount(() => {
                 <template v-if="tierOf(a)">
                   <span class="tier-badge">L{{ tierOf(a)!.level }}</span>
                   <span class="tier-name">{{ tierOf(a)!.name }}</span>
+
+    <!-- ══ 权限抽屉 ══ -->
+    <AgentPermDrawer :open="showPerm" :agent="permAgent" @close="showPerm = false" @saved="load(false)" />
                 </template>
                 <span v-else class="muted">未匹配档位</span>
               </td>
@@ -538,6 +551,13 @@ onBeforeUnmount(() => {
                   <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                        stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="12" cy="12" r="9" /><path d="m8.5 12 2.5 2.5 4.5-4.5" />
+                  </svg>
+                </button>
+                <button class="op-btn" title="修改权限" @click="openPerm(a)">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                       stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 2 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-4z" />
+                    <path d="m9 12 2 2 4-4" />
                   </svg>
                 </button>
                 <button class="op-btn is-danger" title="删除" @click="remove(a)">

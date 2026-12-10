@@ -302,6 +302,29 @@ if ($expireBefore -and $dub.Body.account_expire_at) {
 $dub2 = Api POST '/api/v1/client/unbind' @{ username = $dUser; password = 'dev123456'; client_ip = '10.9.9.9' }
 Check '自助解绑不限次数（可重复）' ($dub2.Body.ok -eq $true) ($dub2.Body.error)
 
+Section '13 代理权限（页面+操作级）'
+$adm2 = Api POST '/api/v1/admin/auth/login' @{ username = 'admin'; password = 'admin123' }
+$atok2 = $adm2.Body.token
+$cat = Api GET '/api/v1/admin/permissions/catalog' -Token $atok2
+Check '权限目录可读' ($cat.Status -eq 200 -and $cat.Body.all_keys.Count -gt 10) ($cat.Body.error)
+
+$g0 = Api GET '/api/v1/admin/agents/1/permissions' -Token $atok2
+Check '未配置时代理权限=默认全部' ($g0.Body.is_default -eq $true) ($g0.Body | ConvertTo-Json -Compress)
+
+$sv = Api POST '/api/v1/admin/agents/1/permissions' -Token $atok2 @{ perms = @('cards:view') }
+Check '保存最小权限集' ($sv.Body.ok -eq $true -and [int]$sv.Body.saved -eq 1) ($sv.Body | ConvertTo-Json -Compress)
+
+$agTok = (Api POST '/api/v1/agent/login' @{ username = 'admin'; password = 'admin123' }).Body.token
+$allow = Api GET '/api/v1/agent/cards?page=1&page_size=3' -Token $agTok
+Check '已授权接口仍可访问（cards:view）' ($allow.Status -eq 200) ($allow.Body.error)
+$deny = Api GET '/api/v1/agent/logs?page=1&page_size=3' -Token $agTok
+Check '未授权接口被拒（logs:view）' ($deny.Status -eq 403) ($deny.Body | ConvertTo-Json -Compress)
+
+Api POST '/api/v1/admin/agents/1/permissions/reset' -Token $atok2 @{} | Out-Null
+$agTok2 = (Api POST '/api/v1/agent/login' @{ username = 'admin'; password = 'admin123' }).Body.token
+$back = Api GET '/api/v1/agent/logs?page=1&page_size=3' -Token $agTok2
+Check '恢复默认后重新可访问' ($back.Status -eq 200) ($back.Body.error)
+
 # ══ 汇总 ════════════════════════════════════════════════════
 Write-Host ("`n===== PASS {0} / FAIL {1} =====" -f $script:pass, $script:fail) -ForegroundColor $(if ($script:fail) { 'Red' } else { 'Green' })
 if ($script:fail -gt 0) { exit 1 }

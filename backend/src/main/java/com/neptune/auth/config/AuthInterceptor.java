@@ -1,6 +1,7 @@
 package com.neptune.auth.config;
 
 import com.neptune.auth.common.BusinessException;
+import com.neptune.auth.service.AgentPermissionService;
 import com.neptune.auth.service.TokenService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -20,9 +21,41 @@ public class AuthInterceptor implements HandlerInterceptor {
     public static final String ATTR_AGENT_NAME = "agentName";
 
     private final TokenService tokenService;
+    private final AgentPermissionService permService;
 
-    public AuthInterceptor(TokenService tokenService) {
+    public AuthInterceptor(TokenService tokenService, AgentPermissionService permService) {
         this.tokenService = tokenService;
+        this.permService = permService;
+    }
+
+    /**
+     * 请求 → 所需权限 key。
+     *
+     * 未配置权限的代理不受影响（has() 对空集合返回 true）。
+     */
+    private static String requiredPerm(String method, String path) {
+        if (path.startsWith("/api/v1/agent/login") || path.startsWith("/api/v1/agent/me")
+                || path.startsWith("/api/v1/agent/logout") || path.startsWith("/api/v1/agent/password")
+                || path.startsWith("/api/v1/agent/notice")) {
+            return null;
+        }
+        if (path.startsWith("/api/v1/agent/dashboard")) return "dashboard:view";
+        if (path.startsWith("/api/v1/agent/generate")) return "generate:create";
+        if (path.startsWith("/api/v1/agent/cards/batch-action")) return "cards:disable";
+        if (path.startsWith("/api/v1/agent/cards")) {
+            return "GET".equalsIgnoreCase(method) ? "cards:view" : "cards:disable";
+        }
+        if (path.startsWith("/api/v1/agent/card-types")) {
+            return "GET".equalsIgnoreCase(method) ? "cardTypes:view" : "cardTypes:edit";
+        }
+        if (path.startsWith("/api/v1/agent/generate-batches")) return "batches:view";
+        if (path.startsWith("/api/v1/agent/redeem-orders")) return "redeemOrders:view";
+        if (path.startsWith("/api/v1/agent/recharge")) {
+            return "GET".equalsIgnoreCase(method) ? "recharge:view" : "recharge:create";
+        }
+        if (path.startsWith("/api/v1/agent/ledger")) return "ledger:view";
+        if (path.startsWith("/api/v1/agent/logs")) return "logs:view";
+        return null;
     }
 
     @Override
@@ -40,6 +73,11 @@ public class AuthInterceptor implements HandlerInterceptor {
         TokenService.Payload payload = tokenService.verify(token);
         if (payload == null) {
             throw new BusinessException("登录已过期，请重新登录", 401);
+        }
+
+        String perm = requiredPerm(request.getMethod(), path);
+        if (perm != null) {
+            permService.require(payload.agentId(), perm, "当前代理未分配该操作权限（" + perm + "）");
         }
 
         request.setAttribute(ATTR_AGENT_ID, payload.agentId());

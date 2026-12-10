@@ -19,13 +19,16 @@ public class AgentAuthService {
 
     private final AgentMapper agentMapper;
     private final TokenService tokenService;
+    private final com.neptune.auth.service.AgentPermissionService permService;
     private final LogService logService;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
-    public AgentAuthService(AgentMapper agentMapper, TokenService tokenService, LogService logService) {
+    public AgentAuthService(AgentMapper agentMapper, TokenService tokenService, LogService logService,
+                            com.neptune.auth.service.AgentPermissionService permService) {
         this.agentMapper = agentMapper;
         this.tokenService = tokenService;
         this.logService = logService;
+        this.permService = permService;
     }
 
     /** 登录，返回 {ok, token, must_change_password, ...} */
@@ -79,6 +82,9 @@ public class AgentAuthService {
         out.put("can_create_type", agent.getCanCreateType());
         out.put("must_change_password", agent.getMustChangePwd() != null && agent.getMustChangePwd() == 1);
         out.put("last_login_time", agent.getLastLoginTime());
+        // 代理端据此隐藏无权限的菜单与按钮；服务端接口同样会校验（双保险）
+        out.put("perms", permService.granted(agentId));
+        out.put("perms_default", permService.isDefault(agentId));
         out.put("created_at", agent.getCreateTime());
         return out;
     }

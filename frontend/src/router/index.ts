@@ -139,4 +139,10 @@ router.beforeEach((to) => {
   return true
 })
 
+// 标题跟着路由走：标签栏能直接看出当前在哪一页
+router.afterEach((to) => {
+  const title = (to.meta?.title as string) || ''
+  document.title = title ? `${title} · Neptune` : 'Neptune'
+})
+
 export default router

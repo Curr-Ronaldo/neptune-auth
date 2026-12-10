@@ -66,7 +66,7 @@ const ACTION_CLASS: Record<string, string> = {
 }
 const SOURCE_LABEL: Record<string, string> = {
   client: '客户端',
-  admin: '管理端',
+  admin: '内部系统',
   system: '系统',
 }
 
@@ -200,7 +200,7 @@ onMounted(() => load())
           <select v-model="source" class="fc-select" @change="search">
             <option value="">全部来源</option>
             <option value="client">客户端</option>
-            <option value="admin">管理端</option>
+            <option value="admin">内部系统</option>
             <option value="system">系统</option>
           </select>
           <svg class="fc-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none"

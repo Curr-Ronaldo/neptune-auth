@@ -122,7 +122,7 @@ const groups = ref<Group[]>([
           '【同网络换机】机器码变了但 IP 没变 → 自动免费重绑，响应带 "rebind": "auto_same_ip"。',
           '【换网络换机】机器码和 IP 都变了 → 403，code=unbind_required：需先解绑（自助扣时长 / 找代理免费）。',
           '设备指纹不一致且不满足上面两条 → 403，code=device_mismatch。',
-          '登录成功/失败都会写入登录日志，管理端「用户日志」可查。',
+          '登录成功/失败都会写入登录日志，内部系统「用户日志」可查。',
         ],
       },
       {
@@ -181,7 +181,7 @@ const groups = ref<Group[]>([
         method: 'POST',
         path: '/logout',
         title: '退出登录',
-        desc: '注销当前会话。客户端关闭时应调用，便于管理端「在线会话」实时反映。',
+        desc: '注销当前会话。客户端关闭时应调用，便于内部系统「在线会话」实时反映。',
         params: [
           { name: 'session_id', in: 'body', type: 'string', required: true, desc: '要注销的会话令牌' },
           { name: 'reason', in: 'body', type: 'string', required: false, desc: '退出原因，默认「主动退出」' },
@@ -354,7 +354,7 @@ const groups = ref<Group[]>([
         notes: [
           'chain_fail 写 high 级风控（真 MITM 特征）。',
           'unpinned 只写 low 级：多数是自己换了证书。',
-          '管理端「证书 Pin」页按 pin 集合统计，用于轮换灰度。',
+          '内部系统「证书 Pin」页按 pin 集合统计，用于轮换灰度。',
         ],
       },
       {
@@ -769,7 +769,7 @@ onMounted(() => {
               <span class="flow-num">5</span>
               <div>
                 <b>退出</b>
-                <p>关闭前 <code class="inline-code">POST /logout</code>，管理端会话列表实时更新。</p>
+                <p>关闭前 <code class="inline-code">POST /logout</code>，内部系统会话列表实时更新。</p>
               </div>
             </div>
           </div>

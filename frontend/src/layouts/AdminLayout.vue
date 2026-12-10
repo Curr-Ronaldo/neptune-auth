@@ -219,7 +219,7 @@ onBeforeUnmount(() => {
   <div class="admin-shell" :class="{ 'is-collapsed': collapsed }">
     <!-- ── 侧栏 ─────────────────────────────────────────────── -->
     <aside class="admin-sidebar" :class="{ 'is-mobile-open': mobileOpen }">
-      <SideNav badge="管理端" :groups="visibleGroups" :collapsed="collapsed" @navigate="go">
+      <SideNav badge="内部系统" :groups="visibleGroups" :collapsed="collapsed" @navigate="go">
         <template #footer>
       <div class="sidebar-footer">
         <div

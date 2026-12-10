@@ -327,6 +327,12 @@ public class ClientSecurityService {
         return n;
     }
 
+    /** 清理指定时刻之前过期的会话（ClientCleanupTask 用，可配宽限期） */
+    public int cleanupOlderThan(LocalDateTime cutoff) {
+        return sessionMapper.delete(new LambdaQueryWrapper<ClientSession>()
+                .lt(ClientSession::getExpireAt, cutoff));
+    }
+
     // ══ 登录日志 ═══════════════════════════════════════════════════
 
     public Map<String, Object> loginLogs(int page, int pageSize, String keyword, String result) {

@@ -39,6 +39,7 @@ public class ClientUnbindService {
     private final ClientUnbindLogMapper unbindLogMapper;
     private final ClientSecurityService security;
     private final ClientCardLogService cardLog;
+    private final ClientDeviceService deviceService;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     /** 允许的解绑次数（<0 表示不限） */
@@ -51,6 +52,7 @@ public class ClientUnbindService {
                                ClientUnbindLogMapper unbindLogMapper,
                                ClientSecurityService security,
                                ClientCardLogService cardLog,
+                               ClientDeviceService deviceService,
                                @Value("${neptune.auth.unbind.quota:1}") int quota,
                                @Value("${neptune.auth.unbind.cooldown-hours:24}") int cooldownHours) {
         this.userMapper = userMapper;
@@ -58,6 +60,7 @@ public class ClientUnbindService {
         this.unbindLogMapper = unbindLogMapper;
         this.security = security;
         this.cardLog = cardLog;
+        this.deviceService = deviceService;
         this.quota = quota;
         this.cooldownHours = cooldownHours;
     }
@@ -135,6 +138,7 @@ public class ClientUnbindService {
         }
 
         security.kickUser(user.getId(), "解绑设备，需重新登录");
+        int revokedDevices = deviceService.revokeAll(user.getId());
 
         String msg = "解绑成功，已释放 " + clearedCards + " 张卡";
         log(user.getId(), name, oldHwid, ip, "ok", msg);
@@ -148,6 +152,7 @@ public class ClientUnbindService {
         out.put("cooldown_hours", Math.max(0, cooldownHours));
         out.put("old_machine_code", oldHwid);
         out.put("released_cards", clearedCards);
+        out.put("revoked_devices", revokedDevices);
         return out;
     }
 

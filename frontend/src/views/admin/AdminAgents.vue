@@ -396,9 +396,12 @@ onBeforeUnmount(() => {
           共 {{ total }} 个代理 · 基准单价 {{ price(basePrice) }}/小时
         </p>
       </div>
-      <button class="btn-dark" @click="openCreate">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
+      <button class="btn btn-primary btn-sm" @click="openCreate">
+        <span class="plus-circle">
+          <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </span>
         新增代理
       </button>
     </div>
@@ -839,15 +842,6 @@ onBeforeUnmount(() => {
 }
 .page-desc { margin: 4px 0 0; font-size: var(--fs-caption); color: var(--text-tertiary); }
 
-.btn-dark {
-  display: inline-flex; align-items: center; gap: 6px;
-  height: 32px; padding: 0 12px;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--primary);
-  background: var(--primary); color: var(--btn-primary-text);
-  font-size: var(--fs-sm); font-weight: 500; cursor: pointer;
-  transition: background var(--dur) var(--ease-standard);
-}
 .btn-dark:hover:not(:disabled) { background: var(--primary-hover); }
 .btn-dark:disabled { opacity: 0.4; cursor: not-allowed; }
 
@@ -1057,23 +1051,24 @@ onBeforeUnmount(() => {
 .pager-info { font-size: var(--fs-caption); color: var(--text-tertiary); }
 .pager-btns { display: flex; align-items: center; gap: 4px; }
 .pager-btn {
-  width: 26px; height: 26px;
+  width: 30px; height: 30px;
   display: grid; place-items: center;
-  border-radius: var(--radius-small);
-  border: 1px solid var(--border);
-  background: var(--bg-container);
-  color: var(--text-secondary);
+  border-radius: var(--radius-control);
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
   cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
 }
-.pager-btn:hover:not(:disabled) { background: var(--bg-muted); }
+.pager-btn:hover:not(:disabled) { background: var(--surface-subtle); color: var(--text-primary); }
 .pager-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .pager-current {
-  min-width: 26px; height: 26px;
+  min-width: 30px; height: 30px;
   display: grid; place-items: center;
-  border-radius: var(--radius-small);
-  background: var(--primary);
-  color: var(--btn-primary-text);
-  font-size: var(--fs-sm); font-weight: 500;
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+  font-size: var(--fs-caption); font-weight: 500;
 }
 
 /* ══ 弹窗 ══ */

@@ -40,7 +40,7 @@ npm run dev
 | 面板 | 地址 | 账号 |
 |---|---|---|
 | 代理端 | http://127.0.0.1:5174/agent_panel/login | `admin` / `admin123` |
-| 作者（管理）端 | http://127.0.0.1:5174/admin_panel/login | `superadmin` / `Admin@123` |
+| 作者（管理）端 | http://127.0.0.1:5174/admin_panel/login | `admin` / `admin123` |
 
 两个默认账号都是首次启动时由 `DataInitializer` 自动创建/重置，**上线前必须改掉**。
 

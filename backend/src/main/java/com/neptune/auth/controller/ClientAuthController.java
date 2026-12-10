@@ -3,6 +3,9 @@ package com.neptune.auth.controller;
 import com.neptune.auth.domain.entity.ClientSession;
 import com.neptune.auth.domain.entity.ClientUser;
 import com.neptune.auth.service.ClientAuthService;
+import com.neptune.auth.service.ClientChallengeService;
+import com.neptune.auth.service.ClientDeviceService;
+import com.neptune.auth.service.ClientTrustService;
 import com.neptune.auth.service.ClientMetaService;
 import com.neptune.auth.service.ClientRechargeService;
 import com.neptune.auth.service.ClientUnbindService;
@@ -48,17 +51,26 @@ public class ClientAuthController {
     private final ClientRechargeService rechargeService;
     private final ClientUnbindService unbindService;
     private final ClientMetaService metaService;
+    private final ClientChallengeService challengeService;
+    private final ClientDeviceService deviceService;
+    private final ClientTrustService trustService;
 
     public ClientAuthController(ClientAuthService authService,
                                RedeemService redeemService,
                                ClientRechargeService rechargeService,
                                ClientUnbindService unbindService,
-                               ClientMetaService metaService) {
+                               ClientMetaService metaService,
+                               ClientChallengeService challengeService,
+                               ClientDeviceService deviceService,
+                               ClientTrustService trustService) {
         this.authService = authService;
         this.redeemService = redeemService;
         this.rechargeService = rechargeService;
         this.unbindService = unbindService;
         this.metaService = metaService;
+        this.challengeService = challengeService;
+        this.deviceService = deviceService;
+        this.trustService = trustService;
     }
 
     private static String clientIp(HttpServletRequest request) {
@@ -78,6 +90,84 @@ public class ClientAuthController {
 
     private static String ip(Map<String, Object> body, HttpServletRequest request) {
         return body.get("client_ip") == null ? clientIp(request) : str(body.get("client_ip"));
+    }
+
+    /** 客户端上报的 5 项设备采集值；不带就返回空表（老客户端兼容） */
+    @SuppressWarnings("unchecked")
+    private static Map<String, String> components(Map<String, Object> body) {
+        Object raw = body.get("device_components");
+        if (!(raw instanceof Map<?, ?> map) || map.isEmpty()) {
+            return Map.of();
+        }
+        Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (Map.Entry<?, ?> e : map.entrySet()) {
+            if (e.getKey() == null) continue;
+            out.put(String.valueOf(e.getKey()),
+                    e.getValue() == null ? "" : String.valueOf(e.getValue()).trim());
+        }
+        return out;
+    }
+
+    // ══ 挑战应答 ═══════════════════════════════════════════════════
+
+    /**
+     * 发放一次性 challenge（TTL 默认 60s）。
+     *
+     * 客户端拿到 challenge 后参与请求签名，服务端首次校验即消费 —— 抓包重放直接失效。
+     */
+    @GetMapping("/challenge")
+    public Map<String, Object> challenge(@RequestParam(required = false) String hwid,
+                                         HttpServletRequest request) {
+        return challengeService.issue(hwid, clientIp(request));
+    }
+
+    /**
+     * 证书 pin 上报（客户端接入 TLS 后调用）。
+     *
+     * body: { "session_id"?, "pin_set_hash":"…", "cert_spki":"…", "result":"ok|unpinned|chain_fail" }
+     * 服务端只记录 + 异常时写风控，不改变授权结果。
+     */
+    @PostMapping("/pin-report")
+    public Map<String, Object> pinReport(@RequestBody Map<String, Object> body,
+                                         HttpServletRequest request) {
+        Long userId = null;
+        String sessionId = str(body.get("session_id"));
+        if (sessionId != null && !sessionId.isBlank()) {
+            ClientSession s = authService.requireSession(sessionId, null, ip(body, request));
+            userId = s.getUserId();
+        }
+        return deviceService.reportPin(
+                userId,
+                str(body.get("pin_set_hash")),
+                str(body.get("cert_spki")),
+                str(body.get("result")),
+                ip(body, request));
+    }
+
+    /**
+     * 信任分上报（客户端分散校验的结果）。
+     *
+     * body: { "session_id":"…", "score":80, "missing":["pin"], "items":{"resp_sig":true} }
+     * 返回：{ ok, min_score, features:{aimbot,esp,map} } —— 服务端按分下发功能开关。
+     */
+    @PostMapping("/trust-report")
+    public Map<String, Object> trustReport(@RequestBody Map<String, Object> body,
+                                           HttpServletRequest request) {
+        int score = 0;
+        Object raw = body.get("score");
+        if (raw != null) {
+            try {
+                score = Integer.parseInt(String.valueOf(raw).trim());
+            } catch (NumberFormatException ignored) {
+                score = 0;
+            }
+        }
+        return trustService.report(
+                str(body.get("session_id")),
+                score,
+                body.get("missing"),
+                body.get("items"),
+                ip(body, request));
     }
 
     // ══ 账号 ═══════════════════════════════════════════════════════
@@ -102,7 +192,8 @@ public class ClientAuthController {
                 str(body.get("password")),
                 str(body.get("hwid")),
                 ip(body, request),
-                request.getHeader("User-Agent"));
+                request.getHeader("User-Agent"),
+                components(body));
     }
 
     @PostMapping("/heartbeat")

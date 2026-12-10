@@ -1,12 +1,22 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { api, type AgentInfo, type BatchItem, type CardType } from '../api'
+import type { AgentInfo } from '../api'
+import {
+  useScope,
+  normalizeBatch,
+  normalizeCardType,
+  type SharedBatch,
+  type SharedCardType,
+} from '../api/scope'
 import { toastError, toastSuccess } from '../composables/useToast'
 
 const props = defineProps<{ agent?: AgentInfo | null }>()
 
+/** 共享组件：作用域由路由 meta.scope 决定（代理端 / 作者端） */
+const { api, isAdmin, link } = useScope()
+
 const loading = ref(true)
-const items = ref<BatchItem[]>([])
+const items = ref<SharedBatch[]>([])
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(10)
@@ -14,7 +24,7 @@ const keyword = ref('')
 const filterType = ref<number | ''>('')
 const filterDays = ref<'1' | '7' | '30' | 'all'>('all')
 const summary = ref({ total_batches: 0, page_cards: 0, page_unused: 0, page_amount: 0 })
-const types = ref<CardType[]>([])
+const types = ref<SharedCardType[]>([])
 const showTypeMenu = ref(false)
 const showPageSize = ref(false)
 const typeSelectRef = ref<HTMLElement | null>(null)
@@ -48,7 +58,7 @@ const rangeTabs = [
 ] as const
 
 /** 状态分布条：未用 / 使用中 / 部分剩余 / 已用完 / 作废 */
-function distribution(b: BatchItem) {
+function distribution(b: SharedBatch) {
   const segs = [
     { key: 'unused', label: '未', count: b.unused || 0, color: 'var(--accent-green)' },
     { key: 'activated', label: '充', count: b.activated || 0, color: 'var(--accent-blue)' },
@@ -66,8 +76,8 @@ function distribution(b: BatchItem) {
 
 async function loadTypes() {
   try {
-    const res = await api.get<{ items: CardType[] }>('/api/v1/agent/card-types')
-    types.value = res.items || []
+    const res = await api.get<{ items: any[] }>('/card-types')
+    types.value = (res.items || []).map(normalizeCardType)
   } catch {
     /* ignore */
   }
@@ -83,12 +93,14 @@ async function load() {
     if (filterDays.value !== 'all') qs.set('days', filterDays.value)
     if (filterType.value !== '') qs.set('card_type_id', String(filterType.value))
 
+    // 代理端：按批次聚合视图；作者端：批次表
+    const batchPath = isAdmin.value ? '/batches' : '/generate-batches'
     const res = await api.get<{
-      items: BatchItem[]
+      items: any[]
       total: number
-      summary: typeof summary.value
-    }>(`/api/v1/agent/generate-batches?${qs}`)
-    items.value = res.items || []
+      summary?: typeof summary.value
+    }>(`${batchPath}?${qs}`)
+    items.value = (res.items || []).map(normalizeBatch)
     total.value = res.total || 0
     if (res.summary) summary.value = res.summary
   } catch (e: any) {
@@ -137,7 +149,7 @@ function copyBatch(id: string) {
 }
 
 /** 整批作废退回：把该批未使用的卡全部作废 */
-async function voidBatch(b: BatchItem) {
+async function voidBatch(b: SharedBatch) {
   if (!b.unused) {
     toastError('该批次没有可退回的卡密')
     return
@@ -145,7 +157,7 @@ async function voidBatch(b: BatchItem) {
   if (!confirm(`确定作废「${b.batch_id}」中 ${b.unused} 张未使用的卡密并退回余额吗？`)) return
   try {
     const list = await api.get<{ items: { id: number }[] }>(
-      `/api/v1/agent/cards?page=1&page_size=500&status=unused&batch_id=${b.batch_id}`,
+      `/cards?page=1&page_size=500&status=unused&batch_id=${b.batch_id}`,
     )
     const ids = (list.items || []).map((c) => c.id).filter((id) => id)
     if (!ids.length) {
@@ -153,7 +165,7 @@ async function voidBatch(b: BatchItem) {
       return
     }
     const res = await api.post<{ affected: number; refund: number }>(
-      '/api/v1/agent/cards/batch-action',
+      '/cards/batch-action',
       { ids, action: 'disable' },
     )
     toastSuccess(`已作废 ${res.affected} 张，退回 ${money(res.refund)}`)
@@ -195,14 +207,14 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
         </p>
       </div>
       <div class="head-actions">
-        <router-link to="/ledger" class="btn btn-outline btn-sm">
+        <router-link :to="link('/ledger')" class="btn btn-outline btn-sm">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M9 11l3 3 8-8" />
             <path d="M20 12v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h9" />
           </svg>
           核对制卡流水
         </router-link>
-        <router-link to="/generate" class="btn btn-primary btn-sm">
+        <router-link :to="link('/generate')" class="btn btn-primary btn-sm">
           <span class="plus-circle">
             <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
               <path d="M12 5v14M5 12h14" />
@@ -349,7 +361,8 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
             <th style="width: 260px">批次号 / 生成时间</th>
             <th style="width: 190px">卡密类型 / 备注</th>
             <th style="width: 110px">现存 / 可退</th>
-            <th style="width: 210px">状态分布</th>
+            <th v-if="!isAdmin" style="width: 210px">状态分布</th>
+            <th v-if="isAdmin" style="width: 130px">所属代理</th>
             <th style="width: 150px">批次扣款 / 单号价</th>
             <th style="width: 200px"></th>
           </tr>
@@ -386,11 +399,17 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
             <!-- 现存 / 可退 -->
             <td>
               <div class="strong">{{ b.cards }} 张</div>
-              <div class="sub-line">可退 {{ b.unused || 0 }} · 已废 {{ b.disabled || 0 }}</div>
+              <div class="sub-line">可退 {{ isAdmin ? '—' : (b.unused || 0) }} · 已废 {{ isAdmin ? '—' : (b.disabled || 0) }}</div>
+            </td>
+
+            <!-- 所属代理（仅作者端返回 agent_name） -->
+            <td v-if="isAdmin">
+              <div class="strong">{{ b.agent_name || '—' }}</div>
+              <div class="sub-line">{{ b.days_each }} 天 / 张</div>
             </td>
 
             <!-- 状态分布 -->
-            <td>
+            <td v-if="!isAdmin">
               <div class="dist-bar">
                 <div
                   v-for="s in distribution(b).segs"
@@ -419,7 +438,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
                   </svg>
                   整批作废退回
                 </button>
-                <router-link :to="`/cards?batch=${b.batch_id}`" class="row-btn">查看明细</router-link>
+                <router-link :to="link(`/cards?batch=${b.batch_id}`)" class="row-btn">查看明细</router-link>
                 <button class="row-icon-btn" title="展开">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
                     <circle cx="12" cy="12" r="9" />
@@ -542,17 +561,6 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
   width: 32px;
   height: 32px;
   padding: 0;
-}
-
-.plus-circle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  height: 15px;
-  flex: none;
-  border-radius: 50%;
-  border: 1.5px solid currentColor;
 }
 
 /* ── 三张统计卡 ───────────────────────────────────────────── */

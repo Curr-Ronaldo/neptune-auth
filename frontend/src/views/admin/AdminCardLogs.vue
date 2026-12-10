@@ -322,9 +322,9 @@ onMounted(() => load())
       <div class="table-foot">
         <div class="tf-left">
           <select v-model.number="pageSize" class="tf-page-size" @change="page = 1; load()">
-            <option :value="20">20 条/页</option>
-            <option :value="50">50 条/页</option>
-            <option :value="100">100 条/页</option>
+            <option :value="20">20 / page</option>
+            <option :value="50">50 / page</option>
+            <option :value="100">100 / page</option>
           </select>
           <span class="tf-info">共 {{ total }} 条，第 {{ page }}/{{ pages }} 页</span>
         </div>
@@ -514,13 +514,13 @@ onMounted(() => load())
 }
 .tf-left { display: flex; align-items: center; gap: 12px; }
 .tf-page-size {
-  height: 30px;
-  padding: 0 8px;
-  border-radius: var(--radius-small);
-  border: 1px solid var(--a-line);
-  background: var(--a-surface);
-  font-size: 11.5px;
-  color: var(--a-ink-2);
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border);
+  background: var(--bg-container);
+  font-size: 13px;
+  color: var(--text-secondary);
   cursor: pointer;
   outline: none;
 }
@@ -531,14 +531,14 @@ onMounted(() => load())
   height: 30px;
   display: grid;
   place-items: center;
-  border-radius: var(--radius-small);
-  border: 1px solid var(--a-line);
-  background: var(--a-surface);
-  color: var(--a-ink-3);
+  border-radius: var(--radius-control);
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
   cursor: pointer;
-  transition: background var(--a-dur-1) var(--a-ease), border-color var(--a-dur-1) var(--a-ease), color var(--a-dur-1) var(--a-ease);
+  transition: background 0.12s ease, color 0.12s ease;
 }
-.tf-btn:hover:not(:disabled) { background: var(--a-bg-subtle); border-color: var(--a-line-strong); color: var(--a-ink); }
+.tf-btn:hover:not(:disabled) { background: var(--surface-subtle); color: var(--text-primary); }
 .tf-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .tf-num {
   min-width: 30px;
@@ -546,11 +546,11 @@ onMounted(() => load())
   padding: 0 7px;
   display: grid;
   place-items: center;
-  border-radius: var(--radius-small);
-  font-size: 12px;
-  font-weight: 600;
-  color: #fafafa;
-  background: var(--a-primary);
+  border-radius: var(--radius-control);
+  font-size: var(--fs-caption);
+  font-weight: 500;
+  color: var(--text-primary);
+  background: var(--surface-sunken);
 }
 
 @media (max-width: 900px) {

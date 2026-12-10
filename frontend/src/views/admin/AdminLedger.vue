@@ -2029,17 +2029,17 @@ onMounted(() => {
 .pager { display: flex; align-items: center; gap: 4px; }
 /* 左右翻页按钮：明确描边 + 深色图标 */
 .pg-btn {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   display: grid;
   place-items: center;
   flex: none;
-  border-radius: var(--lb-radius-sm);
-  border: 1px solid var(--lb-border);
-  background: var(--lb-bg);
-  color: var(--lb-text);
+  border-radius: var(--radius-control);
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
   cursor: pointer;
-  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  transition: background 0.12s ease, color 0.12s ease;
 }
 .pg-btn:hover:not(:disabled) {
   background: #f2f2f3;
@@ -2055,18 +2055,16 @@ onMounted(() => {
 
 /* 数字页码 */
 .pg-current {
-  min-width: 28px;
-  height: 28px;
+  min-width: 30px;
+  height: 30px;
   display: grid;
   place-items: center;
   flex: none;
-  border-radius: var(--lb-radius-sm);
-  background: var(--lb-text);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum";
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+  font-size: var(--fs-caption);
+  font-weight: 500;
 }
 /* 每页条数（自定义浮层，同代理端） */
 .page-size {
@@ -2077,13 +2075,13 @@ onMounted(() => {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border: 1px solid var(--lb-border);
-  border-radius: var(--lb-radius-sm);
-  background: var(--lb-bg);
-  font-size: var(--fs-caption);
-  color: var(--lb-text-2);
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-container);
+  font-size: 13px;
+  color: var(--text-secondary);
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;

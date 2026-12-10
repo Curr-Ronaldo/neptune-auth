@@ -68,6 +68,37 @@ neptune:
       login-per-ip: 30
       login-per-user: 8
 
+    # ── P0-1：请求/响应签名与一次性挑战（客户端改造完成前保持关闭）──
+    sign:
+      # 总开关：false 时与改造前行为完全一致
+      enabled: false
+      # 响应签名（RSA-2048，私钥只在服务端；开启后客户端必须验签）
+      response-enabled: false
+      # 客户端请求签名用的 HMAC 共享密钥（可被逆向取得，作用见 docs/P0 方案 §4.2）
+      client-secret: neptune-req-hmac-CHANGE-ME-8f2c4b6a9d1e3f507b8c9d0e1f2a3b4c
+      # 响应签名私钥；文件不存在则首次启动自动生成（生成后必须备份）
+      server-key-path: ./keys/server-sign.pem
+      key-id: v1
+      skew-seconds: 60
+      nonce-ttl-seconds: 60
+    # ── 设备指纹 ─────────────────────────────────────────
+    device:
+      # 指纹不匹配时，5 项采集值命中多少项可以用"模糊匹配"放行
+      match-threshold: 3
+      # true=启用模糊放行；false=严格模式（指纹不同即拒，与改造前一致）
+      enforce: false
+    # ── 信任分（客户端分散校验上报；未开启时响应体不含相关字段）──
+    trust:
+      enabled: false
+      min-score: 60
+      degrade-steps: [90, 180]
+    # ── 历史流水保留期（每天 04:10 清理；不碰授权状态与审计日志）──
+    retention:
+      device-days: 90
+      pin-report-days: 90
+      session-grace-hours: 24
+      cron: "0 10 4 * * *"
+
 logging:
   level:
     root: info

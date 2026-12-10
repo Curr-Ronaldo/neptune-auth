@@ -291,7 +291,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
           导出 CSV
         </button>
 
-        <button class="btn-dark" @click="openGenerate">
+        <button class="btn btn-primary btn-sm" @click="openGenerate">
           <span class="plus-circle">
             <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
               <path d="M12 5v14M5 12h14" />
@@ -786,35 +786,8 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
 .head-actions { display: flex; align-items: center; gap: 8px; flex: none; }
 
-.btn-dark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--primary);
-  background: var(--primary);
-  color: var(--btn-primary-text);
-  font-size: var(--fs-caption);
-  font-weight: 500;
-  cursor: pointer;
-  transition: background var(--dur) var(--ease-standard);
-}
 .btn-dark:hover:not(:disabled) { background: var(--primary-hover); }
 .btn-dark:disabled { opacity: 0.4; cursor: not-allowed; }
-
-.plus-circle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  height: 15px;
-  flex: none;
-  border-radius: 50%;
-  border: 1.5px solid currentColor;
-}
 
 .btn-line {
   display: inline-flex; align-items: center; gap: 6px;
@@ -1344,33 +1317,33 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
 .pager { display: flex; align-items: center; gap: 4px; }
 .pg-btn {
-  width: 28px; height: 28px;
+  width: 30px; height: 30px;
   display: grid; place-items: center;
-  border-radius: var(--radius-small);
-  border: 1px solid var(--border);
-  background: var(--bg-container);
-  color: var(--text-secondary);
+  border-radius: var(--radius-control);
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
   cursor: pointer;
-  transition: background var(--dur) var(--ease-standard);
+  transition: background 0.12s ease, color 0.12s ease;
 }
 .pg-btn:hover:not(:disabled) { background: var(--bg-muted); }
 .pg-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .pg-current {
-  min-width: 28px; height: 28px;
+  min-width: 30px; height: 30px;
   display: grid; place-items: center;
-  border-radius: var(--radius-small);
-  background: var(--primary);
-  color: var(--btn-primary-text);
-  font-size: var(--fs-sm);
+  border-radius: var(--radius-control);
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+  font-size: var(--fs-caption);
   font-weight: 500;
 }
 .pg-size {
-  height: 28px;
-  padding: 0 8px;
+  height: 34px;
+  padding: 0 12px;
   border: 1px solid var(--border);
-  border-radius: var(--radius-small);
+  border-radius: var(--radius-control);
   background: var(--bg-container);
-  font-size: var(--fs-caption);
+  font-size: 13px;
   color: var(--text-secondary);
   outline: none;
   cursor: pointer;

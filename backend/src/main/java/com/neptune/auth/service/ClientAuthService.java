@@ -2,6 +2,8 @@ package com.neptune.auth.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.neptune.auth.common.BusinessException;
+import com.neptune.auth.common.ApiCodeException;
+import com.neptune.auth.common.ApiCodes;
 import com.neptune.auth.common.ClientExitException;
 import com.neptune.auth.domain.entity.AgentCard;
 import com.neptune.auth.domain.entity.ClientSession;
@@ -41,6 +43,9 @@ public class ClientAuthService {
     private final ClientRechargeService rechargeService;
     private final ClientMetaService meta;
     private final ClientRateLimiter limiter;
+    private final ClientDeviceService deviceService;
+    private final boolean trustEnabled;
+    private final int trustMinScore;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     /** 会话 TTL（秒）：每次心跳按这个值滚动续期 */
@@ -53,7 +58,10 @@ public class ClientAuthService {
                              ClientRechargeService rechargeService,
                              ClientMetaService meta,
                              ClientRateLimiter limiter,
-                             @Value("${neptune.auth.client-session-ttl-seconds:300}") long ttlSeconds) {
+                             ClientDeviceService deviceService,
+                             @Value("${neptune.auth.client-session-ttl-seconds:300}") long ttlSeconds,
+                             @Value("${neptune.auth.trust.enabled:false}") boolean trustEnabled,
+                             @Value("${neptune.auth.trust.min-score:60}") int trustMinScore) {
         this.userMapper = userMapper;
         this.cardMapper = cardMapper;
         this.security = security;
@@ -61,7 +69,10 @@ public class ClientAuthService {
         this.rechargeService = rechargeService;
         this.meta = meta;
         this.limiter = limiter;
+        this.deviceService = deviceService;
         this.ttlSeconds = Math.max(60, ttlSeconds);
+        this.trustEnabled = trustEnabled;
+        this.trustMinScore = trustMinScore;
     }
 
     // ══ 注册 ═══════════════════════════════════════════════════════
@@ -123,7 +134,8 @@ public class ClientAuthService {
 
     @Transactional
     public Map<String, Object> login(String username, String password, String hwid,
-                                     String ip, String userAgent) {
+                                     String ip, String userAgent,
+                                     Map<String, String> components) {
         if (username == null || username.isBlank() || password == null || password.isBlank()) {
             throw new BusinessException("请输入用户名和密码");
         }
@@ -158,15 +170,31 @@ public class ClientAuthService {
             throw new BusinessException(userBan, 403);
         }
 
-        // 首次登录绑定设备指纹；已绑定则校验
+        // 首次登录绑定设备指纹；已绑定则校验（P0-1：带 5 项采集值时支持模糊放行）
         String machine = normalizeHwid(hwid);
         String boundHwid = u.getMachineCode();
+        ClientDeviceService.MatchResult deviceMatch = deviceService.match(u.getId(), machine, components);
         if (boundHwid == null || boundHwid.isBlank()) {
             u.setMachineCode(machine);
         } else if (!machine.isEmpty() && !boundHwid.equalsIgnoreCase(machine)) {
-            security.logLogin(u.getId(), name, hwid, ip, userAgent, false, "设备指纹不匹配");
-            throw new BusinessException("该账号已绑定其他设备，请先解绑或联系管理员", 403);
+            boolean forgiven = deviceService.isEnforce() && "fuzzy".equals(deviceMatch.verdict());
+            if (!forgiven) {
+                security.logLogin(u.getId(), name, hwid, ip, userAgent, false, "设备指纹不匹配");
+                cardLog.log("login", "client", null, null, u.getId(), name,
+                        ip, machine, null, null, "设备指纹不匹配", false);
+                deviceService.raiseDeviceRisk(u.getId(), "device_mismatch",
+                        "指纹不符 bound=" + boundHwid + " incoming=" + machine + " hits=" + deviceMatch.hits());
+                throw new ApiCodeException(ApiCodes.DEVICE_MISMATCH,
+                        "该账号已绑定其他设备，请先解绑或联系管理员", 403);
+            }
+            // 换了硬件但 5 项命中 >= 阈值：放行并改绑到新指纹，避免用户永久掉线
+            u.setMachineCode(machine);
+            cardLog.log("device", "client", null, null, u.getId(), u.getUsername(),
+                    ip, machine, null, null, "硬件变更放行 hits=" + deviceMatch.hits(), true);
+            deviceService.raiseDeviceRisk(u.getId(), "device_fuzzy",
+                    "硬件变更放行 hits=" + deviceMatch.hits() + " 旧=" + boundHwid + " 新=" + machine);
         }
+        deviceService.record(u.getId(), machine, components, ip);
 
         u.setLastLoginTime(LocalDateTime.now());
         u.setLastLoginIp(ip);
@@ -205,6 +233,17 @@ public class ClientAuthService {
         out.put("user", user);
 
         out.put("cards", listActiveCards(u));
+
+        // 信任分（客户端分散校验上报）：未启用时不出现在响应里，老客户端无感
+        if (trustEnabled) {
+            out.put("trust_require", Map.of(
+                    "min_score", trustMinScore,
+                    "items", List.of("resp_sig", "pin", "code_hash")));
+            out.put("trust_state", Map.of(
+                    "score", 0,
+                    "missing", List.of("resp_sig", "pin", "code_hash")));
+            out.put("features", Map.of("aimbot", false, "esp", false, "map", true));
+        }
         return out;
     }
 
@@ -277,11 +316,11 @@ public class ClientAuthService {
         }
 
         String machine = normalizeHwid(hwid);
-        // 设备指纹变化 → 直接拒绝
+        // 设备指纹变化 → 直接拒绝（带 code，客户端据此走解绑流程）
         if (!machine.isEmpty()
                 && s.getHwid() != null && !s.getHwid().isBlank()
                 && !s.getHwid().equalsIgnoreCase(machine)) {
-            throw new BusinessException("设备指纹与会话不一致", 403);
+            throw new ApiCodeException(ApiCodes.DEVICE_MISMATCH, "设备指纹与会话不一致", 403);
         }
 
         ClientUser u = userMapper.selectById(s.getUserId());

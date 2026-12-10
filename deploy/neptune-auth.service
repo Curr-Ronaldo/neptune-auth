@@ -1,0 +1,24 @@
+[Unit]
+Description=Neptune Auth (卡密验证服务)
+After=network-online.target mysql.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+# 只监听回环，公网入口由 Caddy 提供
+Environment=JAVA_OPTS=-Xms256m -Xmx512m
+WorkingDirectory=/opt/neptune-auth
+ExecStart=/usr/bin/java $JAVA_OPTS -jar /opt/neptune-auth/neptune-auth-1.0.0.jar
+SuccessExitStatus=143
+Restart=on-failure
+RestartSec=3
+
+# 证书/私钥目录只给运行用户读
+ReadWritePaths=/opt/neptune-auth/keys /opt/neptune-auth/logs
+ProtectSystem=strict
+ProtectHome=true
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

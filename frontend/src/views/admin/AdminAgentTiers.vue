@@ -223,9 +223,12 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
           等级越高折扣越低 · 累计充值达到门槛自动升档 · 基准单价 {{ price(basePrice) }}/小时
         </p>
       </div>
-      <button class="btn-dark" @click="openCreate">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
+      <button class="btn btn-primary btn-sm" @click="openCreate">
+        <span class="plus-circle">
+          <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </span>
         新增档位
       </button>
     </div>
@@ -468,15 +471,6 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 }
 .page-desc { margin: 4px 0 0; font-size: var(--fs-caption); color: var(--text-tertiary); }
 
-.btn-dark {
-  display: inline-flex; align-items: center; gap: 6px;
-  height: 32px; padding: 0 14px;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--primary);
-  background: var(--primary); color: var(--btn-primary-text);
-  font-size: var(--fs-sm); font-weight: 500; cursor: pointer;
-  transition: background var(--dur) var(--ease-standard);
-}
 .btn-dark:hover:not(:disabled) { background: var(--primary-hover); }
 .btn-dark:disabled { opacity: 0.4; cursor: not-allowed; }
 

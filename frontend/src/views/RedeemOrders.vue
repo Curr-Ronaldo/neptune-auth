@@ -1,12 +1,16 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { api, type AgentInfo, type PageResult, type RedeemOrder } from '../api'
+import type { AgentInfo, PageResult } from '../api'
+import { useScope, normalizeRedeemOrder, type SharedRedeemOrder } from '../api/scope'
 import { toastError, toastSuccess } from '../composables/useToast'
 
 defineProps<{ agent?: AgentInfo | null }>()
 
+/** 共享组件：作用域由路由 meta.scope 决定（代理端 / 作者端） */
+const { api, isAdmin, link } = useScope()
+
 const loading = ref(true)
-const items = ref<RedeemOrder[]>([])
+const items = ref<SharedRedeemOrder[]>([])
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(10)
@@ -102,8 +106,8 @@ async function load() {
     if (orderNo.value.trim()) qs.set('orderNo', orderNo.value.trim())
     if (filterDays.value !== 'all') qs.set('days', filterDays.value)
 
-    const res = await api.get<PageResult<RedeemOrder>>(`/api/v1/agent/redeem-orders?${qs}`)
-    items.value = res.items || []
+    const res = await api.get<PageResult<any>>(`/redeem-orders?${qs}`)
+    items.value = (res.items || []).map(normalizeRedeemOrder)
     total.value = res.total || 0
   } catch (e: any) {
     toastError(e?.message || '加载失败')
@@ -284,6 +288,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
           <tr>
             <th style="width: 300px">订单号 / 领取时间</th>
             <th style="width: 340px">关联卡密 / 卡种</th>
+            <th v-if="isAdmin" style="width: 130px">所属代理</th>
             <th style="width: 150px">订单类型</th>
             <th style="width: 260px">所绑机器（默认脱敏）</th>
             <th style="width: 150px">机器凭证</th>
@@ -291,10 +296,10 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
         </thead>
         <tbody>
           <tr v-if="loading">
-            <td colspan="5"><div class="skeleton" style="height: 44px; margin: 6px 0"></div></td>
+            <td :colspan="isAdmin ? 6 : 5"><div class="skeleton" style="height: 44px; margin: 6px 0"></div></td>
           </tr>
           <tr v-else-if="!items.length">
-            <td colspan="5"><div class="table-empty">还没有领取记录</div></td>
+            <td :colspan="isAdmin ? 6 : 5"><div class="table-empty">还没有领取记录</div></td>
           </tr>
 
           <tr v-for="o in items" :key="o.id">
@@ -316,13 +321,18 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
             <td>
               <div class="code-row">
                 <span class="mono strong">{{ o.card_code.length > 26 ? o.card_code.slice(0, 26) + '…' : o.card_code }}</span>
-                <router-link :to="`/cards?code=${o.card_code}`" class="jump-btn" title="查看该卡密">
+                <router-link :to="link(`/cards?code=${o.card_code}`)" class="jump-btn" title="查看该卡密">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M7 17L17 7M17 7H8M17 7v9" />
                   </svg>
                 </router-link>
               </div>
               <div class="sub-line">{{ o.card_type_name }}</div>
+            </td>
+
+            <!-- 所属代理（仅作者端返回 agent_name） -->
+            <td v-if="isAdmin">
+              <div class="mono">{{ o.agent_name || '—' }}</div>
             </td>
 
             <!-- 订单类型 -->
@@ -451,7 +461,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
                   <span class="info-label">关联卡密</span>
                   <div class="info-value-row">
                     <span class="mono info-value">{{ activeOrder.card_code }}</span>
-                    <router-link :to="`/cards?code=${activeOrder.card_code}`" class="copy-btn" title="查看卡密">
+                    <router-link :to="link(`/cards?code=${activeOrder.card_code}`)" class="copy-btn" title="查看卡密">
                       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                         <path d="M7 17L17 7M17 7H8M17 7v9" />
                       </svg>

@@ -119,7 +119,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
         <h1 class="page-title">平台基准单价</h1>
         <p class="page-desc">所有代理的到手价都按这个基准价 × 各自折扣计算</p>
       </div>
-      <button class="btn-dark" @click="openAdjust">
+      <button class="btn btn-primary btn-sm" @click="openAdjust">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
              stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
@@ -296,21 +296,6 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   color: var(--text-tertiary);
 }
 
-.btn-dark {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 30px;
-  padding: 0 11px;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--primary);
-  background: var(--primary);
-  color: var(--btn-primary-text);
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  cursor: pointer;
-  transition: background var(--dur) var(--ease-standard);
-}
 .btn-dark:hover:not(:disabled) { background: var(--primary-hover); }
 .btn-dark:disabled { opacity: 0.4; cursor: not-allowed; }
 

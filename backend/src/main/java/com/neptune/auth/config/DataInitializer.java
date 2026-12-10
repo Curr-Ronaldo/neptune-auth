@@ -16,7 +16,7 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 /**
  * 启动初始化：
  * 1. 修正初始代理商的密码哈希；
- * 2. 确保存在超管账号 superadmin / Admin@123。
+ * 2. 确保存在作者端账号 admin / admin123（与代理端初始账号一致）。
  */
 @Configuration
 public class DataInitializer {
@@ -24,8 +24,8 @@ public class DataInitializer {
     private static final Logger log = LoggerFactory.getLogger(DataInitializer.class);
     private static final String DEFAULT_PASSWORD = "admin123";
 
-    private static final String ADMIN_USERNAME = "superadmin";
-    private static final String ADMIN_PASSWORD = "Admin@123";
+    private static final String ADMIN_USERNAME = "admin";
+    private static final String ADMIN_PASSWORD = "admin123";
 
     @Bean
     public ApplicationRunner initAgentPassword(AgentMapper agentMapper) {

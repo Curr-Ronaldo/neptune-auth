@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { api, type AgentInfo, type CardType } from '../api'
+import type { AgentInfo } from '../api'
+import { useScope, normalizeCardType, type SharedCardType } from '../api/scope'
 import { toastError, toastSuccess } from '../composables/useToast'
 
 const props = defineProps<{ agent?: AgentInfo | null }>()
+
+/** 共享组件：作用域由路由 meta.scope 决定（代理端 / 作者端） */
+const { api, isAdmin, link } = useScope()
 const emit = defineEmits<{ (e: 'refresh-agent'): void }>()
 
 const loading = ref(true)
-const items = ref<CardType[]>([])
+const items = ref<SharedCardType[]>([])
 const keyword = ref('')
 const sortBy = ref<'default' | 'priceAsc' | 'priceDesc' | 'stockDesc'>('default')
 const statusFilter = ref<'all' | 'on' | 'off'>('all')
@@ -138,8 +142,8 @@ function syncDaysFromDate() {
 async function load() {
   loading.value = true
   try {
-    const res = await api.get<{ items: CardType[] }>('/api/v1/agent/card-types')
-    items.value = res.items || []
+    const res = await api.get<{ items: any[] }>('/card-types')
+    items.value = (res.items || []).map(normalizeCardType)
   } catch (e: any) {
     toastError(e?.message || '加载失败')
   } finally {
@@ -205,10 +209,10 @@ async function submit() {
   }
   try {
     if (editingId.value != null) {
-      await api.post('/api/v1/agent/card-types/update', { ...payload, id: editingId.value })
+      await api.post('/card-types/update', { ...payload, id: editingId.value })
       toastSuccess('已保存修改')
     } else {
-      await api.post('/api/v1/agent/card-types', payload)
+      await api.post('/card-types', payload)
       toastSuccess('卡密类型已创建')
     }
     showDrawer.value = false
@@ -222,7 +226,7 @@ async function submit() {
 
 async function toggleEnabled(t: CardType) {
   try {
-    await api.post('/api/v1/agent/card-types/toggle', { id: t.id, enabled: t.enabled === 1 ? 0 : 1 })
+    await api.post('/card-types/toggle', { id: t.id, enabled: t.enabled === 1 ? 0 : 1 })
     toastSuccess(t.enabled === 1 ? '已停用' : '已启用')
     await load()
   } catch (e: any) {
@@ -450,7 +454,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
             </span>
             立即制卡
           </button>
-          <router-link to="/cards" class="btn btn-outline btn-sm">
+          <router-link :to="link('/cards')" class="btn btn-outline btn-sm">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
             </svg>
@@ -484,15 +488,16 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
             <th style="width: 140px">激活后有效期</th>
             <th style="width: 110px">状态</th>
             <th style="width: 110px">名下库存</th>
+            <th v-if="isAdmin" style="width: 130px">创建者</th>
             <th style="width: 160px"></th>
           </tr>
         </thead>
         <tbody>
           <tr v-if="loading">
-            <td colspan="7"><div class="skeleton" style="height: 44px; margin: 6px 0"></div></td>
+            <td :colspan="isAdmin ? 8 : 7"><div class="skeleton" style="height: 44px; margin: 6px 0"></div></td>
           </tr>
           <tr v-else-if="!filtered.length">
-            <td colspan="7"><div class="table-empty">没有符合条件的卡种</div></td>
+            <td :colspan="isAdmin ? 8 : 7"><div class="table-empty">没有符合条件的卡种</div></td>
           </tr>
           <tr v-for="t in paged" :key="t.id">
             <td>
@@ -526,6 +531,10 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
                 </svg>
               </span>
             </td>
+            <!-- 创建者（仅作者端返回 creator） -->
+            <td v-if="isAdmin">
+              <div class="list-strong">{{ t.creator || '—' }}</div>
+            </td>
             <td>
               <div class="row-actions">
                 <button class="row-icon-btn" title="立即制卡" @click="goGenerate(t)">
@@ -534,7 +543,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
                     <path d="M12 8v8M8 12h8" />
                   </svg>
                 </button>
-                <router-link to="/cards" class="row-icon-btn" title="查看卡密">
+                <router-link :to="link('/cards')" class="row-icon-btn" title="查看卡密">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
                   </svg>
@@ -816,17 +825,6 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   width: 32px;
   height: 32px;
   padding: 0;
-}
-
-.plus-circle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  height: 15px;
-  flex: none;
-  border-radius: 50%;
-  border: 1.5px solid currentColor;
 }
 
 /* ── 筛选栏 ───────────────────────────────────────────────── */

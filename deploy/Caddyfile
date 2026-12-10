@@ -1,0 +1,32 @@
+# Neptune 验证服务 · Caddy 反代（生产入口唯一对外端口）
+
+auth.example.com {
+    # ① 自有 CA 签的叶子（推荐：pin 钉 CA 的 SPKI，叶子随便换）
+    tls ../backend/deploy/certs/leaf.crt ../backend/deploy/certs/leaf.key
+
+    # ② 或者用 Let's Encrypt（必须保持私钥复用，pin 才不会变）
+    # tls you@example.com {
+    #     # Caddy 默认在续期时复用私钥；certbot 对应的写法是 `renew --reuse-key`
+    # }
+
+    reverse_proxy 127.0.0.1:8081 {
+        # 让后端拿到真实 IP（后端已读 X-Forwarded-For 第一个值）
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Real-IP {remote_host}
+    }
+
+    header {
+        -Server
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+    }
+
+    # 只放业务接口；health/调试路径一律不暴露
+    @blocked path /actuator* /manage* /h2-console*
+    respond @blocked 404
+
+    log {
+        output file ../logs/caddy-access.log
+        format json
+    }
+}

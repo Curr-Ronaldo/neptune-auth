@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import { api, clearToken, type AgentInfo } from '../api'
-import BrandLogo from '../components/BrandLogo.vue'
+import SideNav from '../components/SideNav.vue'
 import Toast from '../components/Toast.vue'
 
 const route = useRoute()
@@ -11,8 +11,6 @@ const router = useRouter()
 const agent = ref<AgentInfo | null>(null)
 const collapsed = ref(false)
 const mobileOpen = ref(false)
-/** 分组折叠状态 */
-const collapsedGroups = ref<string[]>([])
 
 // ── 底部菜单与外观面板 ──────────────────────────────────────────
 const showUserMenu = ref(false)
@@ -129,14 +127,6 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
-function toggleGroup(title: string) {
-  const i = collapsedGroups.value.indexOf(title)
-  if (i >= 0) {
-    collapsedGroups.value.splice(i, 1)
-  } else {
-    collapsedGroups.value.push(title)
-  }
-}
 
 const groups = [
   {
@@ -162,65 +152,6 @@ const groups = [
     ],
   },
 ]
-
-/** 图标路径表（Lucide 风格，17×17，stroke 1.7） */
-const ICON_PATHS: Record<string, string[]> = {
-  // layout-dashboard：四个圆角方块，左上/右下高，右上/左下矮
-  grid: [
-    'M4 3h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z',
-    'M15 3h5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z',
-    'M15 12h5a1 1 0 0 1 1 1v7a1 1 0 0 1-1 1h-5a1 1 0 0 1-1-1v-7a1 1 0 0 1 1-1z',
-    'M4 16h5a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-3a1 1 0 0 1 1-1z',
-  ],
-  // circle-plus：外圆 + 横 + 竖
-  plus: ['M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20', 'M8 12h8', 'M12 8v8'],
-  // ticket：票券外框（上下缺口）+ 中缝虚线
-  card: [
-    'M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z',
-    'M13 5v2',
-    'M13 17v2',
-    'M13 11v2',
-  ],
-  tag: ['M20.6 13.4L12 22l-9-9V4h9l8.6 8.6z', 'M7.5 7.5h.01'],
-  layers: ['M12 2L2 7l10 5 10-5-10-5z', 'M2 17l10 5 10-5', 'M2 12l10 5 10-5'],
-  // clipboard-list：夹子(rect 转 path) + 板体 + 两行两点的清单
-  list: [
-    'M9 2h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1z',
-    'M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2',
-    'M12 11h4',
-    'M12 16h4',
-    'M8 11h.01',
-    'M8 16h.01',
-  ],
-  flow: ['M3 12h4l3-8 4 16 3-8h4'],
-  file: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z', 'M14 2v6h6'],
-  wallet: ['M2 7h20v12H2z', 'M2 11h20', 'M16 15h2'],
-}
-
-/** 导航图标组件 */
-const NavIcon = defineComponent({
-  props: { name: { type: String, required: true } },
-  setup(props) {
-    return () => {
-      const paths = ICON_PATHS[props.name] || ICON_PATHS.grid
-      return h(
-        'svg',
-        {
-          class: 'nav-icon',
-          width: 17,
-          height: 17,
-          viewBox: '0 0 24 24',
-          fill: 'transparent',
-          stroke: 'currentColor',
-          'stroke-width': 1.7,
-          'stroke-linecap': 'round',
-          'stroke-linejoin': 'round',
-        },
-        paths.map((d) => h('path', { d })),
-      )
-    }
-  },
-})
 
 const currentTitle = computed(() => (route.meta.title as string) || '')
 const currentGroup = computed(() => (route.meta.group as string) || '')
@@ -264,56 +195,8 @@ onBeforeUnmount(() => {
   <div class="shell" :class="{ 'is-collapsed': collapsed }">
     <!-- ── 侧栏 ─────────────────────────────────────────────── -->
     <aside class="sidebar" :class="{ 'is-mobile-open': mobileOpen }">
-      <div class="brand">
-        <div class="brand-logo">
-          <BrandLogo :size="20" label="Neptune" />
-          <span class="brand-name">Neptune</span>
-        </div>
-        <span class="brand-tag">代理门户</span>
-        <button v-if="false" class="collapse-btn" @click="collapsed = !collapsed">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
-            <rect x="3" y="4" width="18" height="16" rx="2" />
-            <path d="M9 4v16" />
-          </svg>
-        </button>
-      </div>
-
-      <nav class="nav">
-        <div v-for="g in groups" :key="g.title" class="nav-group">
-          <div class="nav-group-title" @click="toggleGroup(g.title)">
-            <span>{{ g.title }}</span>
-            <span class="nav-group-count">{{ g.items.length }}</span>
-            <svg
-              class="group-chevron"
-              :class="{ collapsed: collapsedGroups.includes(g.title) }"
-              width="12"
-              height="12"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-            >
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          </div>
-
-          <div v-show="!collapsedGroups.includes(g.title)" class="nav-group-body">
-            <button
-              v-for="it in g.items"
-              :key="it.name"
-              class="nav-item"
-              :class="{ active: route.name === it.name }"
-              @click="go(it.name)"
-            >
-              <NavIcon :name="it.icon" />
-              <span class="nav-label">{{ it.label }}</span>
-            </button>
-          </div>
-        </div>
-      </nav>
-
+      <SideNav badge="代理门户" :groups="groups" :collapsed="collapsed" @navigate="go">
+        <template #footer>
       <div class="sidebar-footer">
         <div
           class="agent-card"
@@ -432,6 +315,8 @@ onBeforeUnmount(() => {
             </Transition>
           </div>
       </div>
+        </template>
+      </SideNav>
     </aside>
 
     <!-- ── 主区 ─────────────────────────────────────────────── -->
@@ -510,7 +395,7 @@ onBeforeUnmount(() => {
   flex: none;
   display: flex;
   flex-direction: column;
-  padding: 16px 14px 14px;
+  padding: 12px 8px 8px;
   background: var(--bg-layout);
   border-right: 1px solid var(--border);
   transition: width 0.18s ease;
@@ -569,9 +454,9 @@ onBeforeUnmount(() => {
 
 /* 折叠态：72px 宽，图标居中，分组分隔线保留 */
 .is-collapsed .sidebar {
-  width: 72px;
-  padding-left: 12px;
-  padding-right: 12px;
+  width: 64px;
+  padding-left: 8px;
+  padding-right: 8px;
 }
 
 .is-collapsed .brand {
@@ -942,18 +827,6 @@ onBeforeUnmount(() => {
 }
 
 /* 主按钮里的「+」：白色描边空心圆（Vento 同款） */
-.plus-circle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  flex: none;
-  border-radius: 50%;
-  border: 1.5px solid currentColor;
-  background: transparent;
-}
-
 .content {
   flex: 1;
   overflow-y: auto;

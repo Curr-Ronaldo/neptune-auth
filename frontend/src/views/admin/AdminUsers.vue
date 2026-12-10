@@ -1570,18 +1570,16 @@ onBeforeUnmount(() => {
 .tf-info { font-size: 12px; color: var(--a-ink-3); }
 .tf-pager { display: flex; align-items: center; gap: 4px; }
 .tf-btn {
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   display: grid;
   place-items: center;
-  border-radius: var(--radius-small);
-  border: 1px solid var(--a-line);
-  background: var(--a-surface);
-  color: var(--a-ink-3);
+  border-radius: var(--radius-control);
+  border: none;
+  background: transparent;
+  color: var(--text-tertiary);
   cursor: pointer;
-  transition: background var(--a-dur-1) var(--a-ease),
-              border-color var(--a-dur-1) var(--a-ease),
-              color var(--a-dur-1) var(--a-ease);
+  transition: background 0.12s ease, color 0.12s ease;
 }
 .tf-btn:hover:not(:disabled) {
   background: var(--a-bg-subtle);
@@ -1590,25 +1588,25 @@ onBeforeUnmount(() => {
 }
 .tf-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .tf-num {
-  min-width: 28px;
-  height: 28px;
+  min-width: 30px;
+  height: 30px;
   padding: 0 7px;
   display: grid;
   place-items: center;
-  border-radius: var(--radius-small);
+  border-radius: var(--radius-control);
   border: 1px solid transparent;
   background: transparent;
-  font-size: 12px;
+  font-size: var(--fs-caption);
   font-weight: 500;
-  color: var(--a-ink-2);
+  color: var(--text-tertiary);
   cursor: pointer;
-  transition: background var(--a-dur-1) var(--a-ease);
+  transition: background 0.12s ease, color 0.12s ease;
 }
-.tf-num:hover { background: var(--a-bg-subtle); }
+.tf-num:hover { background: var(--surface-subtle); }
 .tf-num.is-active {
-  background: var(--a-primary);
-  color: #fafafa;
-  border-color: var(--a-primary);
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+  border-color: transparent;
 }
 
 /* ══ 抽屉内 ══ */

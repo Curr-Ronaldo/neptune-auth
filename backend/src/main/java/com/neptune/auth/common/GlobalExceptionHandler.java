@@ -6,6 +6,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
@@ -26,9 +27,26 @@ public class GlobalExceptionHandler {
         return m;
     }
 
+    /** 带错误码：客户端按 code 分支，不去匹配中文文案 */
+    private static Map<String, Object> body(String message, String code) {
+        Map<String, Object> m = body(message);
+        if (code != null && !code.isBlank()) {
+            m.put("code", code);
+        }
+        return m;
+    }
+
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<Map<String, Object>> handleBusiness(BusinessException ex) {
-        return ResponseEntity.status(ex.getStatus()).body(body(ex.getMessage()));
+        String code = ex instanceof ApiCodeException ac ? ac.getCode() : null;
+        return ResponseEntity.status(ex.getStatus()).body(body(ex.getMessage(), code));
+    }
+
+    /** 方法不支持（例：POST /api/v1/client/version）→ 405，不再被兜底 handler 吞成 500 */
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<Map<String, Object>> handleMethod(HttpRequestMethodNotSupportedException ex) {
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .body(body("该接口不支持 " + ex.getMethod() + " 方法", "method_not_allowed"));
     }
 
     /** 客户端强制退出：多带 force_exit / reason，客户端据此调用 std::_Exit */

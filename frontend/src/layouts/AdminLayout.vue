@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { adminApi, clearAdminToken, type AdminInfo } from '../api/admin'
-import BrandLogo from '../components/BrandLogo.vue'
+import SideNav from '../components/SideNav.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -10,12 +10,6 @@ const router = useRouter()
 const admin = ref<AdminInfo | null>(null)
 const collapsed = ref(false)
 /** 折叠的分组标题 */
-const collapsedGroups = ref<string[]>([])
-function toggleGroup(title: string) {
-  const i = collapsedGroups.value.indexOf(title)
-  if (i >= 0) collapsedGroups.value.splice(i, 1)
-  else collapsedGroups.value.push(title)
-}
 const mobileOpen = ref(false)
 const showUserMenu = ref(false)
 const loading = ref(true)
@@ -106,6 +100,8 @@ const navGroups = [
     items: [
       { name: 'adminUsers', label: '终端用户', icon: 'users', status: '' },
       { name: 'adminCardLogs', label: '卡密日志', icon: 'file', status: '' },
+      { name: 'adminDevices', label: '设备指纹', icon: 'shield', status: '' },
+      { name: 'adminPinReports', label: '证书 Pin', icon: 'key', status: '' },
     ],
   },
   {
@@ -165,39 +161,6 @@ const roleLabel = computed(() => {
   return '管理员'
 })
 
-/** 图标路径表（Lucide 风格） */
-const ICONS: Record<string, string[]> = {
-  grid: ['M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z'],
-  users: ['M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2', 'M9 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8', 'M22 21v-2a4 4 0 0 0-3-3.87', 'M16 3.13a4 4 0 0 1 0 7.75'],
-  user: ['M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2', 'M12 3a4 4 0 1 0 0 8 4 4 0 0 0 0-8'],
-  pulse: ['M22 12h-4l-3 9L9 3l-3 9H2'],
-  file: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z', 'M14 2v6h6', 'M8 13h8M8 17h5'],
-  book: ['M4 4h6a2 2 0 0 1 2 2v14a2 2 0 0 0-2-2H4z', 'M20 4h-6a2 2 0 0 0-2 2v14a2 2 0 0 1 2-2h6z'],
-  ban: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18', 'm5.6 5.6 12.8 12.8'],
-  shield: ['M12 2 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-4z'],
-  layers: ['m12 2 9 5-9 5-9-5 9-5z', 'm3 12 9 5 9-5', 'm3 17 9 5 9-5'],
-  wallet: ['M20 8H4a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2z', 'M18 12h.01', 'M2 10V7a2 2 0 0 1 2-2h12'],
-  card: ['M2 7a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z', 'M2 10h20'],
-  tag: ['M20.6 13.4 12 22l-9-9 8.6-8.6a2 2 0 0 1 1.4-.6h6a2 2 0 0 1 2 2v6a2 2 0 0 1-.4 1.2z', 'M7.5 7.5h.01'],
-  stack: ['m12 2 9 5-9 5-9-5 9-5z', 'm3 12 9 5 9-5', 'm3 17 9 5 9-5'],
-  clipboard: ['M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2', 'M9 2h6v4H9z'],
-  clock: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18', 'M12 7v5l3 2'],
-  gift: ['M20 12v9H4v-9', 'M2 7h20v5H2z', 'M12 22V7', 'M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z', 'M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z'],
-  price: ['M12 2v20', 'M17 6H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6'],
-  plus: ['M12 5v14M5 12h14'],
-  flow: ['M3 12h4l3-9 4 18 3-9h4'],
-  spark: ['m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z'],
-  ticket: ['M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2 2 2 0 0 0 0 4 2 2 0 0 0 0 4 2 2 0 0 1-2 2H5a2 2 0 0 1-2-2 2 2 0 0 0 0-4 2 2 0 0 0 0-4z', 'M13 6v2M13 11v2M13 16v2'],
-  key: ['M14 2a5 5 0 1 1-4.9 6H7v3H4v3H2v-4l7.1-7.1A5 5 0 0 1 14 2z', 'M17 6h.01'],
-  history: ['M3 12a9 9 0 1 0 3-6.7L3 8', 'M3 3v5h5', 'M12 7v5l4 2'],
-  check: ['M20 6 9 17l-5-5'],
-  receipt: ['M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1z', 'M8 7h8M8 11h8M8 15h5'],
-  trend: ['M3 17l6-6 4 4 8-8', 'M17 7h4v4'],
-  calc: ['M4 2h16v20H4z', 'M8 6h8M8 11h.01M12 11h.01M16 11h.01M8 15h.01M12 15h.01M16 15h.01M8 19h8'],
-  bell: ['M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9', 'M13.7 21a2 2 0 0 1-3.4 0'],
-  gear: ['M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z'],
-}
-
 async function loadMe() {
   try {
     admin.value = await adminApi.get<AdminInfo>('/auth/me')
@@ -256,58 +219,8 @@ onBeforeUnmount(() => {
   <div class="admin-shell" :class="{ 'is-collapsed': collapsed }">
     <!-- ── 侧栏 ─────────────────────────────────────────────── -->
     <aside class="admin-sidebar" :class="{ 'is-mobile-open': mobileOpen }">
-      <div class="brand">
-        <div class="brand-logo">
-          <BrandLogo :size="20" label="Neptune" />
-          <span v-show="!collapsed" class="brand-name">Neptune</span>
-        </div>
-        <span v-show="!collapsed" class="brand-tag">管理端</span>
-        <button v-if="false" class="collapse-btn" @click="collapsed = !collapsed">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
-            <rect x="3" y="4" width="18" height="16" rx="2" />
-            <path d="M9 4v16" />
-          </svg>
-        </button>
-      </div>
-
-      <nav class="sidebar-nav">
-        <div v-for="g in visibleGroups" :key="g.title" class="nav-group">
-          <div
-            v-show="!collapsed"
-            class="nav-group-title"
-            role="button"
-            tabindex="0"
-            @click="toggleGroup(g.title)"
-            @keydown.enter.prevent="toggleGroup(g.title)"
-          >
-            <span class="ngt-name">{{ g.title }}</span>
-            <span class="ngt-count">{{ g.items.length }}</span>
-            <svg class="group-chevron" :class="{ collapsed: collapsedGroups.includes(g.title) }"
-                 width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                 stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m6 9 6 6 6-6" />
-            </svg>
-          </div>
-          <div v-show="collapsed || !collapsedGroups.includes(g.title)" class="nav-group-body">
-            <button
-              v-for="it in g.items"
-              :key="it.name"
-              class="nav-item"
-              :class="{ active: route.name === it.name, soon: it.status === 'soon' }"
-              :title="collapsed ? it.label : ''"
-              @click="go(it.name)"
-            >
-              <svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none"
-                   stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                <path v-for="(d, i) in ICONS[it.icon] || []" :key="i" :d="d" />
-              </svg>
-              <span v-show="!collapsed" class="nav-label">{{ it.label }}</span>
-            </button>
-          </div>
-        </div>
-      </nav>
-
-      <!-- 底部管理员卡片 -->
+      <SideNav badge="管理端" :groups="visibleGroups" :collapsed="collapsed" @navigate="go">
+        <template #footer>
       <div class="sidebar-footer">
         <div
           class="admin-card"
@@ -318,6 +231,7 @@ onBeforeUnmount(() => {
           :aria-expanded="showUserMenu"
           @click="showUserMenu = !showUserMenu"
           @keydown.enter.prevent="showUserMenu = !showUserMenu"
+          @keydown.space.prevent="showUserMenu = !showUserMenu"
         >
           <div class="admin-avatar">{{ (admin?.username || '?').slice(0, 1).toUpperCase() }}</div>
           <div v-show="!collapsed" class="admin-meta">
@@ -326,15 +240,39 @@ onBeforeUnmount(() => {
           </div>
 
           <!-- ⇅ 纯视觉提示：整卡可点 -->
-          <span v-show="!collapsed" class="chevron-hint" aria-hidden="true">
+          <span v-show="!collapsed" class="foot-icon chevron-hint" aria-hidden="true">
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
               <path d="m7 15 5 5 5-5M7 9l5-5 5 5" />
             </svg>
           </span>
 
+          <div class="menu-anchor">
+            <Transition name="pop">
+              <div v-if="showUserMenu" class="user-menu">
+                <div class="user-menu-head">{{ roleLabel }}：{{ admin?.username || "—" }}</div>
+                <div class="user-menu-sep"></div>
+                <button class="user-menu-item" @click="showUserMenu = false">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <circle cx="8" cy="15" r="4" />
+                    <path d="m10.8 12.2 7.2-7.2 2 2-2 2 2 2-2 2-2-2-1.5 1.5" />
+                  </svg>
+                  修改登录密码
+                </button>
+                <div class="user-menu-sep"></div>
+                <button class="user-menu-item is-danger" @click="logout">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                    <path d="M16 17l5-5-5-5M21 12H9" />
+                  </svg>
+                  退出登录
+                </button>
+              </div>
+            </Transition>
+          </div>
+        </div>
           <!-- 外观设置（独立按钮，不触发用户菜单） -->
-          <div v-show="!collapsed" ref="themePanelRef" class="theme-anchor">
+          <div v-show="!collapsed" ref="themePanelRef" class="menu-anchor">
             <button class="foot-icon" title="外观设置" @click.stop="toggleThemePanel">
               <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                    stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -389,31 +327,9 @@ onBeforeUnmount(() => {
             </Transition>
           </div>
 
-          <div class="menu-anchor">
-            <Transition name="pop">
-              <div v-if="showUserMenu" class="user-menu">
-                <div class="user-menu-head">{{ roleLabel }}：{{ admin?.username || "—" }}</div>
-                <div class="user-menu-sep"></div>
-                <button class="user-menu-item" @click="showUserMenu = false">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="8" cy="15" r="4" />
-                    <path d="m10.8 12.2 7.2-7.2 2 2-2 2 2 2-2 2-2-2-1.5 1.5" />
-                  </svg>
-                  修改登录密码
-                </button>
-                <div class="user-menu-sep"></div>
-                <button class="user-menu-item is-danger" @click="logout">
-                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                    <path d="M16 17l5-5-5-5M21 12H9" />
-                  </svg>
-                  退出登录
-                </button>
-              </div>
-            </Transition>
-          </div>
-        </div>
       </div>
+        </template>
+      </SideNav>
     </aside>
 
     <Transition name="mask-fade">
@@ -482,15 +398,16 @@ onBeforeUnmount(() => {
   flex-direction: column;
   width: var(--sidebar-width);
   padding: 12px 8px 8px;
-  background: var(--a-surface);
-  border-right: 1px solid var(--a-line);
+  /* 与代理端统一：浅灰底 + 标准描边（原来是 --a-surface 的纯白） */
+  background: var(--bg-layout);
+  border-right: 1px solid var(--border);
   transition: width var(--a-dur-2) var(--a-ease), transform var(--a-dur-3) var(--a-ease);
 }
 
 .admin-shell.is-collapsed .admin-sidebar {
-  width: 52px;
-  padding-left: 10px;
-  padding-right: 10px;
+  width: 64px;
+  padding-left: 8px;
+  padding-right: 8px;
 }
 
 /* ── 品牌区 ── */
@@ -709,27 +626,33 @@ onBeforeUnmount(() => {
 
 /* ── 底部账号卡 ── */
 .sidebar-footer {
-  margin-top: 10px;
+  /* 与代理端统一：吸底、标准描边、2px 间距 */
+  margin-top: auto;
   padding-top: 10px;
-  border-top: 1px solid var(--a-line-faint);
+  border-top: 1px solid var(--border);
   display: flex;
   align-items: center;
+  gap: 2px;
 }
 .admin-card {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 8px;
   padding: 6px 8px;
   flex: 0 1 auto;
   min-width: 0;
-  max-width: 100%;
-  border-radius: 9px;
+  max-width: calc(100% - 30px);
+  border-radius: var(--radius-small);
   cursor: pointer;
   transition: background var(--a-dur-1) var(--a-ease);
 }
 .admin-card:hover,
 .admin-card[aria-expanded='true'] {
-  background: var(--a-bg-subtle);
+  background: var(--fill-hover);
+}
+.admin-card:focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: 2px;
 }
 .admin-avatar {
   flex: none;
@@ -748,8 +671,8 @@ onBeforeUnmount(() => {
 .foot-icon {
   display: grid;
   place-items: center;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: var(--radius-small);
   color: var(--text-tertiary);
   cursor: pointer;
@@ -761,14 +684,13 @@ onBeforeUnmount(() => {
   position: absolute;
   left: 0;
   right: auto;
-  bottom: calc(100% + 12px);
+  bottom: calc(100% + 10px);
   z-index: 80;
   width: 336px;
   padding: 14px 16px 16px;
   border-radius: var(--radius-card);
   background: var(--bg-container);
-  border: 1px solid var(--border);
-  box-shadow: 0 12px 32px rgba(24, 24, 27, 0.12), 0 2px 8px rgba(24, 24, 27, 0.06);
+  box-shadow: var(--shadow-pop-lg);
 }
 
 .panel-title {
@@ -848,23 +770,21 @@ onBeforeUnmount(() => {
 }
 .admin-meta { flex: 1; min-width: 0; overflow: hidden; }
 .admin-name {
-  font-size: var(--fs-body);
-  font-weight: 500;
+  font-size: 13px;
+  font-weight: 600;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1.4;
 }
 .admin-role {
-  font-size: var(--fs-caption);
+  font-size: 11px;
   color: var(--text-tertiary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1.4;
 }
-.menu-anchor { position: relative; flex: none; }
+.menu-anchor { position: relative; flex: none; display: flex; }
 
 /* ── 账号菜单 ── */
 .user-menu {
@@ -872,7 +792,7 @@ onBeforeUnmount(() => {
   left: 0;
   bottom: calc(100% + 10px);
   z-index: 80;
-  min-width: 196px;
+  min-width: 190px;
   padding: 6px;
   border-radius: var(--radius-card);
   background: var(--a-surface);
@@ -919,7 +839,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   transition: margin-left var(--a-dur-2) var(--a-ease);
 }
-.admin-shell.is-collapsed .admin-main { margin-left: 52px; }
+.admin-shell.is-collapsed .admin-main { margin-left: 64px; }
 
 /* 玻璃顶栏 */
 .admin-topbar {

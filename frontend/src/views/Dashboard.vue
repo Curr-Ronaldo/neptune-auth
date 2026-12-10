@@ -394,7 +394,15 @@ onMounted(load)
         </div>
         <div v-else class="empty" style="padding: 40px 0">
           <div>还没有生成过卡密</div>
-          <router-link to="/generate" class="btn btn-primary btn-sm">立即生成卡密</router-link>
+          
+          <router-link to="/generate" class="btn btn-primary btn-sm">
+            <span class="plus-circle">
+              <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+                <path d="M12 5v14M5 12h14" />
+              </svg>
+            </span>
+            立即生成卡密
+          </router-link>
         </div>
 
         <!-- 余额与库存快览（填补留白，Vento 同位置放的是完整分布列表） -->
@@ -477,18 +485,6 @@ onMounted(load)
 }
 
 /* 主按钮里的「+」：白色描边空心圆（Vento 同款） */
-.plus-circle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  flex: none;
-  border-radius: 50%;
-  border: 1.5px solid currentColor;
-  background: transparent;
-}
-
 .link {
   font-size: var(--fs-caption);
   color: var(--text-tertiary);

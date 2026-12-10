@@ -1,14 +1,58 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { api, type AgentInfo, type CardType } from '../api'
+import type { AgentInfo } from '../api'
+import { useScope, normalizeCardType, type SharedCardType } from '../api/scope'
 import { toastError, toastSuccess } from '../composables/useToast'
 
 const props = defineProps<{ agent?: AgentInfo | null }>()
 const emit = defineEmits<{ (e: 'refresh-agent'): void }>()
 
-const types = ref<CardType[]>([])
+/** 共享组件：作用域由路由 meta.scope 决定（代理端 / 作者端） */
+const { api, isAdmin, link } = useScope()
+
+/* ══ 作者端：代哪个代理生成（代理端不显示）══ */
+interface AgentOpt {
+  id: number
+  username: string
+  discount: number
+  balance: number
+  max_batch: number
+}
+const agentList = ref<AgentOpt[]>([])
+const selectedAgentId = ref<number | null>(null)
+
+/** 统一数据源：作者端用下拉选中的代理，代理端用父组件传入的 agent */
+const agent = computed<AgentInfo | AgentOpt | null>(() => {
+  if (!isAdmin.value) return props.agent ?? null
+  const picked = agentList.value.find((a) => a.id === selectedAgentId.value)
+  if (picked) {
+    return { ...picked, agent_unit_price: 0, unit_price: 0 } as unknown as AgentInfo
+  }
+  return props.agent ?? null
+})
+
+async function loadAgents() {
+  if (!isAdmin.value) return
+  try {
+    const r = await api.get<{ items: any[] }>('/agents?page=1&page_size=200')
+    agentList.value = (r.items || []).map((a) => ({
+      id: a.id,
+      username: a.username,
+      discount: Number(a.discount) || 1,
+      balance: Number(a.balance) || 0,
+      max_batch: Number(a.max_batch) || 500,
+    }))
+    if (!selectedAgentId.value && agentList.value.length) {
+      selectedAgentId.value = agentList.value[0].id
+    }
+  } catch {
+    /* 忽略：拿不到代理列表时保持"请先选择代理"提示 */
+  }
+}
+
+const types = ref<SharedCardType[]>([])
 const loading = ref(true)
-const selected = ref<CardType | null>(null)
+const selected = ref<SharedCardType | null>(null)
 const count = ref(1)
 const batchRemark = ref('')
 const submitting = ref(false)
@@ -21,7 +65,7 @@ const money = (v: number | undefined) => `¥${(Number(v) || 0).toFixed(2)}`
 const maxAffordable = computed(() => {
   const t = selected.value
   if (!t || !t.price) return 0
-  const balance = Number(props.agent?.balance) || 0
+  const balance = Number(agent.value?.balance) || 0
   return Math.max(0, Math.floor(balance / Number(t.price)))
 })
 
@@ -43,7 +87,7 @@ const settle = computed(() => {
   const n = Math.max(1, count.value || 1)
   const perCard = Number(t.price)
   const total = perCard * n
-  const balance = Number(props.agent?.balance) || 0
+  const balance = Number(agent.value?.balance) || 0
   const diff = total - balance
   return {
     perCard,
@@ -59,8 +103,8 @@ const settle = computed(() => {
 async function load() {
   loading.value = true
   try {
-    const res = await api.get<{ items: CardType[] }>('/api/v1/agent/card-types')
-    types.value = res.items || []
+    const res = await api.get<{ items: any[] }>('/card-types')
+    types.value = (res.items || []).map(normalizeCardType)
   } catch (e: any) {
     toastError(e?.message || '加载卡密类型失败')
   } finally {
@@ -68,13 +112,17 @@ async function load() {
   }
 }
 
-function pick(t: CardType) {
+function pick(t: SharedCardType) {
   selected.value = t
   generated.value = []
   lastBatch.value = ''
 }
 
 async function generate() {
+  if (isAdmin.value && !selectedAgentId.value) {
+    toastError('请先选择要代生成的代理')
+    return
+  }
   if (!selected.value) {
     toastError('请先选择卡种')
     return
@@ -94,7 +142,8 @@ async function generate() {
       amount: number
       balance: number
       codes: string[]
-    }>('/api/v1/agent/generate', {
+    }>('/generate', {
+      ...(isAdmin.value ? { agent_id: selectedAgentId.value } : {}),
       card_type_id: selected.value.id,
       count: n,
       remark: batchRemark.value.trim() || null,
@@ -104,7 +153,11 @@ async function generate() {
     batchRemark.value = ''
     toastSuccess(`已生成 ${res.cards} 张，扣款 ${money(res.amount)}`)
     emit('refresh-agent')
-    await load()
+    if (isAdmin.value) {
+      await Promise.all([load(), loadAgents()])
+    } else {
+      await load()
+    }
   } catch (e: any) {
     toastError(e?.message || '生成失败')
   } finally {
@@ -118,7 +171,10 @@ function copyAll() {
   toastSuccess('已复制全部卡密')
 }
 
-onMounted(load)
+onMounted(() => {
+  load()
+  loadAgents()
+})
 </script>
 
 <template>
@@ -135,7 +191,16 @@ onMounted(load)
         </p>
       </div>
       <div class="head-actions">
-        <router-link to="/batches" class="btn btn-outline btn-sm">
+        <!-- 作者端：选择代哪个代理生成 -->
+        <div v-if="isAdmin" class="agent-pick">
+          <span class="ap-label">代代理生成</span>
+          <select v-model.number="selectedAgentId" class="ap-select">
+            <option v-for="a in agentList" :key="a.id" :value="a.id">
+              {{ a.username }} · {{ (a.discount * 10).toFixed(1) }} 折 · 余额 {{ money(a.balance) }}
+            </option>
+          </select>
+        </div>
+        <router-link :to="link('/batches')" class="btn btn-outline btn-sm">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2L2 7l10 5 10-5-10-5z" />
             <path d="M2 17l10 5 10-5M2 12l10 5 10-5" />
@@ -170,7 +235,7 @@ onMounted(load)
 
         <div v-else-if="!types.length" class="empty card">
           <div>还没有可用的卡密类型</div>
-          <router-link to="/card-types" class="btn btn-primary btn-sm">去添加类型</router-link>
+          <router-link :to="link('/card-types')" class="btn btn-primary btn-sm">去添加类型</router-link>
         </div>
 
         <div v-else class="grid">
@@ -352,7 +417,7 @@ onMounted(load)
                 本次生成还差 {{ money(settle.short) }}，余额不足时整批不会扣款，请先充值后再提交。
               </p>
             </div>
-            <router-link to="/recharge" class="alert-action">
+            <router-link :to="link('/recharge')" class="alert-action">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                 <rect x="2" y="6" width="20" height="13" rx="2" />
                 <path d="M2 10h20" />
@@ -417,6 +482,31 @@ onMounted(load)
 </template>
 
 <style scoped>
+/* 作者端：代代理生成下拉（代理端不渲染，样式留着不占位） */
+.agent-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-container);
+}
+.ap-label {
+  font-size: var(--fs-caption);
+  color: var(--text-tertiary);
+  white-space: nowrap;
+}
+.ap-select {
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: var(--fs-sm);
+  color: var(--text-primary);
+  cursor: pointer;
+  max-width: 280px;
+}
+
 .page {
   display: flex;
   flex-direction: column;
@@ -966,17 +1056,6 @@ onMounted(load)
 .is-rest {
   color: var(--success-text);
   font-weight: 600;
-}
-
-.plus-circle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  height: 15px;
-  flex: none;
-  border-radius: 50%;
-  border: 1.5px solid currentColor;
 }
 
 /* ── 生成结果 ─────────────────────────────────────────────── */

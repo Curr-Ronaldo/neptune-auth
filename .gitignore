@@ -32,3 +32,10 @@ backend/keys/
 Thumbs.db
 *.tmp
 *.tmpdir/
+
+# ── 证书与私钥（deploy/gen-certs.ps1 的产物）───────────
+deploy/certs/
+*.key
+*.crt
+*.csr
+*.srl

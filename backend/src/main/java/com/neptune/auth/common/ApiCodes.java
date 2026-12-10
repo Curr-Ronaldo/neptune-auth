@@ -1,0 +1,29 @@
+package com.neptune.auth.common;
+
+/**
+ * 客户端错误码：客户端按 code 分支，而不是匹配中文文案。
+ *
+ * 与 docs/P0-1_逐文件diff.md §0.6 一一对应。
+ */
+public final class ApiCodes {
+
+    // 签名相关
+    public static final String SIG_MISSING = "sig_missing";
+    public static final String SIG_BAD = "sig_bad";
+    public static final String TS_SKEW = "ts_skew";
+    public static final String SEQ_REGRESS = "seq_regress";
+
+    // 挑战应答
+    public static final String NONCE_REQUIRED = "nonce_required";
+    public static final String NONCE_UNKNOWN = "nonce_unknown";
+    public static final String NONCE_USED = "nonce_used";
+
+    // 设备
+    public static final String DEVICE_MISMATCH = "device_mismatch";
+
+    // 传输层（由软降级路径使用，服务端只负责下发语义）
+    public static final String CERT_UNPINNED = "cert_unpinned";
+
+    private ApiCodes() {
+    }
+}

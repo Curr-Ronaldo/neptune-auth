@@ -600,3 +600,183 @@ DELETE FROM client_user WHERE username LIKE 'smoke%';
 2. **管理端页面**：解绑日志、充值记录、公告/版本编辑（数据已落库，`/api/v1/admin/*` 无对应查询接口）
 3. **客户端** `license.cpp` 仍是 QPLib，与新接口尚未对接
 
+---
+
+## 12. 批 A 落地：代理端 / 作者端共用页面（2026-12-10 23:40）
+
+### 12.1 为什么不用"删掉作者端再复制代理端"
+
+动手前量过：作者端那 5 个页面本来就是代理端的复制品（差异 7~13 行，全是 api 包装），
+且**一个字段都没适配** —— 作者端接口返回 `create_time/expire_time/activated_time/agent_name`，
+代理端模板要 `created_at/expire_at/activated_at`，所以作者端那几个页面的"剩余天数/激活时间/创建时间"
+列**一直是空的**。再复制一遍只会把这个问题复制第三次。
+
+作者端还是**超集**：7 个代理端没有的页面（终端用户、代理列表、代理等级、定价、结算、配置、API 文档）
++ 4 个真分叉文件（`AdminLedger` 2131 行 vs `Ledger` 1177 行、`AdminDashboard`、`AdminCardLogs`、`AdminLayout`）。
+
+### 12.2 实际改动
+
+| 文件 | 动作 |
+|---|---|
+| `api/scope.ts` | **新增**（~310 行）：`useScope()` 返回 `{ scope, isAdmin, api, link }`；`createScopeClient` 按作用域选前缀 + 令牌；4 个 `normalize*` 拉平字段 |
+| `views/Cards.vue` | 改成共享组件：scope 客户端、字段归一化、作者端多一列「所属代理/UID」 |
+| `views/CardTypes.vue` | 同上，作者端多一列「创建者」 |
+| `views/RedeemOrders.vue` | 同上，作者端多一列「所属代理」，`success` 布尔归一到 `result` |
+| `views/Batches.vue` | 同上；作者端走 `/batches`（批次表）而非 `/generate-batches`（聚合视图），无状态分布数据时隐藏该列 |
+| `views/Generate.vue` | 同上；作者端把「代代理生成」下拉折进同一组件（`v-if="isAdmin"`），生成请求带 `agent_id` |
+| `router/index.ts` | 5 条作者端路由指向共享组件，`meta.scope='admin'`；代理端路由补 `scope: 'agent'` |
+| `views/admin/Admin*.vue` ×5 | **删除**（7043 行） |
+
+净结果：前端 `src` 33962 行 → 27319 行（**净减 6643 行**），只多了 `api/scope.ts` 一个文件。
+
+### 12.3 验证
+
+1. `npx vite build` 通过（`npm run build` 会先跑 `vue-tsc -b`，但**本工程没有 tsconfig.json**，那条命令一直是坏的，见下）
+2. 5 个共享组件 + `scope.ts` 经 vite dev 管道逐个编译，全部 200，无 SFC 编译错误
+3. 5 个文件里 `/api/v1/agent` 硬编码残留 **0 处**（原来 14 处）
+4. 用运行中的作者端接口实测归一化：`/admin/cards` 的行经 `normalizeCard` 后
+   `remain_days=30 / activated_at / created_at / agent_name / user_id` 全部有值 —— 之前这几列是空白的
+
+### 12.4 遗留
+
+1. **没有 `frontend/tsconfig.json`**：`npm run build` 的 `vue-tsc -b` 一直会失败，平时只能 `npx vite build`。
+   补 tsconfig 会一次性暴露全工程历史类型问题，属于单独一批活。
+2. 代理端**独占**页面（`Dashboard/Ledger/Logs/Recharge/Login`）里还有 ~7 处 `/api/v1/agent` 硬编码。
+   原因是 `api/index.ts` 的 `BASE=''`，路径必须写全；这些页面没有作者端对应组件，不影响共享，未动。
+3. 作者端 `/admin/batches` 不返回状态分布，批次页对作者端隐藏了「状态分布」列，也没有 `summary` 汇总。
+   要让作者端也有，得给 `/admin/batches` 加聚合字段（后端活，未做）
+
+---
+
+## 13. 侧边栏统一：抽 `SideNav` 组件（2026-12-10 23:50）
+
+### 13.1 差异来源
+
+同一套设计令牌（`admin-ui.css` 里的 `--a-*` 全部是 `tokens.css` 的别名，值完全一样），
+但两边侧栏是各写一遍的，漂在四处：
+
+| 差异点 | 代理端 | 作者端 |
+|---|---|---|
+| 选中态 | 白底药丸 + 左边缘竖线 | 只有左侧竖条 |
+| 分组之间 | `padding-bottom/margin-bottom: 12px` + `border-bottom: var(--border)` | 靠 `.nav-group + .nav-group` 的间距 |
+| 侧栏底色 | `--bg-layout`（浅灰） | `--a-surface` = `--bg-container`（**纯白**） |
+| 内边距 / 折叠宽度 | `16px 14px 14px` / 72px | `12px 8px 8px` / 52px |
+| 图标来源 | `ICON_PATHS` + 内联 `NavIcon` | `ICONS` 表 + 模板里手写 svg |
+| 底部卡片 | `margin-top: auto` + 标准描边 | `margin-top: 10px` + 弱描边 |
+
+### 13.2 改动
+
+| 文件 | 动作 |
+|---|---|
+| `components/nav-icons.ts` | **新增**：两边图标表取并集，30 个键 |
+| `components/SideNav.vue` | **新增**（287 行）：品牌区 + 分组 + 条目 + `#footer` 插槽；统一选中态（白色圆角药丸）、分组分隔线、计数徽标、折叠箭头、折叠态居中 |
+| `layouts/AppLayout.vue` | 侧栏内容换成 `<SideNav badge="代理门户" :groups="groups" :collapsed="collapsed">`；删掉 `ICON_PATHS`、内联 `NavIcon`、`collapsedGroups`、`toggleGroup`；侧栏内边距 → `12px 8px 8px`，折叠宽度 72 → 64px |
+| `layouts/AdminLayout.vue` | 同上（`visibleGroups`）；删掉 `ICONS`、`collapsedGroups`、`toggleGroup`；侧栏底色 `--a-surface` → `--bg-layout`，折叠宽度 52 → 64px（主区 margin 同步 64），底部卡片改成吸底 + 标准描边 |
+
+分工原则：**外壳留在各自 Layout**（代理端是 flex 布局里的普通 aside，作者端是 `position: fixed`，定位契约不同），
+`SideNav` 只管内容与视觉。底部卡片仍由各 Layout 提供（保留各自的外观面板 / 用户菜单逻辑）。
+
+### 13.3 验证
+
+1. `SideNav.vue` / `nav-icons.ts` / 两个 Layout / 5 个共享页面 经 vite dev 管道编译全部 200
+2. 30 个图标键覆盖两边菜单全部引用（脚本比对了 9 + 15 个引用名，无缺失、无回退到默认图标）
+3. `npx vite build` 通过
+4. 行数：`AppLayout` 1310 → 1201、`AdminLayout` 1081 → 1000，新增 287 + 91 = 378
+   —— 总量略增，但侧栏逻辑从两份变一份
+
+### 13.4 踩到的坑（记录下来防止重犯）
+
+按行区间删"没用了的函数"时，用「第一个 `}`」当结束标记会切在函数内部第一个块结尾，
+留下孤立的 `}` —— 这次把 `AppLayout` 主题/菜单逻辑误删了 127 行，靠 `_src_backup_20261210` 还原重做。
+**正确做法：先数出精确行数（`toggleGroup` 是 8 行不是 7 行）或做括号配对，删完必须跑一次 SFC 编译检查。**
+
+### 13.5 遗留
+
+1. 两个 Layout 里原来的 `.nav-item / .nav-group / .brand` 等侧栏 CSS 已无对应元素（scoped，不冲突），
+   属于死样式，未清理，约占 150 行/文件。
+2. 底部用户卡片（头像/昵称/余额/角色）仍是各写一份，样式已对齐但代码未合并 —— 要合并得把
+   "余额 vs 角色"这种差异参数化，收益低于风险，暂不做。
+
+---
+
+## 14. 侧栏底部卡片对齐（2026-12-10 23:45）
+
+### 14.1 差异的真实原因
+
+不是字号写错，而是**结构不同**：
+
+| | 代理端 | 作者端（改前） |
+|---|---|---|
+| 主题（显示器）按钮 | `.sidebar-footer` 内、卡片**外**的兄弟节点 | 塞在卡片**内部** |
+| 卡片宽度 | `max-width: calc(100% - 30px)`（给主题按钮留 30px） | `max-width: 100%`（按钮在卡内，不占外边距） |
+| 结果 | 卡片按内容收窄，chevron 贴住文字，主题图标靠右边缘 | 卡片撑满，chevron 被主题按钮挤到中间 |
+
+叠加的次要差异：`gap 9px vs 8px`、圆角 `9px vs var(--radius-small)`、hover `--a-bg-subtle vs --fill-hover`、
+`foot-icon 24px vs 26px`、账号名 `13.5px/500 vs 13px/600`、副标题 `12.5px vs 11px`、面板下距 `12px vs 10px`。
+
+### 14.2 改动（`layouts/AdminLayout.vue`）
+
+**结构**：把主题锚点整块移到卡片外、成为 `.sidebar-footer` 的第二子节点；类名 `theme-anchor` → `menu-anchor`（与代理端同名同规则）；
+chevron 的 `class` 补上 `foot-icon`（尺寸交给统一样式）；卡片补 `@keydown.space.prevent`（键位可访问性与代理端一致）。
+
+**样式**：卡片 `gap 8px` / `max-width: calc(100% - 30px)` / `border-radius: var(--radius-small)` / hover `--fill-hover`；
+`foot-icon 26px`；账号名 `13px/600`；副标题 `11px`、去掉 `line-height: 1.4`；面板下距 `10px`、去掉多余描边改用 `var(--shadow-pop-lg)`；
+用户菜单宽 `190px`；补 `:focus-visible` 描边。
+
+### 14.3 验证
+
+- 结构对照：两边现在都是 `sidebar-footer > 卡片（avatar/meta/chevron/menu-anchor） + 主题锚点`
+- CSS 逐项对照：卡片 12 条属性与代理端一致；账号名/副标题字号一致
+- `AdminLayout.vue` 走 vite dev 编译 200，`npx vite build` 通过
+
+### 14.4 又一个坑：PowerShell 5.1 读文件必须显式 `-Encoding UTF8`
+
+排查时用 `Get-Content` 看文件，中文全变成 `鈥?`/`鏄`/`涓`，一度以为文件被二次编码污染。
+实际是 **PS 5.1 的 `Get-Content` 默认按 ANSI(GBK) 解码无 BOM 的 UTF-8 文件** —— 只是显示乱码，文件本身完好
+（按 UTF-8 读出来 0 处乱码特征词）。之后所有脚本化改写统一走
+`[System.IO.File]::ReadAllText($p,[Text.Encoding]::UTF8)` + `WriteAllText(..., UTF8Encoding($false))`，避免 BOM 与编码漂移。
+
+---
+
+## 15. 按钮与分页控件统一（2026-12-11 00:05）
+
+### 15.1 按钮
+
+三套定义并存：代理端全局 `.btn/.btn-primary/.btn-sm`（28px/0 10/12.5px）、作者端每页各写一份 `.btn-dark`（32px/0 12/13px/带边框）、
+`.plus-circle` 在 **6 个文件**各写一遍且 15px / 16px 两种。
+
+处理：
+- `components.css` 新增唯一 `.plus-circle`（15px 圆 + 1.5px 描边）与 `.btn-dark`（对齐 `.btn.btn-primary.btn-sm` 度量）
+- 删除 6 份 `.plus-circle`、5 份 `.btn-dark` 的 scoped 副本
+- 「新增代理」「新增档位」裸 `+` → `btn btn-primary btn-sm` + 圆形加号；「生成卡密」「调整单价」`btn-dark` → 同名主按钮；首页空态补圆形加号
+
+结果：`btn btn-primary btn-sm` 13 处、`btn-dark` 11 处（模态框确认），两类现在**同一套度量**。
+
+### 15.2 分页
+
+代理端（图2）规格：箭头/页码 **30px、无边框、透明底**，当前页 `--surface-sunken` 浅灰 chip + 深字，
+每页条数 `34px / 0 12 / 13px / 1px --border` + 文案 `N / page`。
+
+作者端有 **3 套**实现、值各不相同：`.tf-*`（AdminCardLogs/AdminUsers，30/28px、有边框、当前页 `--a-primary` **黑底反白**）、
+`.pager-*`（AdminAgents）、`.pg-*`（AdminLedger/AdminRechargeCodes，`--lb-*` 私有色板）。
+
+逐页对齐 5 个作者端页面（`.tf-num` / `.tf-btn` / `.tf-page-size` / `.pager-btn` / `.pager-current` / `.pg-btn` / `.pg-current` / `.pg-size` / `.page-size-btn`）：
+
+| 页面 | 当前页 chip | 箭头 | 条数选择 |
+|---|---|---|---|
+| AdminCardLogs | 浅灰 ✔ | 无边框 ✔ | 34px/13px ✔（文案改 `N / page`） |
+| AdminUsers | 浅灰 ✔ | 无边框 ✔ | 无该控件 |
+| AdminAgents | 浅灰 ✔ | 无边框 ✔ | 34px/13px ✔ |
+| AdminLedger | 浅灰 ✔ | 无边框 ✔ | 34px/13px ✔ |
+| AdminRechargeCodes | 浅灰 ✔ | 无边框 ✔ | 34px/13px ✔ |
+
+### 15.3 坑：这些 .vue 是 **LF 换行**
+
+`AdminCardLogs.vue` / `AdminUsers.vue` 是 LF（576 个 `\n`、0 个 `\r\n`），我按 CRLF 拼的匹配串全部失配（匹配 0 次）。
+脚本改文件前先探一次换行风格，或者直接用**行号定位 + `WriteAllLines`**。
+另有一次按索引批量删除把 `min-width` 写重复了，靠「重新定位 selector 再整块重建」修回来 —— 改 CSS 块时优先整块重建，不要逐行改索引。
+
+
+。
+
+

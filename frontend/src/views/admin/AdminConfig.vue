@@ -407,18 +407,6 @@ onMounted(load)
 }
 .btn-ghost:hover { background: var(--a-bg-subtle); border-color: var(--a-line-strong); color: var(--a-ink); }
 
-.btn-dark {
-  height: 32px;
-  padding: 0 15px;
-  border-radius: var(--radius-control);
-  border: 1px solid var(--a-primary);
-  background: var(--a-primary);
-  font-size: 12.5px;
-  font-weight: 500;
-  color: #fafafa;
-  cursor: pointer;
-  transition: background 0.14s, opacity 0.14s;
-}
 .btn-dark:hover:not(:disabled) { background: #2a2a2f; }
 .btn-dark:disabled { opacity: 0.35; cursor: not-allowed; }
 

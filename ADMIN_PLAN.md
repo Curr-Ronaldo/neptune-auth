@@ -597,6 +597,6 @@ ALTER TABLE agent_card
 - **前端**：Vue 3.5 + TS + Vite 6 + vue-router 4，端口 **5174**
 - **管理端路径**：`/admin_panel/*`（代理端是 `/agent_panel/*`）
 - **管理员 JWT**：独立密钥 `neptune.auth.admin-jwt-secret`，12 小时有效
-- **超管账号**：`superadmin` / `Admin@123`
+- **超管账号**：`admin` / `admin123`（与代理端初始账号一致；两端令牌密钥不同，互不通用）
 - **样式**：全部走 `var(--xxx)` token（`tokens.css`），与代理端同一套浅色体系
 - **菜单/页面**：`AdminLayout.vue` 的 `navGroups` + `router/index.ts` 的 `adminChildren`

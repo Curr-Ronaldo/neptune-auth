@@ -1,17 +1,27 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { api, type AgentInfo, type CardItem, type CardType, type PageResult } from '../api'
+import type { AgentInfo, PageResult } from '../api'
+import {
+  useScope,
+  normalizeCard,
+  normalizeCardType,
+  type SharedCard,
+  type SharedCardType,
+} from '../api/scope'
 import { toastError, toastSuccess } from '../composables/useToast'
 
 const props = defineProps<{ agent?: AgentInfo | null }>()
+
+/** 共享组件：作用域由路由 meta.scope 决定（代理端 / 作者端） */
+const { api, isAdmin, link } = useScope()
 const emit = defineEmits<{ (e: 'refresh-agent'): void }>()
 
 const loading = ref(true)
-const items = ref<CardItem[]>([])
+const items = ref<SharedCard[]>([])
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(10)
-const types = ref<CardType[]>([])
+const types = ref<SharedCardType[]>([])
 const filterType = ref<number | ''>('')
 const filterStatus = ref('all')
 const keyword = ref('')
@@ -93,8 +103,8 @@ function shortType(name: string): string {
 
 async function loadTypes() {
   try {
-    const res = await api.get<{ items: CardType[] }>('/api/v1/agent/card-types')
-    types.value = res.items || []
+    const res = await api.get<{ items: any[] }>('/card-types')
+    types.value = (res.items || []).map(normalizeCardType)
   } catch {
     /* ignore */
   }
@@ -113,8 +123,8 @@ async function load() {
       qs.set('status', filterStatus.value)
     }
     if (keyword.value.trim()) qs.set('keyword', keyword.value.trim())
-    const res = await api.get<PageResult<CardItem>>(`/api/v1/agent/cards?${qs}`)
-    items.value = res.items || []
+    const res = await api.get<PageResult<any>>(`/cards?${qs}`)
+    items.value = (res.items || []).map(normalizeCard)
     total.value = res.total || 0
     selectedIds.value = []
   } catch (e: any) {
@@ -195,7 +205,7 @@ async function batchAction(action: 'disable' | 'enable' | 'delete') {
   if (!confirm(`确定${label}选中的 ${selectedIds.value.length} 张卡密吗？`)) return
   try {
     const res = await api.post<{ affected: number; refund: number }>(
-      '/api/v1/agent/cards/batch-action',
+      '/cards/batch-action',
       { ids: selectedIds.value, action },
     )
     toastSuccess(`已${label} ${res.affected} 张${res.refund > 0 ? `，退回 ${money(res.refund)}` : ''}`)
@@ -287,7 +297,7 @@ onBeforeUnmount(() => {
           </svg>
           导出 CSV
         </button>
-        <router-link to="/generate" class="btn btn-primary btn-sm">
+        <router-link :to="link('/generate')" class="btn btn-primary btn-sm">
           <span class="plus-circle">
             <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
               <path d="M12 5v14M5 12h14" />
@@ -424,6 +434,7 @@ onBeforeUnmount(() => {
               <input type="checkbox" :checked="allChecked" @change="toggleAll" />
             </th>
             <th style="width: 300px">卡密编码 / 批次</th>
+            <th v-if="isAdmin" style="width: 130px">所属代理</th>
             <th style="width: 150px">卡密类型</th>
             <th style="width: 110px">状态</th>
             <th style="width: 270px">剩余额度</th>
@@ -434,10 +445,10 @@ onBeforeUnmount(() => {
         </thead>
         <tbody>
           <tr v-if="loading">
-            <td colspan="8"><div class="skeleton" style="height: 48px; margin: 6px 0"></div></td>
+            <td :colspan="isAdmin ? 9 : 8"><div class="skeleton" style="height: 48px; margin: 6px 0"></div></td>
           </tr>
           <tr v-else-if="!items.length">
-            <td colspan="8"><div class="table-empty">没有符合条件的卡密</div></td>
+            <td :colspan="isAdmin ? 9 : 8"><div class="table-empty">没有符合条件的卡密</div></td>
           </tr>
           <tr v-for="c in items" :key="c.id" :class="{ 'is-selected': selectedIds.includes(c.id) }">
             <td class="col-check">
@@ -463,6 +474,12 @@ onBeforeUnmount(() => {
                 <span class="mono">{{ c.batch_id }}</span>
                 <span class="hash">#{{ c.id }}</span>
               </div>
+            </td>
+
+            <!-- 所属代理（仅作者端有 agent_name / user_id） -->
+            <td v-if="isAdmin">
+              <div class="type-name">{{ c.agent_name || '—' }}</div>
+              <div class="type-sub">UID {{ c.user_id ?? '—' }}</div>
             </td>
 
             <!-- 卡种 -->
@@ -715,17 +732,6 @@ onBeforeUnmount(() => {
   width: 32px;
   height: 32px;
   padding: 0;
-}
-
-.plus-circle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 15px;
-  height: 15px;
-  flex: none;
-  border-radius: 50%;
-  border: 1.5px solid currentColor;
 }
 
 /* ── 筛选栏 ───────────────────────────────────────────────── */

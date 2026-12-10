@@ -22,7 +22,7 @@ $tag = Get-Date -Format 'HHmmss'
 
 # ── HTTP ──────────────────────────────────────────────────────
 function Api {
-    param([string]$Method, [string]$Path, [hashtable]$Body)
+    param([string]$Method, [string]$Path, [hashtable]$Body, [string]$Token)
     $url = "$BaseUrl$Path"
     try {
         $req = [System.Net.HttpWebRequest]::Create($url)
@@ -30,6 +30,7 @@ function Api {
         $req.Timeout = 20000
         $req.ReadWriteTimeout = 20000
         $req.ContentType = 'application/json; charset=utf-8'
+        if ($Token) { $req.Headers.Add('Authorization', "Bearer $Token") }
         if ($Method -ne 'GET') {
             $json = if ($Body) { $Body | ConvertTo-Json -Compress } else { '{}' }
             $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
@@ -249,13 +250,24 @@ Check '同账号连续错密码会触发 429' $blocked ($codes -join ',')
 Section '10 老接口回归'
 $ag = Api POST '/api/v1/agent/login' @{ username = 'admin'; password = 'admin123' }
 Check '代理登录未受影响' ($ag.Body.ok -eq $true) (Brief $ag.Body)
-$ad = Api POST '/api/v1/admin/auth/login' @{ username = 'superadmin'; password = 'Admin@123' }
+$ad = Api POST '/api/v1/admin/auth/login' @{ username = 'admin'; password = 'admin123' }
 Check '管理员登录未受影响' ($ad.Body.ok -eq $true) (Brief $ad.Body)
 $st = Api GET '/api/v1/client/status?code=NOPE'
 Check '卡密查询未受影响（不存在 → 404）' ($st.Status -eq 404) (Brief $st.Body)
 $hb = Api POST '/api/v1/client/heartbeat' @{ session_id = 'not-exist'; hwid = 'x' }
 Check '无效会话心跳 → 401' ($hb.Status -eq 401) (Brief $hb.Body)
 
+Section '11 设备指纹与证书 pin（P0-1）'
+$adv = Api POST '/api/v1/admin/auth/login' @{ username = 'admin'; password = 'admin123' }
+$atok = $adv.Body.token
+$devRes = Api GET '/api/v1/admin/client-devices?page=1&page_size=5' -Token $atok
+Check 'admin/client-devices 可访问' ($devRes.Status -eq 200 -and $devRes.Body.items -ne $null) ($devRes.Body.error)
+$pinRes = Api GET '/api/v1/admin/pin-reports?page=1&page_size=5' -Token $atok
+Check 'admin/pin-reports 可访问' ($pinRes.Status -eq 200) ($pinRes.Body.error)
+$sumRes = Api GET '/api/v1/admin/pin-summary?days=7' -Token $atok
+Check 'admin/pin-summary 返回分布' ($sumRes.Status -eq 200 -and $null -ne $sumRes.Body.by_pin_set) ($sumRes.Body.error)
+$pr = Api POST '/api/v1/client/pin-report' @{ pin_set_hash = 'smokepinset0001'; cert_spki = 'sha256/SMOKE='; result = 'ok' }
+Check 'POST /client/pin-report' ($pr.Body.ok -eq $true) ($pr.Body.error)
 # ══ 汇总 ════════════════════════════════════════════════════
 Write-Host ("`n===== PASS {0} / FAIL {1} =====" -f $script:pass, $script:fail) -ForegroundColor $(if ($script:fail) { 'Red' } else { 'Green' })
 if ($script:fail -gt 0) { exit 1 }

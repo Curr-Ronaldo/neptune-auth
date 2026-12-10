@@ -131,7 +131,17 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
     <div v-if="error" class="err-note a-rise">{{ error }}</div>
 
     <!-- 价格概览 -->
-    <section class="panel a-rise">
+    <section class="panel panel-hero a-rise">
+      <div class="hero-head">
+        <span class="hero-eyebrow">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8" />
+          </svg>
+          平台基准单价 · 全局生效
+        </span>
+        <span class="hero-pill">生效代理 {{ syncedAgents }} 个</span>
+      </div>
       <div class="price-row">
         <div class="pr-main">
           <span class="pr-label">基准单价</span>
@@ -347,6 +357,58 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   color: var(--text-tertiary);
 }
 
+/* ── 基准价 Hero（深色卡） ── */
+.panel-hero {
+  position: relative;
+  background:
+    radial-gradient(120% 140% at 100% 0%, rgba(232, 190, 110, 0.10), transparent 42%),
+    #18181b;
+  border-color: #18181b;
+  color: #fff;
+  box-shadow: 0 12px 32px rgba(24, 24, 27, 0.16);
+}
+.hero-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px 0;
+}
+.hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-sm);
+  color: rgba(255, 255, 255, 0.62);
+}
+.hero-eyebrow svg { color: #e8be6e; flex: none; }
+.hero-pill {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(232, 190, 110, 0.55);
+  background: rgba(232, 190, 110, 0.10);
+  color: #e8be6e;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.panel-hero .price-row { padding: 12px 18px 18px; align-items: stretch; }
+.panel-hero .pr-label { color: rgba(255, 255, 255, 0.5); }
+.panel-hero .pr-value { color: #fff; }
+.panel-hero .pr-value .cur { color: rgba(255, 255, 255, 0.7); }
+.panel-hero .pr-value .unit { color: rgba(255, 255, 255, 0.45); }
+.panel-hero .pr-divider { background: rgba(255, 255, 255, 0.12); }
+.panel-hero .pr-stats { gap: 10px; }
+.panel-hero .pr-stat {
+  flex: 1;
+  min-width: 120px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.panel-hero .prs-label { color: rgba(255, 255, 255, 0.45); }
+.panel-hero .prs-value { color: #fff; font-size: var(--fs-md); }
 /* ── 价格概览 ── */
 .price-row {
   display: flex;

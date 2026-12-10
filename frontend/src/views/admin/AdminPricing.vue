@@ -28,6 +28,7 @@ const error = ref('')
 const basePrice = ref(0)
 const perDay = ref(0)
 const agents = ref<AgentPrice[]>([])
+const tiers = ref<any[]>([])
 const history = ref<HistoryRow[]>([])
 const syncedAgents = ref(0)
 
@@ -67,6 +68,9 @@ async function load() {
     agents.value = r.agents || []
     syncedAgents.value = agents.value.length
     const h = await adminApi.get<any>('/pricing/history?limit=30')
+    // 生效代理等级：提卡价 = 基准价 × 档位折扣
+    const t = await adminApi.get<any>('/agent-tiers')
+    tiers.value = (t.items || []).slice().sort((a: any, b: any) => a.level - b.level)
     history.value = h.items || []
   } catch (e: any) {
     error.value = e?.message || '读取失败'
@@ -141,84 +145,85 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
     <div v-if="error" class="err-note a-rise">{{ error }}</div>
 
     <!-- 价格概览 -->
-    <section class="panel panel-hero a-rise">
-      <div class="hero-head">
-        <span class="hero-eyebrow">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8" />
-          </svg>
-          平台基准单价
-        </span>
-        <span class="hero-pill">
-          <template v-if="payRange">
-            代理提卡
-            <b v-if="payRange.same">¥{{ payRange.min.toFixed(4) }}</b>
-            <b v-else>¥{{ payRange.min.toFixed(4) }} – ¥{{ payRange.max.toFixed(4) }}</b>
-            /小时
-          </template>
-          <template v-else>暂无代理</template>
-        </span>
-      </div>
-      <div class="price-row">
-        <div class="pr-main">
-          <span class="pr-label">当前基准价（所有代理按此价 × 各自折扣）</span>
-          <div class="pr-value">
-            <span class="cur">¥</span>{{ basePrice.toFixed(4) }}<span class="unit">/ 小时</span>
-          </div>
+    <div class="price-grid">
+      <section class="price-card a-rise">
+        <div class="pc-head">
+          <span class="pc-label">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" stroke="none">
+              <path d="M12 3.2l1.7 4.9a2 2 0 0 0 1.2 1.2l4.9 1.7-4.9 1.7a2 2 0 0 0-1.2 1.2L12 18.8l-1.7-4.9a2 2 0 0 0-1.2-1.2L4.2 11l4.9-1.7a2 2 0 0 0 1.2-1.2z" />
+            </svg>
+            平台基准单价
+          </span>
+          <span class="pc-badge">
+            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 8v8M8 12h8" />
+            </svg>
+            {{ tiers.length }} 个等级在生效
+          </span>
         </div>
-        <div class="pr-stats">
-          <div class="pr-stat">
-            <span class="prs-label">日单价</span>
-            <span class="prs-value">¥{{ dailyPrice }}</span>
-          </div>
-          <div class="pr-stat">
-            <span class="prs-label">折扣跨度</span>
-            <span class="prs-value">{{ discountRange ? `${discountRange.min.toFixed(1)} – ${discountRange.max.toFixed(1)} 折` : "—" }}</span>
-          </div>
-          <div class="pr-stat">
-            <span class="prs-label">最后调整</span>
-            <span class="prs-value">{{ history.length ? dt(history[0].effective_at || history[0].create_time) : "—" }}</span>
-          </div>
-        </div>
-      </div>
-      <div class="hero-foot">
-        <span class="hero-note">调整后立即影响新制卡成本，历史订单按当时价格结算</span>
-        <button class="hero-btn" @click="openAdjust">调整单价</button>
-      </div>
-    </section>
 
-    <!-- 代理到手价 -->
-    <section class="panel a-rise">
-      <header class="panel-head">
-        <h2 class="panel-title">代理到手价</h2>
-        <span class="panel-hint">基准价 × 各自折扣</span>
-      </header>
-      <div class="table-wrap">
-        <table class="table">
-          <thead>
-            <tr>
-              <th>代理</th>
-              <th style="width:100px">折扣</th>
-              <th style="width:140px">专属单价</th>
-              <th style="width:140px">到手单价</th>
-              <th style="width:140px">日成本</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-if="loading"><td colspan="5" class="td-center">加载中…</td></tr>
-            <tr v-else-if="!agents.length"><td colspan="5" class="td-center">暂无代理</td></tr>
-            <tr v-for="a in agents" v-else :key="a.id">
-              <td><span class="strong">{{ a.username }}</span></td>
-              <td><span class="discount">{{ discountText(a.discount) }}</span></td>
-              <td class="num muted">{{ money(a.current_unit_price) }}</td>
-              <td class="num strong">{{ money(a.current_pay) }}</td>
-              <td class="num muted">{{ money(a.current_pay * 24) }}</td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
+        <div class="pc-caption">
+          当前基准价
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M7 17L17 7M17 7H8M17 7v9" />
+          </svg>
+        </div>
+        <div class="pc-value">¥{{ basePrice.toFixed(4) }}<span class="pc-unit"> / 小时</span></div>
+        <p class="pc-desc">所有代理的到手价 = 这个基准价 × 各自折扣；调整后立即影响新制卡成本，历史订单按当时价格结算</p>
+
+        <!-- 内嵌三指标 -->
+        <div class="pc-metrics">
+          <div class="metric">
+            <span class="metric-label">日单价</span>
+            <span class="metric-value">¥{{ dailyPrice }}</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">折扣跨度</span>
+            <span class="metric-value">{{ discountRange ? `${discountRange.min.toFixed(1)} – ${discountRange.max.toFixed(1)} 折` : "—" }}</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">最后调整</span>
+            <span class="metric-value">{{ history.length ? dt(history[0].effective_at || history[0].create_time) : "—" }}</span>
+          </div>
+        </div>
+
+        <div class="pc-foot">
+          <span class="pc-tip">共 {{ syncedAgents }} 个代理按此价计算</span>
+          <button class="pc-btn" @click="openAdjust">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
+            </svg>
+            调整单价
+          </button>
+        </div>
+      </section>
+
+      <!-- 生效代理等级 -->
+      <section class="tier-card a-rise">
+        <div class="tc-head">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2 3 7v6c0 5 3.8 8.4 9 9 5.2-.6 9-4 9-9V7l-9-5z" />
+          </svg>
+          <h2 class="tc-title">生效代理等级</h2>
+        </div>
+        <p class="tc-desc">代理的提卡价由所属等级决定：基准价 × 档位折扣</p>
+
+        <div v-if="!tiers.length" class="tc-empty">还没有配置代理等级</div>
+        <ul v-else class="tc-list">
+          <li v-for="t in tiers" :key="t.id" class="tc-row">
+            <span class="tc-level">L{{ t.level }}</span>
+            <span class="tc-name">{{ t.name }}</span>
+            <span class="tc-disc">{{ (Number(t.discount) * 10).toFixed(1) }} 折</span>
+            <span class="tc-price">¥{{ (basePrice * Number(t.discount)).toFixed(4) }}<i>/小时</i></span>
+          </li>
+        </ul>
+
+        <div class="tc-foot">
+          <span class="tc-tip">等级越高折扣越低，具体归属在「代理等级」里维护</span>
+        </div>
+      </section>
+    </div>
 
     <!-- 变更历史 -->
     <section class="panel a-rise">
@@ -378,133 +383,192 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   color: var(--text-tertiary);
 }
 
-/* ── 基准价 Hero（深色卡） ── */
-
-.panel-hero {
-
-  position: relative;
-
-  background:
-
-    radial-gradient(120% 140% at 100% 0%, rgba(232, 190, 110, 0.10), transparent 42%),
-
-    #18181b;
-
-  border-color: #18181b;
-
-  color: #fff;
-
-  box-shadow: 0 12px 32px rgba(24, 24, 27, 0.16);
-
-}
-
-.hero-head {
-
-  display: flex;
-
-  align-items: center;
-
-  justify-content: space-between;
-
+/* ── 两列布局（左基准价卡 / 右等级卡） ── */
+.price-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
   gap: 12px;
+  align-items: start;
+  margin-bottom: 12px;
+}
+@media (max-width: 1180px) {
+  .price-grid { grid-template-columns: minmax(0, 1fr); }
+}
+.price-grid .price-card { margin-bottom: 0; }
 
-  padding: 14px 18px 0;
+/* 生效代理等级卡 */
+.tier-card {
+  display: flex;
+  flex-direction: column;
+  padding: 18px 20px 16px;
+  border-radius: var(--radius-card);
+  background: var(--bg-container);
+  border: 1px solid var(--border);
+}
+.tc-head { display: flex; align-items: center; gap: 8px; }
+.tc-head svg { color: #1d4ed8; flex: none; }
+.tc-title { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--text-primary); }
+.tc-desc { margin: 6px 0 12px; font-size: var(--fs-small); color: var(--text-tertiary); line-height: 1.6; }
+.tc-empty { padding: 24px 0; text-align: center; font-size: var(--fs-caption); color: var(--text-tertiary); }
 
+.tc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.tc-row {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 62px auto;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: var(--radius-control);
+  background: var(--bg-layout);
+}
+.tc-level {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-align: center;
+  padding: 1px 0;
+  border-radius: 5px;
+  background: var(--bg-container);
+}
+.tc-name { font-size: var(--fs-caption); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tc-disc { font-size: var(--fs-small); color: #1d4ed8; text-align: right; }
+.tc-price { font-size: var(--fs-caption); font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tc-price i { font-style: normal; font-size: 10.5px; font-weight: 400; color: var(--text-tertiary); }
+.tc-foot { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }
+.tc-tip { font-size: 11px; color: var(--text-tertiary); }
+/* ── 基准价卡（对齐代理端「资金账户」卡的排版） ── */
+.price-card {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 12px;
+  padding: 22px 24px 20px;
+  border-radius: var(--radius-card);
+  background: var(--surface-inverse);
+  color: var(--on-dark-strong);
 }
 
-.hero-eyebrow {
+.pc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 26px;
+}
 
+.pc-label {
   display: inline-flex;
-
   align-items: center;
-
   gap: 6px;
-
-  font-size: var(--fs-sm);
-
-  color: rgba(255, 255, 255, 0.62);
-
+  font-size: 12.5px;
+  color: var(--accent-gold);
+  letter-spacing: 0.2px;
 }
 
-.hero-eyebrow svg { color: #e8be6e; flex: none; }
-
-.hero-pill {
-
-  padding: 3px 10px;
-
+.pc-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 11px;
   border-radius: 999px;
-
   border: 1px solid rgba(232, 190, 110, 0.55);
-
   background: rgba(232, 190, 110, 0.10);
-
-  color: #e8be6e;
-
-  font-size: var(--fs-sm);
-
+  font-size: 11.5px;
   font-weight: 500;
-
+  color: #e8be6e;
   white-space: nowrap;
-
 }
 
-.panel-hero .price-row { padding: 12px 18px 18px; align-items: stretch; }
-
-.panel-hero .pr-label { color: rgba(255, 255, 255, 0.5); }
-
-.panel-hero .pr-value { color: #fff; }
-
-.panel-hero .pr-value .cur { color: rgba(255, 255, 255, 0.7); }
-
-.panel-hero .pr-value .unit { color: rgba(255, 255, 255, 0.45); }
-
-.panel-hero .pr-divider { background: rgba(255, 255, 255, 0.12); }
-
-.panel-hero .pr-stats { gap: 10px; }
-
-.panel-hero .pr-stat {
-
-  flex: 1;
-
-  min-width: 120px;
-
-  padding: 10px 14px;
-
-  border-radius: 12px;
-
-  background: rgba(255, 255, 255, 0.06);
-
-  border: 1px solid rgba(255, 255, 255, 0.08);
-
+.pc-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  color: var(--on-dark-faint);
+  margin-bottom: 6px;
 }
 
-.panel-hero .prs-label { color: rgba(255, 255, 255, 0.45); }
+.pc-value {
+  font-size: 42px;
+  font-weight: 700;
+  letter-spacing: -1.4px;
+  line-height: 1.1;
+  margin-bottom: 10px;
+  font-variant-numeric: tabular-nums;
+}
 
-.panel-hero .prs-value { color: #fff; font-size: var(--fs-md); }
+.pc-unit {
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--on-dark-ghost);
+}
 
-.hero-foot {
+.pc-desc {
+  margin: 0 0 22px;
+  font-size: 11.5px;
+  color: var(--on-dark-ghost);
+  line-height: 1.6;
+}
+
+.pc-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  padding: 14px 16px;
+  margin-bottom: 20px;
+  border-radius: var(--radius-card);
+  background: var(--on-dark-surface);
+}
+
+.pc-metrics .metric {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.pc-metrics .metric-label {
+  font-size: 11px;
+  color: var(--on-dark-ghost);
+}
+
+.pc-metrics .metric-value {
+  font-size: var(--fs-body);
+  font-weight: 600;
+  color: var(--on-dark-strong);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pc-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin: 0 18px;
-  padding: 12px 0 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
   flex-wrap: wrap;
 }
-.hero-note { font-size: var(--fs-sm); color: rgba(255, 255, 255, 0.42); }
-.hero-btn {
+
+.pc-tip { font-size: 11.5px; color: var(--on-dark-ghost); }
+
+.pc-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: 30px;
-  padding: 0 14px;
+  padding: 0 13px;
   border-radius: var(--radius-control);
-  border: 1px solid rgba(232, 190, 110, 0.55);
-  background: rgba(232, 190, 110, 0.12);
-  color: #e8be6e;
-  font-size: var(--fs-sm);
-  font-weight: 500;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--on-dark-strong);
+  font-size: 11.5px;
   cursor: pointer;
 }
-.hero-btn:hover { background: rgba(232, 190, 110, 0.2); }
+
+.pc-btn:hover { background: rgba(255, 255, 255, 0.14); }
+
 /* ── 价格概览 ── */
 .price-row {
   display: flex;

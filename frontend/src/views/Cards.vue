@@ -204,11 +204,11 @@ async function batchAction(action: 'disable' | 'enable' | 'delete') {
   const label = action === 'disable' ? '作废' : action === 'enable' ? '恢复' : '删除'
   if (!confirm(`确定${label}选中的 ${selectedIds.value.length} 张卡密吗？`)) return
   try {
-    const res = await api.post<{ affected: number; refund: number }>(
+    const res = await api.post<{ affected: number; refund: number; resume_cost?: number }>(
       '/cards/batch-action',
       { ids: selectedIds.value, action },
     )
-    toastSuccess(`已${label} ${res.affected} 张${res.refund > 0 ? `，退回 ${money(res.refund)}` : ''}`)
+    toastSuccess(`已${label} ${res.affected} 张${res.refund > 0 ? `，退回 ${money(res.refund)}` : ''}${res.resume_cost ? `，按当前价扣费 ${money(res.resume_cost)}` : ''}`)
     emit('refresh-agent')
     await load()
   } catch (e: any) {

@@ -164,7 +164,7 @@ async function voidBatch(b: SharedBatch) {
       toastError('没找到可作废的卡密')
       return
     }
-    const res = await api.post<{ affected: number; refund: number }>(
+    const res = await api.post<{ affected: number; refund: number; resume_cost?: number }>(
       '/cards/batch-action',
       { ids, action: 'disable' },
     )

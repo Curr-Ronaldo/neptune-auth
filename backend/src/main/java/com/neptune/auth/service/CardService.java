@@ -8,11 +8,13 @@ import com.neptune.auth.domain.entity.AgentCard;
 import com.neptune.auth.domain.entity.AgentCardType;
 import com.neptune.auth.domain.entity.AgentGenerateBatch;
 import com.neptune.auth.domain.entity.AgentLedger;
+import com.neptune.auth.domain.entity.PlatformPricingLog;
 import com.neptune.auth.mapper.AgentCardMapper;
 import com.neptune.auth.mapper.AgentCardTypeMapper;
 import com.neptune.auth.mapper.AgentGenerateBatchMapper;
 import com.neptune.auth.mapper.AgentLedgerMapper;
 import com.neptune.auth.mapper.AgentMapper;
+import com.neptune.auth.mapper.PlatformPricingLogMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -46,19 +48,53 @@ public class CardService {
     private final AgentGenerateBatchMapper batchMapper;
     private final AgentLedgerMapper ledgerMapper;
     private final LogService logService;
+    private final PlatformPricingLogMapper pricingLogMapper;
 
     public CardService(AgentMapper agentMapper,
                        AgentCardTypeMapper cardTypeMapper,
                        AgentCardMapper cardMapper,
                        AgentGenerateBatchMapper batchMapper,
                        AgentLedgerMapper ledgerMapper,
-                       LogService logService) {
+                       LogService logService,
+                       PlatformPricingLogMapper pricingLogMapper) {
         this.agentMapper = agentMapper;
         this.cardTypeMapper = cardTypeMapper;
         this.cardMapper = cardMapper;
         this.batchMapper = batchMapper;
         this.ledgerMapper = ledgerMapper;
         this.logService = logService;
+        this.pricingLogMapper = pricingLogMapper;
+    }
+
+    /** 当前平台基准单价（元/小时）：取最近一条定价日志，兜底 0.7143 */
+    private BigDecimal currentBasePrice() {
+        PlatformPricingLog last = pricingLogMapper.selectOne(
+                new LambdaQueryWrapper<PlatformPricingLog>()
+                        .orderByDesc(PlatformPricingLog::getId).last("LIMIT 1"));
+        return last != null && last.getNewPrice() != null
+                ? last.getNewPrice() : new BigDecimal("0.7143");
+    }
+
+    /**
+     * 卡上还剩多少小时（保留两位小数）。
+     *
+     * 从未激活 = 面值天数（作废后恢复也按面值算）；已激活 = 到 expire_time 的剩余。
+     * 不看 status，因为作废后的卡 status 是 disabled，但它的"剩余价值"仍然由激活情况决定。
+     */
+    private static BigDecimal hoursLeft(AgentCard c, LocalDateTime now) {
+        if (c.getActivatedTime() == null) {
+            int days = c.getDurationDays() == null ? 0 : c.getDurationDays();
+            return BigDecimal.valueOf(days).multiply(BigDecimal.valueOf(24));
+        }
+        if (c.getExpireTime() == null) {
+            return BigDecimal.ZERO;
+        }
+        long minutes = java.time.Duration.between(now, c.getExpireTime()).toMinutes();
+        if (minutes <= 0) {
+            return BigDecimal.ZERO;
+        }
+        return BigDecimal.valueOf(minutes)
+                .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
     }
 
     // ── 工具 ────────────────────────────────────────────────────────────────
@@ -394,6 +430,14 @@ public class CardService {
      *
      * @param action disable 作废（unused 按面值退回余额） / enable 恢复 / delete 删除
      */
+    /**
+     * 批量作废 / 恢复 / 删除。
+     *
+     * 钱的处理：
+     *   作废 = 立刻退回余额，按**卡上快照单价**（作废当时的价格）算，未激活按面值、已激活按剩余小时
+     *   恢复 = 按**当前平台基准价 × 代理折扣**重新扣费（平台涨价就要补差价），余额不足整批回滚
+     */
+    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> batchAction(Long agentId, List<Long> ids, String action) {
         if (ids == null || ids.isEmpty()) {
             throw new BusinessException("请先勾选卡密");
@@ -410,6 +454,12 @@ public class CardService {
         List<AgentCard> cards = cardMapper.selectBatchIds(ids);
         int affected = 0;
         BigDecimal refundTotal = BigDecimal.ZERO;
+        BigDecimal costTotal = BigDecimal.ZERO;
+        LocalDateTime now = LocalDateTime.now();
+        BigDecimal discount = agent.getDiscount() == null ? BigDecimal.ONE : agent.getDiscount();
+        // 恢复时的计费单价：当前平台基准价 × 代理折扣（生成时用的是卡种单价快照，两者可能不同）
+        BigDecimal resumeUnitPrice = currentBasePrice().multiply(discount)
+                .setScale(4, RoundingMode.HALF_UP);
 
         for (AgentCard c : cards) {
             if (c.getAgentId() == null || !c.getAgentId().equals(agentId)) {
@@ -421,14 +471,12 @@ public class CardService {
                     if ("disabled".equals(c.getStatus())) {
                         continue;
                     }
-                    // 未激活的卡作废时按面值退回余额
-                    if ("unused".equals(c.getStatus()) && c.getUnitPrice() != null) {
-                        // 未激活按面值全退：天数 × 24 小时 × 每小时单价
-                        BigDecimal refund = c.getUnitPrice()
-                                .multiply(BigDecimal.valueOf(c.getDurationDays()))
-                                .multiply(BigDecimal.valueOf(24))
-                                .setScale(2, RoundingMode.HALF_UP);
-                        refundTotal = refundTotal.add(refund);
+                    // 作废即刻退款：按卡上单价快照（作废当时的价格）算剩余价值
+                    BigDecimal hours = hoursLeft(c, now);
+                    if (hours.compareTo(BigDecimal.ZERO) > 0) {
+                        BigDecimal unit = c.getUnitPrice() != null ? c.getUnitPrice() : resumeUnitPrice;
+                        refundTotal = refundTotal.add(unit.multiply(hours)
+                                .setScale(2, RoundingMode.HALF_UP));
                     }
                     c.setStatus("disabled");
                     c.setDisabledReason("代理手动作废");
@@ -440,7 +488,16 @@ public class CardService {
                     if (!"disabled".equals(c.getStatus())) {
                         continue;
                     }
-                    // 恢复：未激活过就回到 unused，否则回到 activated
+                    // 恢复按当前平台基准价重新计费：涨价要补差价；
+                    // 若当前价低于卡上快照（平台降价），仍按快照收，避免"作废退高价、恢复扣低价"白赚差价
+                    BigDecimal hours = hoursLeft(c, now);
+                    if (hours.compareTo(BigDecimal.ZERO) > 0) {
+                        BigDecimal snapshot = c.getUnitPrice() != null ? c.getUnitPrice() : BigDecimal.ZERO;
+                        BigDecimal unit = resumeUnitPrice.max(snapshot);
+                        costTotal = costTotal.add(unit.multiply(hours)
+                                .setScale(2, RoundingMode.HALF_UP));
+                    }
+                    // 未激活过回 unused，否则回 activated
                     c.setStatus(c.getActivatedTime() == null ? "unused" : "activated");
                     c.setDisabledReason(null);
                     c.setUpdateBy("agent:" + agent.getUsername());
@@ -455,13 +512,22 @@ public class CardService {
             }
         }
 
-        // 有退款就记流水
-        if (refundTotal.compareTo(BigDecimal.ZERO) > 0) {
-            BigDecimal balanceAfter = agent.getBalance().add(refundTotal).setScale(2, RoundingMode.HALF_UP);
+        // 恢复要先付得起：退款到账后仍不足就整批回滚
+        BigDecimal payable = agent.getBalance().add(refundTotal);
+        if (costTotal.compareTo(BigDecimal.ZERO) > 0 && payable.compareTo(costTotal) < 0) {
+            throw new BusinessException("余额不足：恢复需要 ¥" + costTotal
+                    + "，当前 ¥" + agent.getBalance()
+                    + (refundTotal.compareTo(BigDecimal.ZERO) > 0 ? "（含本次退款 ¥" + refundTotal + "）" : ""));
+        }
+
+        BigDecimal balanceAfter = payable.subtract(costTotal).setScale(2, RoundingMode.HALF_UP);
+        if (refundTotal.compareTo(BigDecimal.ZERO) > 0 || costTotal.compareTo(BigDecimal.ZERO) > 0) {
             agent.setBalance(balanceAfter);
             agent.setUpdateBy("agent:" + agent.getUsername());
             agentMapper.updateById(agent);
+        }
 
+        if (refundTotal.compareTo(BigDecimal.ZERO) > 0) {
             AgentLedger ledger = new AgentLedger();
             ledger.setAgentId(agentId);
             ledger.setAmount(refundTotal);
@@ -469,20 +535,38 @@ public class CardService {
             ledger.setBizType("refund");
             ledger.setUnitPrice(agent.getUnitPrice());
             ledger.setRef("batch-action");
-            ledger.setRemark("作废 " + affected + " 张未激活卡密退回");
+            ledger.setRemark("作废 " + affected + " 张卡密，按作废时价格退回");
+            ledger.setOperator("agent:" + agent.getUsername());
+            ledgerMapper.insert(ledger);
+        }
+
+        if (costTotal.compareTo(BigDecimal.ZERO) > 0) {
+            AgentLedger ledger = new AgentLedger();
+            ledger.setAgentId(agentId);
+            ledger.setAmount(costTotal.negate());
+            ledger.setBalanceAfter(balanceAfter);
+            ledger.setBizType("resume");
+            ledger.setUnitPrice(resumeUnitPrice);
+            ledger.setRef("batch-action");
+            ledger.setRemark("恢复 " + affected + " 张卡密，按当前平台基准价重新计费");
             ledger.setOperator("agent:" + agent.getUsername());
             ledgerMapper.insert(ledger);
         }
 
         logService.write("agent", "card-" + action, "info",
                 "批量" + ("disable".equals(action) ? "作废" : "enable".equals(action) ? "恢复" : "删除")
-                        + " " + affected + " 张卡密",
+                        + " " + affected + " 张卡密"
+                        + (refundTotal.compareTo(BigDecimal.ZERO) > 0 ? "，退款 ¥" + refundTotal : "")
+                        + (costTotal.compareTo(BigDecimal.ZERO) > 0 ? "，扣费 ¥" + costTotal : ""),
                 "agent:" + agent.getUsername(), "");
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         out.put("affected", affected);
         out.put("refund", refundTotal);
+        out.put("resume_cost", costTotal);
+        out.put("resume_unit_price", resumeUnitPrice);
+        out.put("balance", balanceAfter);
         return out;
     }
 }

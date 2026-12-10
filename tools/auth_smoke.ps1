@@ -75,6 +75,11 @@ function Mysql {
 }
 
 function Sql { param([string]$Query) Mysql $Query | Out-Null }
+function SqlScalar { param([string]$Query)
+    $rows = @(Mysql $Query)
+    if ($rows.Count -gt 0) { return ([string]$rows[0]).Trim() }
+    return ''
+}
 
 # ── 断言 ──────────────────────────────────────────────────────
 function Check {
@@ -305,6 +310,7 @@ Check '自助解绑不限次数（可重复）' ($dub2.Body.ok -eq $true) ($dub2
 Section '13 代理权限（页面+操作级）'
 $adm2 = Api POST '/api/v1/admin/auth/login' @{ username = 'admin'; password = 'admin123' }
 $atok2 = $adm2.Body.token
+Api POST '/api/v1/admin/agents/1/permissions/reset' -Token $atok2 @{} | Out-Null
 $cat = Api GET '/api/v1/admin/permissions/catalog' -Token $atok2
 Check '权限目录可读' ($cat.Status -eq 200 -and $cat.Body.all_keys.Count -gt 10) ($cat.Body.error)
 
@@ -324,6 +330,31 @@ Api POST '/api/v1/admin/agents/1/permissions/reset' -Token $atok2 @{} | Out-Null
 $agTok2 = (Api POST '/api/v1/agent/login' @{ username = 'admin'; password = 'admin123' }).Body.token
 $back = Api GET '/api/v1/agent/logs?page=1&page_size=3' -Token $agTok2
 Check '恢复默认后重新可访问' ($back.Status -eq 200) ($back.Body.error)
+
+Section '14 作废退款 / 恢复按当前价扣费'
+$priceBefore = SqlScalar "SELECT new_price FROM platform_pricing_log ORDER BY id DESC LIMIT 1;"
+$balBefore = SqlScalar "SELECT balance FROM agent WHERE id = 1;"
+Sql "UPDATE agent_card_type SET enabled = 1 WHERE id = 1;" | Out-Null
+
+$agTok2 = (Api POST '/api/v1/agent/login' @{ username = 'admin'; password = 'admin123' }).Body.token
+$gen = Api POST '/api/v1/agent/generate' -Token $agTok2 @{ card_type_id = 1; count = 1 }
+Check '代理可生成卡密（前置）' ($gen.Status -eq 200 -and $gen.Body.cards -eq 1) ($gen.Body | ConvertTo-Json -Compress)
+$newCard = [int](SqlScalar 'SELECT id FROM agent_card ORDER BY id DESC LIMIT 1;')
+Check '拿到新卡 ID' ($newCard -gt 0) $newCard
+
+$dis = Api POST '/api/v1/agent/cards/batch-action' -Token $agTok2 @{ ids = @($newCard); action = 'disable' }
+Check '作废立刻退回余额' ([decimal]$dis.Body.refund -gt 0 -and $dis.Body.affected -eq 1) ($dis.Body | ConvertTo-Json -Compress)
+Check '作废后余额回到生成前' ([math]::Abs([decimal]$dis.Body.balance - [decimal]$balBefore) -lt 0.02) "now=$($dis.Body.balance) before=$balBefore"
+
+Api POST '/api/v1/admin/pricing' -Token $atok2 @{ base_price = 3.0; sync_agents = $false; note = 'smoke' } | Out-Null
+$ena = Api POST '/api/v1/agent/cards/batch-action' -Token $agTok2 @{ ids = @($newCard); action = 'enable' }
+Check '恢复按当前平台价扣费' ([decimal]$ena.Body.resume_cost -gt 0) ($ena.Body | ConvertTo-Json -Compress)
+Check '涨价后恢复成本 ≥ 作废退款（不产生套利）' ([decimal]$ena.Body.resume_cost -ge [decimal]$dis.Body.refund) "resume=$($ena.Body.resume_cost) refund=$($dis.Body.refund)"
+
+Api POST '/api/v1/admin/pricing' -Token $atok2 @{ base_price = [double]$priceBefore; sync_agents = $false; note = 'smoke-restore' } | Out-Null
+Sql "UPDATE agent SET balance = $balBefore WHERE id = 1;" | Out-Null
+Sql "UPDATE agent_card_type SET enabled = 0 WHERE id = 1;" | Out-Null
+Check '收尾：余额与基准价复原' ([math]::Abs(([decimal](SqlScalar 'SELECT balance FROM agent WHERE id = 1;')) - [decimal]$balBefore) -lt 0.01) 'cleanup'
 
 # ══ 汇总 ════════════════════════════════════════════════════
 Write-Host ("`n===== PASS {0} / FAIL {1} =====" -f $script:pass, $script:fail) -ForegroundColor $(if ($script:fail) { 'Red' } else { 'Green' })

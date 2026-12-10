@@ -30,7 +30,7 @@ interface Api {
 interface Group {
   id: string
   name: string
-  icon: 'account' | 'card'
+  icon: 'account' | 'card' | 'shield'
   apis: Api[]
 }
 
@@ -51,7 +51,8 @@ const groups = ref<Group[]>([
         params: [
           { name: 'username', in: 'body', type: 'string', required: true, desc: '用户名，3–32 位字母/数字/下划线' },
           { name: 'password', in: 'body', type: 'string', required: true, desc: '密码，至少 6 位' },
-          { name: 'hwid', in: 'body', type: 'string', required: false, desc: '设备指纹，留空则不绑定' },
+          { name: 'hwid', in: 'body', type: 'string', required: false, desc: '设备指纹（64 位十六进制 SHA-256），留空则不绑定' },
+          { name: 'device_components', in: 'body', type: 'object', required: false, desc: '5 项采集值，用于后续换硬件时的模糊匹配' },
           { name: 'client_ip', in: 'body', type: 'string', required: false, desc: '客户端 IP，不传则由服务端从请求头取' },
         ],
         reqSample:
@@ -83,8 +84,9 @@ const groups = ref<Group[]>([
         params: [
           { name: 'username', in: 'body', type: 'string', required: true, desc: '用户名' },
           { name: 'password', in: 'body', type: 'string', required: true, desc: '密码' },
-          { name: 'hwid', in: 'body', type: 'string', required: false, desc: '设备指纹；账号已绑定时必须一致' },
-          { name: 'client_ip', in: 'body', type: 'string', required: false, desc: '客户端 IP' },
+          { name: 'hwid', in: 'body', type: 'string', required: false, desc: '设备指纹（64 位十六进制 SHA-256）' },
+          { name: 'device_components', in: 'body', type: 'object', required: false, desc: '5 项采集值：machine_guid / volume_serial / smbios_uuid / baseboard_serial / cpu_sig（用于模糊匹配）' },
+          { name: 'client_ip', in: 'body', type: 'string', required: false, desc: '客户端 IP（服务端用它判"同一网络"，不传则取连接 IP）' },
         ],
         reqSample:
           'POST /api/v1/client/login HTTP/1.1\n' +
@@ -117,7 +119,9 @@ const groups = ref<Group[]>([
           '}',
         notes: [
           '校验顺序：黑名单 → 账号密码 → 账号封停 → 设备指纹。',
-          '设备指纹不一致返回「该账号已绑定其他设备，请联系管理员解绑」。',
+          '【同网络换机】机器码变了但 IP 没变 → 自动免费重绑，响应带 "rebind": "auto_same_ip"。',
+          '【换网络换机】机器码和 IP 都变了 → 403，code=unbind_required：需先解绑（自助扣时长 / 找代理免费）。',
+          '设备指纹不一致且不满足上面两条 → 403，code=device_mismatch。',
           '登录成功/失败都会写入登录日志，管理端「用户日志」可查。',
         ],
       },
@@ -261,6 +265,133 @@ const groups = ref<Group[]>([
       },
     ],
   },
+  {
+    id: 'security',
+    name: '设备与安全 API',
+    icon: 'shield',
+    apis: [
+      {
+        id: 'challenge',
+        method: 'GET',
+        path: '/challenge',
+        title: '获取一次性挑战',
+        desc: '签名模式开启后，登录/充值/解绑/改密必须先取 challenge：服务端发的 nonce 一次性有效（默认 60 秒），抓包重放会直接失败。',
+        params: [
+          { name: 'hwid', in: 'query', type: 'string', required: true, desc: '设备指纹（挑战与该指纹绑定）' },
+          { name: 'seq', in: 'query', type: 'number', required: false, desc: '请求序号，单调递增' },
+        ],
+        reqSample:
+          'GET /api/v1/client/challenge?hwid=A1B2...&seq=17 HTTP/1.1\n' +
+          'Host: 127.0.0.1:8081',
+        resSample:
+          '{\n' +
+          '  "challenge": "b3f1...(64 hex)",\n' +
+          '  "nonce_id": "n9a2...(32 hex)",\n' +
+          '  "exp": 1796913060,\n' +
+          '  "key_id": "v1"\n' +
+          '}',
+        notes: [
+          'sign.enabled=true 时才强制执行；关闭时接口仍可用。',
+          '同一 hwid 60 秒内最多申请 6 次。',
+          '签名校验通过后才消费 nonce，坏签名耗不掉别人的挑战。',
+        ],
+      },
+      {
+        id: 'unbind',
+        method: 'POST',
+        path: '/unbind',
+        title: '解绑设备（自助，扣授权时长）',
+        desc: '把账号与卡从当前设备上释放。自助解绑默认扣 72 小时授权（可配），不限次数；同一网络换机不需要走这里（登录会自动重绑）。',
+        params: [
+          { name: 'username', in: 'body', type: 'string', required: true, desc: '账号' },
+          { name: 'password', in: 'body', type: 'string', required: true, desc: '密码' },
+          { name: 'client_ip', in: 'body', type: 'string', required: false, desc: '客户端 IP' },
+        ],
+        reqSample:
+          'POST /api/v1/client/unbind HTTP/1.1\n' +
+          'Host: 127.0.0.1:8081\n' +
+          'Content-Type: application/json\n\n' +
+          '{\n' +
+          '  "username": "player001",\n' +
+          '  "password": "MyPass@2026"\n' +
+          '}',
+        resSample:
+          '{\n' +
+          '  "ok": true,\n' +
+          '  "deduct_hours": 72,\n' +
+          '  "account_expire_at": "2027-01-06T00:44:49",\n' +
+          '  "released_cards": 2,\n' +
+          '  "revoked_devices": 1\n' +
+          '}',
+        notes: [
+          '账号在线时返回 409：先退出程序（会话过期或主动 logout）再解绑。',
+          '扣时长从账号有效期与名下卡各扣一次，扣到当天为止不会出现负数。',
+          '代理解绑走 POST /api/v1/agent/cards/{id}/unbind，免费、不扣时长。',
+        ],
+      },
+      {
+        id: 'pinReport',
+        method: 'POST',
+        path: '/pin-report',
+        title: '证书 pin 上报',
+        desc: '客户端每次握手后上报自己带的 pin 集合与实际看到的 SPKI。服务端只记录并在异常时写风控，不改变授权结果。',
+        params: [
+          { name: 'session_id', in: 'body', type: 'string', required: false, desc: '会话令牌（带了才能归属到账号）' },
+          { name: 'pin_set_hash', in: 'body', type: 'string', required: true, desc: '客户端内置 pin 集合摘要（16 字符）' },
+          { name: 'cert_spki', in: 'body', type: 'string', required: false, desc: '本次握手看到的 SPKI 摘要' },
+          { name: 'result', in: 'body', type: 'string', required: true, desc: 'ok / unpinned / chain_fail' },
+        ],
+        reqSample:
+          'POST /api/v1/client/pin-report HTTP/1.1\n' +
+          'Host: 127.0.0.1:8081\n' +
+          'Content-Type: application/json\n\n' +
+          '{\n' +
+          '  "pin_set_hash": "abc123def456abcd",\n' +
+          '  "cert_spki": "sha256/AAAA=",\n' +
+          '  "result": "ok"\n' +
+          '}',
+        resSample: '{ "ok": true }',
+        notes: [
+          'chain_fail 写 high 级风控（真 MITM 特征）。',
+          'unpinned 只写 low 级：多数是自己换了证书。',
+          '管理端「证书 Pin」页按 pin 集合统计，用于轮换灰度。',
+        ],
+      },
+      {
+        id: 'trustReport',
+        method: 'POST',
+        path: '/trust-report',
+        title: '信任分上报',
+        desc: '客户端把分散校验结果（响应验签、pin 命中、代码段哈希等）上报，服务端按分数下发功能开关，而不是直接踢人。',
+        params: [
+          { name: 'session_id', in: 'body', type: 'string', required: false, desc: '会话令牌（低分告警需要它才能归属账号）' },
+          { name: 'score', in: 'body', type: 'number', required: true, desc: '0~100 信任分' },
+          { name: 'missing', in: 'body', type: 'array', required: false, desc: '缺失项，例如 ["pin","code_hash"]' },
+          { name: 'items', in: 'body', type: 'object', required: false, desc: '各项明细，例如 {"pin":true}' },
+        ],
+        reqSample:
+          'POST /api/v1/client/trust-report HTTP/1.1\n' +
+          'Host: 127.0.0.1:8081\n' +
+          'Content-Type: application/json\n\n' +
+          '{\n' +
+          '  "session_id": "czXdr...",\n' +
+          '  "score": 30,\n' +
+          '  "missing": ["pin"]\n' +
+          '}',
+        resSample:
+          '{\n' +
+          '  "ok": true,\n' +
+          '  "min_score": 60,\n' +
+          '  "features": { "aimbot": false, "esp": false, "map": true }\n' +
+          '}',
+        notes: [
+          '低于 min_score 只关功能、不立刻踢人（不给补丁者即时反馈）。',
+          '带 session_id 时低分同时写 risk_alert（rule=trust_low）。',
+          'trust.enabled=false 时仅记录，行为与改造前一致。',
+        ],
+      },
+    ],
+  },
 ])
 
 const activeId = ref('register')
@@ -368,6 +499,10 @@ onMounted(() => {
                 <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
                 <circle cx="12" cy="7" r="4" />
               </svg>
+              <svg v-else-if="g.icon === 'shield'" width="12" height="12" viewBox="0 0 24 24" fill="none"
+                   stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-4z" />
+              </svg>
               <svg v-else width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                    stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2 2 2 0 0 0 0 4 2 2 0 0 0 0 4 2 2 0 0 1-2 2H5a2 2 0 0 1-2-2 2 2 0 0 0 0-4 2 2 0 0 0 0-4z" />
@@ -435,6 +570,10 @@ onMounted(() => {
                  stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
               <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
               <circle cx="12" cy="7" r="4" />
+            </svg>
+            <svg v-else-if="g.icon === 'shield'" width="15" height="15" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-4z" />
             </svg>
             <svg v-else width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                  stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">

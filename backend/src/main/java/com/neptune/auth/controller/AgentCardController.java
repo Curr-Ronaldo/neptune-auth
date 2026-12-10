@@ -4,8 +4,10 @@ import com.neptune.auth.common.BusinessException;
 import com.neptune.auth.config.AuthInterceptor;
 import com.neptune.auth.service.CardService;
 import com.neptune.auth.service.CardTypeService;
+import com.neptune.auth.service.ClientUnbindService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -32,10 +34,26 @@ public class AgentCardController {
 
     private final CardService cardService;
     private final CardTypeService cardTypeService;
+    private final ClientUnbindService unbindService;
 
-    public AgentCardController(CardService cardService, CardTypeService cardTypeService) {
+    public AgentCardController(CardService cardService, CardTypeService cardTypeService,
+                               ClientUnbindService unbindService) {
         this.cardService = cardService;
         this.cardTypeService = cardTypeService;
+        this.unbindService = unbindService;
+    }
+
+    /**
+     * 代理解绑（免费）：把自己名下卡绑定的机器释放掉。
+     *
+     * 与客户端自助解绑的区别：不扣授权时长、不受解绑配额限制 —— 这就是"联系上级代理免费解绑"。
+     */
+    @PostMapping("/cards/{id}/unbind")
+    public Map<String, Object> unbindCard(@PathVariable Long id,
+                                          @RequestParam(required = false) String client_ip,
+                                          HttpServletRequest request) {
+        String ip = client_ip != null && !client_ip.isBlank() ? client_ip : request.getRemoteAddr();
+        return unbindService.unbindByAgent(id, agentId(request), agentName(request), ip);
     }
 
     private static Long agentId(HttpServletRequest request) {
@@ -44,6 +62,11 @@ public class AgentCardController {
             throw new BusinessException("未登录", 401);
         }
         return (Long) v;
+    }
+
+    private static String agentName(HttpServletRequest request) {
+        Object v = request.getAttribute(AuthInterceptor.ATTR_AGENT_NAME);
+        return v == null ? null : String.valueOf(v);
     }
 
     // ── 卡密类型 ────────────────────────────────────────────────────────────

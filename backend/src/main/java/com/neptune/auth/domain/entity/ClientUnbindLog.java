@@ -19,6 +19,10 @@ public class ClientUnbindLog {
     /** ok / fail */
     private String result;
     private String message;
+    /** self（自助，扣时长）/ agent（代理解绑，免费）/ admin */
+    private String mode;
+    /** 本次解绑扣除的授权小时数（代理解绑为 0） */
+    private Integer deductHours;
     private LocalDateTime createTime;
 
     public Long getId() { return id; }
@@ -35,6 +39,10 @@ public class ClientUnbindLog {
     public void setResult(String result) { this.result = result; }
     public String getMessage() { return message; }
     public void setMessage(String message) { this.message = message; }
+    public String getMode() { return mode; }
+    public void setMode(String mode) { this.mode = mode; }
+    public Integer getDeductHours() { return deductHours; }
+    public void setDeductHours(Integer deductHours) { this.deductHours = deductHours; }
     public LocalDateTime getCreateTime() { return createTime; }
     public void setCreateTime(LocalDateTime createTime) { this.createTime = createTime; }
 }

@@ -170,29 +170,46 @@ public class ClientAuthService {
             throw new BusinessException(userBan, 403);
         }
 
-        // 首次登录绑定设备指纹；已绑定则校验（P0-1：带 5 项采集值时支持模糊放行）
+        // 首次登录绑定设备指纹；已绑定时按三条规则处理
         String machine = normalizeHwid(hwid);
         String boundHwid = u.getMachineCode();
         ClientDeviceService.MatchResult deviceMatch = deviceService.match(u.getId(), machine, components);
+        // 上次登录 IP：没有登录记录时退回注册 IP（否则刚注册就换机必被拦）
+        String lastIp = u.getLastLoginIp() != null && !u.getLastLoginIp().isBlank()
+                ? u.getLastLoginIp() : u.getRegisterIp();
+        boolean sameNetwork = deviceService.sameNetwork(ip, lastIp);
+        boolean autoRebind = false;
+
         if (boundHwid == null || boundHwid.isBlank()) {
             u.setMachineCode(machine);
         } else if (!machine.isEmpty() && !boundHwid.equalsIgnoreCase(machine)) {
-            boolean forgiven = deviceService.isEnforce() && "fuzzy".equals(deviceMatch.verdict());
-            if (!forgiven) {
-                security.logLogin(u.getId(), name, hwid, ip, userAgent, false, "设备指纹不匹配");
+            // 规则一：同一网络换机 / 重装系统 → 自动免费重绑（原版行为，用户无感）
+            if (deviceService.isSameIpRebind() && sameNetwork) {
+                u.setMachineCode(machine);
+                cardLog.log("device", "client", null, null, u.getId(), u.getUsername(),
+                        ip, machine, null, null, "同网络换机自动重绑 ip=" + ip, true);
+                deviceService.raiseDeviceRisk(u.getId(), "device_rebind_same_ip",
+                        "同网络自动重绑 旧=" + boundHwid + " 新=" + machine + " ip=" + ip);
+                autoRebind = true;
+            } else if (deviceService.isEnforce() && "fuzzy".equals(deviceMatch.verdict())) {
+                // 规则二（宽松模式）：5 项命中达阈值 → 换硬件放行
+                u.setMachineCode(machine);
+                cardLog.log("device", "client", null, null, u.getId(), u.getUsername(),
+                        ip, machine, null, null, "硬件变更放行 hits=" + deviceMatch.hits(), true);
+                deviceService.raiseDeviceRisk(u.getId(), "device_fuzzy",
+                        "硬件变更放行 hits=" + deviceMatch.hits() + " 旧=" + boundHwid + " 新=" + machine);
+            } else {
+                // 规则三：IP 也变了 → 需要解绑（自助扣时长 / 找代理免费）
+                security.logLogin(u.getId(), name, hwid, ip, userAgent, false, "设备变更且网络变化");
                 cardLog.log("login", "client", null, null, u.getId(), name,
-                        ip, machine, null, null, "设备指纹不匹配", false);
+                        ip, machine, null, null, "设备变更且网络变化，需解绑", false);
                 deviceService.raiseDeviceRisk(u.getId(), "device_mismatch",
-                        "指纹不符 bound=" + boundHwid + " incoming=" + machine + " hits=" + deviceMatch.hits());
-                throw new ApiCodeException(ApiCodes.DEVICE_MISMATCH,
-                        "该账号已绑定其他设备，请先解绑或联系管理员", 403);
+                        "指纹不符 bound=" + boundHwid + " incoming=" + machine
+                                + " hits=" + deviceMatch.hits() + " lastIp=" + lastIp + " ip=" + ip);
+                throw new ApiCodeException(ApiCodes.UNBIND_REQUIRED,
+                        "设备已变更：同一网络下可直接登录；网络也变了需先解绑（自助解绑扣授权时长，联系代理免费）",
+                        403);
             }
-            // 换了硬件但 5 项命中 >= 阈值：放行并改绑到新指纹，避免用户永久掉线
-            u.setMachineCode(machine);
-            cardLog.log("device", "client", null, null, u.getId(), u.getUsername(),
-                    ip, machine, null, null, "硬件变更放行 hits=" + deviceMatch.hits(), true);
-            deviceService.raiseDeviceRisk(u.getId(), "device_fuzzy",
-                    "硬件变更放行 hits=" + deviceMatch.hits() + " 旧=" + boundHwid + " 新=" + machine);
         }
         deviceService.record(u.getId(), machine, components, ip);
 
@@ -233,6 +250,9 @@ public class ClientAuthService {
         out.put("user", user);
 
         out.put("cards", listActiveCards(u));
+        if (autoRebind) {
+            out.put("rebind", "auto_same_ip");
+        }
 
         // 信任分（客户端分散校验上报）：未启用时不出现在响应里，老客户端无感
         if (trustEnabled) {

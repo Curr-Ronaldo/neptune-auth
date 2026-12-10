@@ -200,7 +200,7 @@ Check '在线时解绑 → 409 拒绝' ($u1.Status -eq 409) (Brief $u1.Body)
 Api POST '/api/v1/client/logout' @{ session_id = $sid2; reason = 'smoke' } | Out-Null
 $u2 = Api POST '/api/v1/client/unbind' @{ username = $userA; password = $pwd }
 Check '离线后解绑成功' ($u2.Body.ok -eq $true) (Brief $u2.Body)
-Check '解绑后剩余次数 0' ([int]$u2.Body.unbind_left -eq 0) $u2.Body.unbind_left
+Check '解绑不限次数（unbind_left = -1）' ([int]$u2.Body.unbind_left -eq -1) $u2.Body.unbind_left
 Check '解绑释放了卡上的机器码' ([int]$u2.Body.released_cards -ge 1) $u2.Body.released_cards
 
 $newHwid = "SMOKE-NEW-HWID-$tag"
@@ -209,7 +209,7 @@ Check '解绑后新机器可登录' ($l3.Body.ok -eq $true) (Brief $l3.Body)
 if ($l3.Body.session_id) { Api POST '/api/v1/client/logout' @{ session_id = $l3.Body.session_id; reason = 'smoke' } | Out-Null }
 
 $u3 = Api POST '/api/v1/client/unbind' @{ username = $userA; password = $pwd }
-Check '配额用完后解绑被拒（403）' ($u3.Status -eq 403) (Brief $u3.Body)
+Check '可重复解绑（每次扣 72 小时）' ($u3.Body.ok -eq $true -and [int]$u3.Body.deduct_hours -eq 72) (Brief $u3.Body)
 
 # ══ 8 改密（超级密码，用独立账号 B，避免撞上 A 的限流计数）═══
 Section '8 改密'
@@ -268,6 +268,40 @@ $sumRes = Api GET '/api/v1/admin/pin-summary?days=7' -Token $atok
 Check 'admin/pin-summary 返回分布' ($sumRes.Status -eq 200 -and $null -ne $sumRes.Body.by_pin_set) ($sumRes.Body.error)
 $pr = Api POST '/api/v1/client/pin-report' @{ pin_set_hash = 'smokepinset0001'; cert_spki = 'sha256/SMOKE='; result = 'ok' }
 Check 'POST /client/pin-report' ($pr.Body.ok -eq $true) ($pr.Body.error)
+Section '12 解绑三规则（同网络重绑 / 异网络拦截 / 自助扣时长）'
+$dUser = "dev$tag"
+$dHw1 = ('A' * 32) + $tag + ('B' * 24)
+$dHw2 = ('C' * 32) + $tag + ('D' * 24)
+$dHw3 = ('E' * 32) + $tag + ('F' * 24)
+$dCard = "DEV-$tag"
+Sql "INSERT INTO agent_card (card_type_id, agent_id, code, status, batch_id, duration_days, unit_price, points_cost, machine_code, redeemed_count, create_by) VALUES ($typeId, 1, '$dCard', 'unused', 'dev', 30, 2.0, 30, '', 0, 'smoke');"
+
+$dr = Api POST '/api/v1/client/register' @{ username = $dUser; password = 'dev123456'; hwid = $dHw1; card = $dCard; client_ip = '10.1.1.1' }
+Check '设备规则账号注册+充值' ($dr.Body.ok -eq $true) ($dr.Body.error)
+
+$dl1 = Api POST '/api/v1/client/login' @{ username = $dUser; password = 'dev123456'; hwid = $dHw1; client_ip = '10.1.1.1' }
+Check '同 IP 正常登录' ($dl1.Body.ok -eq $true) ($dl1.Body.error)
+$expireBefore = $dl1.Body.account.expire_at
+if ($dl1.Body.session_id) { Api POST '/api/v1/client/logout' @{ session_id = $dl1.Body.session_id; reason = 'probe' } | Out-Null }
+
+$dl2 = Api POST '/api/v1/client/login' @{ username = $dUser; password = 'dev123456'; hwid = $dHw2; client_ip = '10.1.1.1' }
+Check '同网络换机 → 自动免费重绑' ($dl2.Body.ok -eq $true -and $dl2.Body.rebind -eq 'auto_same_ip') ($dl2.Body | ConvertTo-Json -Compress)
+if ($dl2.Body.session_id) { Api POST '/api/v1/client/logout' @{ session_id = $dl2.Body.session_id; reason = 'probe' } | Out-Null }
+
+$dl3 = Api POST '/api/v1/client/login' @{ username = $dUser; password = 'dev123456'; hwid = $dHw3; client_ip = '10.9.9.9' }
+Check '网络也变了 → 403 + unbind_required' ($dl3.Status -eq 403 -and $dl3.Body.code -eq 'unbind_required') ($dl3.Body | ConvertTo-Json -Compress)
+
+$dub = Api POST '/api/v1/client/unbind' @{ username = $dUser; password = 'dev123456'; client_ip = '10.9.9.9' }
+Check '自助解绑成功' ($dub.Body.ok -eq $true) ($dub.Body.error)
+Check '自助解绑扣除 72 小时' ([int]$dub.Body.deduct_hours -eq 72) ($dub.Body.deduct_hours)
+if ($expireBefore -and $dub.Body.account_expire_at) {
+    $dropHours = ([datetime]$expireBefore - [datetime]$dub.Body.account_expire_at).TotalHours
+    Check '到期时间实际回退 72 小时' ([math]::Abs($dropHours - 72) -lt 0.1) "drop=$dropHours"
+}
+
+$dub2 = Api POST '/api/v1/client/unbind' @{ username = $dUser; password = 'dev123456'; client_ip = '10.9.9.9' }
+Check '自助解绑不限次数（可重复）' ($dub2.Body.ok -eq $true) ($dub2.Body.error)
+
 # ══ 汇总 ════════════════════════════════════════════════════
 Write-Host ("`n===== PASS {0} / FAIL {1} =====" -f $script:pass, $script:fail) -ForegroundColor $(if ($script:fail) { 'Red' } else { 'Green' })
 if ($script:fail -gt 0) { exit 1 }

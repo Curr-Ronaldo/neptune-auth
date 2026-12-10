@@ -46,6 +46,8 @@ public class ClientUnbindService {
     private final int quota;
     /** 两次解绑之间的冷却小时数（<=0 表示不冷却） */
     private final int cooldownHours;
+    /** 自助解绑扣除的授权小时数（<=0 表示不扣；代理解绑永远不扣） */
+    private final int deductHours;
 
     public ClientUnbindService(ClientUserMapper userMapper,
                                AgentCardMapper cardMapper,
@@ -53,8 +55,9 @@ public class ClientUnbindService {
                                ClientSecurityService security,
                                ClientCardLogService cardLog,
                                ClientDeviceService deviceService,
-                               @Value("${neptune.auth.unbind.quota:1}") int quota,
-                               @Value("${neptune.auth.unbind.cooldown-hours:24}") int cooldownHours) {
+                               @Value("${neptune.auth.unbind.quota:-1}") int quota,
+                               @Value("${neptune.auth.unbind.cooldown-hours:0}") int cooldownHours,
+                               @Value("${neptune.auth.unbind.self-deduct-hours:72}") int deductHours) {
         this.userMapper = userMapper;
         this.cardMapper = cardMapper;
         this.unbindLogMapper = unbindLogMapper;
@@ -63,6 +66,7 @@ public class ClientUnbindService {
         this.deviceService = deviceService;
         this.quota = quota;
         this.cooldownHours = cooldownHours;
+        this.deductHours = Math.max(0, deductHours);
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -122,6 +126,12 @@ public class ClientUnbindService {
         user.setMachineCode("");
         user.setUnbindCount(used + 1);
         user.setLastUnbindTime(now);
+
+        // 自助解绑：扣除授权时长（对齐"解绑扣 72 小时"的规则）；代理/管理员解绑不走这里
+        int deducted = 0;
+        if (deductHours > 0) {
+            deducted = deductAccountHours(user, now);
+        }
         userMapper.updateById(user);
 
         // 卡上的机器码也要清，否则新机器 redeem 会报"已绑定其他机器"
@@ -129,19 +139,29 @@ public class ClientUnbindService {
                 .eq(AgentCard::getUserId, user.getId()));
         int clearedCards = 0;
         for (AgentCard card : cards) {
+            boolean touched = false;
             if (card.getMachineCode() != null && !card.getMachineCode().isEmpty()) {
                 card.setMachineCode("");
+                touched = true;
+                clearedCards++;
+            }
+            if (deducted > 0 && card.getExpireTime() != null) {
+                LocalDateTime after = card.getExpireTime().minusHours(deducted);
+                card.setExpireTime(after.isBefore(now) ? now : after);
+                touched = true;
+            }
+            if (touched) {
                 card.setUpdateBy("client");
                 cardMapper.updateById(card);
-                clearedCards++;
             }
         }
 
         security.kickUser(user.getId(), "解绑设备，需重新登录");
         int revokedDevices = deviceService.revokeAll(user.getId());
 
-        String msg = "解绑成功，已释放 " + clearedCards + " 张卡";
-        log(user.getId(), name, oldHwid, ip, "ok", msg);
+        String msg = "解绑成功，已释放 " + clearedCards + " 张卡"
+                + (deducted > 0 ? "，扣除 " + deducted + " 小时授权" : "");
+        log(user.getId(), name, oldHwid, ip, "ok", msg, "self", deducted);
         cardLog.log("unbind", "client", null, null, user.getId(), name,
                 ip, oldHwid, null, null, msg, true);
 
@@ -153,11 +173,87 @@ public class ClientUnbindService {
         out.put("old_machine_code", oldHwid);
         out.put("released_cards", clearedCards);
         out.put("revoked_devices", revokedDevices);
+        out.put("deduct_hours", deducted);
+        out.put("account_expire_at", user.getExpireTime());
         return out;
+    }
+
+    /**
+     * 代理解绑（免费，不扣时长）：代理只能解绑自己名下的卡。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> unbindByAgent(Long cardId, Long agentId, String operator, String ip) {
+        if (cardId == null) {
+            throw new BusinessException("缺少卡密 ID");
+        }
+        AgentCard card = cardMapper.selectById(cardId);
+        if (card == null) {
+            throw new BusinessException("卡密不存在", 404);
+        }
+        if (agentId != null && !agentId.equals(card.getAgentId())) {
+            throw new BusinessException("该卡密不属于当前代理", 403);
+        }
+
+        String oldHwid = card.getMachineCode() == null ? "" : card.getMachineCode();
+        card.setMachineCode("");
+        card.setUpdateBy("agent:" + (operator == null ? "-" : operator));
+        cardMapper.updateById(card);
+
+        Long userId = card.getUserId();
+        long releasedCards = 0;
+        int revokedDevices = 0;
+        if (userId != null) {
+            ClientUser user = userMapper.selectById(userId);
+            if (user != null) {
+                user.setMachineCode("");
+                userMapper.updateById(user);
+                List<AgentCard> cards = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
+                        .eq(AgentCard::getUserId, userId));
+                for (AgentCard c : cards) {
+                    if (c.getMachineCode() != null && !c.getMachineCode().isEmpty()) {
+                        c.setMachineCode("");
+                        c.setUpdateBy("agent:" + (operator == null ? "-" : operator));
+                        cardMapper.updateById(c);
+                        releasedCards++;
+                    }
+                }
+                security.kickUser(userId, "代理解绑设备，需重新登录");
+                revokedDevices = deviceService.revokeAll(userId);
+                log(userId, user.getUsername(), oldHwid, ip, "ok",
+                        "代理解绑（免费）card=" + card.getCode(), "agent", 0);
+                cardLog.log("unbind", "agent", card.getId(), card.getCode(), userId, user.getUsername(),
+                        ip, oldHwid, null, null, "代理解绑（免费）", true);
+            }
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("free", true);
+        out.put("deduct_hours", 0);
+        out.put("old_machine_code", oldHwid);
+        out.put("released_cards", releasedCards);
+        out.put("revoked_devices", revokedDevices);
+        return out;
+    }
+
+    /** 从账号有效期与名下卡上各扣 hours；返回实际扣除的小时数（0 表示没有可扣的时长） */
+    private int deductAccountHours(ClientUser user, LocalDateTime now) {
+        boolean any = false;
+        if (user.getExpireTime() != null) {
+            LocalDateTime after = user.getExpireTime().minusHours(deductHours);
+            user.setExpireTime(after.isBefore(now) ? now : after);
+            any = true;
+        }
+        return any ? deductHours : 0;
     }
 
     private void log(Long userId, String username, String hwid, String ip,
                      String result, String message) {
+        log(userId, username, hwid, ip, result, message, "self", 0);
+    }
+
+    private void log(Long userId, String username, String hwid, String ip,
+                     String result, String message, String mode, int deduct) {
         try {
             ClientUnbindLog l = new ClientUnbindLog();
             l.setUserId(userId == null ? 0L : userId);
@@ -165,6 +261,8 @@ public class ClientUnbindService {
             l.setHwid(hwid);
             l.setIp(ip);
             l.setResult(result);
+            l.setMode(mode);
+            l.setDeductHours(deduct);
             l.setMessage(message == null || message.length() > 250
                     ? (message == null ? null : message.substring(0, 250)) : message);
             unbindLogMapper.insert(l);

@@ -37,23 +37,62 @@ public class ClientDeviceService {
     private final ObjectMapper json;
     private final int matchThreshold;
     private final boolean enforce;
+    private final boolean sameIpRebind;
+    private final boolean sameIpSubnet;
 
     public ClientDeviceService(ClientDeviceMapper deviceMapper,
                                com.neptune.auth.mapper.ClientPinReportMapper pinMapper,
                                AdminConfigService adminConfig,
                                ObjectMapper json,
                                @Value("${neptune.auth.device.match-threshold:3}") int matchThreshold,
-                               @Value("${neptune.auth.device.enforce:false}") boolean enforce) {
+                               @Value("${neptune.auth.device.enforce:false}") boolean enforce,
+                               @Value("${neptune.auth.device.same-ip-rebind:true}") boolean sameIpRebind,
+                               @Value("${neptune.auth.device.same-ip-subnet:false}") boolean sameIpSubnet) {
         this.deviceMapper = deviceMapper;
         this.pinMapper = pinMapper;
         this.adminConfig = adminConfig;
         this.json = json;
         this.matchThreshold = Math.max(1, matchThreshold);
         this.enforce = enforce;
+        this.sameIpRebind = sameIpRebind;
+        this.sameIpSubnet = sameIpSubnet;
     }
 
     public boolean isEnforce() {
         return enforce;
+    }
+
+    /** 是否允许"同一网络下换机自动重绑" */
+    public boolean isSameIpRebind() {
+        return sameIpRebind;
+    }
+
+    /**
+     * 两次请求是否同一网络。
+     *
+     * 默认按精确 IP 判（可配成 /24 网段）；空 IP 一律视为不同网络。
+     */
+    public boolean sameNetwork(String incomingIp, String lastIp) {
+        if (incomingIp == null || lastIp == null) {
+            return false;
+        }
+        String a = incomingIp.trim();
+        String b = lastIp.trim();
+        if (a.isEmpty() || b.isEmpty()) {
+            return false;
+        }
+        if (a.equalsIgnoreCase(b)) {
+            return true;
+        }
+        if (!sameIpSubnet) {
+            return false;
+        }
+        return subnetOf(a).equals(subnetOf(b));
+    }
+
+    private static String subnetOf(String ip) {
+        int dot = ip.lastIndexOf('.');
+        return dot > 0 ? ip.substring(0, dot) : ip;
     }
 
     public record MatchResult(String verdict, int hits) {

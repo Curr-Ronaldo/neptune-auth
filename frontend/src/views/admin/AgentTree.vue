@@ -134,7 +134,7 @@ function fit(animate = true) {
   applyView(animate)
 }
 
-function zoomAt(factor: number, cx?: number, cy?: number) {
+function zoomAt(factor: number, cx?: number, cy?: number, animate = true) {
   const box = viewport.value
   if (!box) return
   const px = cx ?? box.clientWidth / 2
@@ -145,7 +145,7 @@ function zoomAt(factor: number, cx?: number, cy?: number) {
   view.value.x = px - ((px - view.value.x) * k) / k0
   view.value.y = py - ((py - view.value.y) * k) / k0
   view.value.k = k
-  applyView()
+  applyView(animate)
 }
 
 function focusNode(id: number) {
@@ -181,17 +181,12 @@ function onPointerUp() {
   applyView(false)
 }
 function onWheel(e: WheelEvent) {
-  if (e.ctrlKey || e.metaKey) {
-    e.preventDefault()
-    const box = viewport.value
-    const rect = box?.getBoundingClientRect()
-    zoomAt(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX - (rect?.left || 0), e.clientY - (rect?.top || 0))
-  } else {
-    e.preventDefault()
-    view.value.x -= e.deltaX
-    view.value.y -= e.deltaY
-    applyView(false)
-  }
+  e.preventDefault()
+  const rect = viewport.value?.getBoundingClientRect()
+  const px = e.clientX - (rect?.left || 0)
+  const py = e.clientY - (rect?.top || 0)
+  // 以鼠标位置为焦点缩放：指针下的节点保持不动
+  zoomAt(e.deltaY < 0 ? 1.12 : 1 / 1.12, px, py, false)
 }
 
 function toggle(id: number) {
@@ -389,10 +384,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
   border-radius: 18px;
   border: 1px solid var(--border);
-  background:
-    radial-gradient(60% 50% at 18% 10%, rgba(154, 230, 180, 0.10), transparent 70%),
-    radial-gradient(50% 45% at 86% 92%, rgba(147, 178, 231, 0.12), transparent 70%),
-    var(--bg-container);
+  background: var(--bg-container);
   box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04);
   cursor: grab;
   touch-action: none;

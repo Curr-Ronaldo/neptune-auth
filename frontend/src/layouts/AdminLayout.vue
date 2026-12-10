@@ -131,8 +131,8 @@ const navGroups = [
   {
     title: '代理管理',
     items: [
-      { name: 'adminAgents', label: '代理列表', icon: 'user', status: '' },
       { name: 'adminAgentTree', label: '代理总览', icon: 'tree', status: '' },
+      { name: 'adminAgents', label: '代理列表', icon: 'user', status: '' },
       { name: 'adminAgentTiers', label: '代理等级', icon: 'layers', status: '' },
     ],
   },

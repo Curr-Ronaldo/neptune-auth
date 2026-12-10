@@ -36,6 +36,22 @@ const newPrice = ref('')
 const note = ref('')
 const syncAgents = ref(true)
 
+/** 提卡价区间：按当前折扣算出的到手价范围（不展示代理名，代理再多也能看） */
+const payRange = computed(() => {
+  const arr = agents.value.map((a) => Number(a.new_pay ?? a.current_pay ?? 0)).filter((n) => n > 0)
+  if (!arr.length) return null
+  const min = Math.min(...arr)
+  const max = Math.max(...arr)
+  return { min, max, same: Math.abs(max - min) < 1e-6 }
+})
+
+/** 折扣区间（档位跨度） */
+const discountRange = computed(() => {
+  const arr = agents.value.map((a) => Number(a.discount || 0)).filter((n) => n > 0)
+  if (!arr.length) return null
+  return { min: Math.min(...arr) * 10, max: Math.max(...arr) * 10 }
+})
+
 /** 每日价：优先用后端算好的 */
 const dailyPrice = computed(() =>
   perDay.value ? perDay.value.toFixed(4) : (basePrice.value * 24).toFixed(4)
@@ -119,13 +135,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
         <h1 class="page-title">平台基准单价</h1>
         <p class="page-desc">所有代理的到手价都按这个基准价 × 各自折扣计算</p>
       </div>
-      <button class="btn btn-primary btn-sm" @click="openAdjust">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-             stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
-        </svg>
-        调整单价
-      </button>
+
     </div>
 
     <div v-if="error" class="err-note a-rise">{{ error }}</div>
@@ -138,32 +148,43 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
                stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8" />
           </svg>
-          平台基准单价 · 全局生效
+          平台基准单价
         </span>
-        <span class="hero-pill">生效代理 {{ syncedAgents }} 个</span>
+        <span class="hero-pill">
+          <template v-if="payRange">
+            代理提卡
+            <b v-if="payRange.same">¥{{ payRange.min.toFixed(4) }}</b>
+            <b v-else>¥{{ payRange.min.toFixed(4) }} – ¥{{ payRange.max.toFixed(4) }}</b>
+            /小时
+          </template>
+          <template v-else>暂无代理</template>
+        </span>
       </div>
       <div class="price-row">
         <div class="pr-main">
-          <span class="pr-label">基准单价</span>
+          <span class="pr-label">当前基准价（所有代理按此价 × 各自折扣）</span>
           <div class="pr-value">
             <span class="cur">¥</span>{{ basePrice.toFixed(4) }}<span class="unit">/ 小时</span>
           </div>
         </div>
-        <div class="pr-divider"></div>
         <div class="pr-stats">
           <div class="pr-stat">
             <span class="prs-label">日单价</span>
             <span class="prs-value">¥{{ dailyPrice }}</span>
           </div>
           <div class="pr-stat">
-            <span class="prs-label">生效代理</span>
-            <span class="prs-value">{{ syncedAgents }} 个</span>
+            <span class="prs-label">折扣跨度</span>
+            <span class="prs-value">{{ discountRange ? `${discountRange.min.toFixed(1)} – ${discountRange.max.toFixed(1)} 折` : "—" }}</span>
           </div>
           <div class="pr-stat">
             <span class="prs-label">最后调整</span>
-            <span class="prs-value">{{ history.length ? dt(history[0].effective_at || history[0].create_time) : '—' }}</span>
+            <span class="prs-value">{{ history.length ? dt(history[0].effective_at || history[0].create_time) : "—" }}</span>
           </div>
         </div>
+      </div>
+      <div class="hero-foot">
+        <span class="hero-note">调整后立即影响新制卡成本，历史订单按当时价格结算</span>
+        <button class="hero-btn" @click="openAdjust">调整单价</button>
       </div>
     </section>
 
@@ -357,58 +378,133 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   color: var(--text-tertiary);
 }
 
-/* ── 基准价 Hero（深色卡） ── */
-.panel-hero {
-  position: relative;
-  background:
-    radial-gradient(120% 140% at 100% 0%, rgba(232, 190, 110, 0.10), transparent 42%),
-    #18181b;
-  border-color: #18181b;
-  color: #fff;
-  box-shadow: 0 12px 32px rgba(24, 24, 27, 0.16);
-}
-.hero-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 18px 0;
-}
-.hero-eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--fs-sm);
-  color: rgba(255, 255, 255, 0.62);
-}
-.hero-eyebrow svg { color: #e8be6e; flex: none; }
-.hero-pill {
-  padding: 3px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(232, 190, 110, 0.55);
-  background: rgba(232, 190, 110, 0.10);
-  color: #e8be6e;
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  white-space: nowrap;
-}
-.panel-hero .price-row { padding: 12px 18px 18px; align-items: stretch; }
-.panel-hero .pr-label { color: rgba(255, 255, 255, 0.5); }
-.panel-hero .pr-value { color: #fff; }
-.panel-hero .pr-value .cur { color: rgba(255, 255, 255, 0.7); }
-.panel-hero .pr-value .unit { color: rgba(255, 255, 255, 0.45); }
-.panel-hero .pr-divider { background: rgba(255, 255, 255, 0.12); }
-.panel-hero .pr-stats { gap: 10px; }
-.panel-hero .pr-stat {
-  flex: 1;
-  min-width: 120px;
-  padding: 10px 14px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-.panel-hero .prs-label { color: rgba(255, 255, 255, 0.45); }
-.panel-hero .prs-value { color: #fff; font-size: var(--fs-md); }
+/* ── 基准价 Hero（深色卡） ── */
+
+.panel-hero {
+
+  position: relative;
+
+  background:
+
+    radial-gradient(120% 140% at 100% 0%, rgba(232, 190, 110, 0.10), transparent 42%),
+
+    #18181b;
+
+  border-color: #18181b;
+
+  color: #fff;
+
+  box-shadow: 0 12px 32px rgba(24, 24, 27, 0.16);
+
+}
+
+.hero-head {
+
+  display: flex;
+
+  align-items: center;
+
+  justify-content: space-between;
+
+  gap: 12px;
+
+  padding: 14px 18px 0;
+
+}
+
+.hero-eyebrow {
+
+  display: inline-flex;
+
+  align-items: center;
+
+  gap: 6px;
+
+  font-size: var(--fs-sm);
+
+  color: rgba(255, 255, 255, 0.62);
+
+}
+
+.hero-eyebrow svg { color: #e8be6e; flex: none; }
+
+.hero-pill {
+
+  padding: 3px 10px;
+
+  border-radius: 999px;
+
+  border: 1px solid rgba(232, 190, 110, 0.55);
+
+  background: rgba(232, 190, 110, 0.10);
+
+  color: #e8be6e;
+
+  font-size: var(--fs-sm);
+
+  font-weight: 500;
+
+  white-space: nowrap;
+
+}
+
+.panel-hero .price-row { padding: 12px 18px 18px; align-items: stretch; }
+
+.panel-hero .pr-label { color: rgba(255, 255, 255, 0.5); }
+
+.panel-hero .pr-value { color: #fff; }
+
+.panel-hero .pr-value .cur { color: rgba(255, 255, 255, 0.7); }
+
+.panel-hero .pr-value .unit { color: rgba(255, 255, 255, 0.45); }
+
+.panel-hero .pr-divider { background: rgba(255, 255, 255, 0.12); }
+
+.panel-hero .pr-stats { gap: 10px; }
+
+.panel-hero .pr-stat {
+
+  flex: 1;
+
+  min-width: 120px;
+
+  padding: 10px 14px;
+
+  border-radius: 12px;
+
+  background: rgba(255, 255, 255, 0.06);
+
+  border: 1px solid rgba(255, 255, 255, 0.08);
+
+}
+
+.panel-hero .prs-label { color: rgba(255, 255, 255, 0.45); }
+
+.panel-hero .prs-value { color: #fff; font-size: var(--fs-md); }
+
+.hero-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 18px;
+  padding: 12px 0 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  flex-wrap: wrap;
+}
+.hero-note { font-size: var(--fs-sm); color: rgba(255, 255, 255, 0.42); }
+.hero-btn {
+  height: 30px;
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  border: 1px solid rgba(232, 190, 110, 0.55);
+  background: rgba(232, 190, 110, 0.12);
+  color: #e8be6e;
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+.hero-btn:hover { background: rgba(232, 190, 110, 0.2); }
 /* ── 价格概览 ── */
 .price-row {
   display: flex;

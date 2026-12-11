@@ -44,3 +44,5 @@ deploy/certs/
 # Gitee 发布凭据（含 token，绝不提交）
 tools/gitee.json
 tools/panel.json
+__pycache__/
+*.pyc

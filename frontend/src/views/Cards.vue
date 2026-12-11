@@ -186,6 +186,10 @@ function copyCode(code: string) {
 }
 
 /** 查看单张卡密的明细（暂以摘要提示，后续可接 detail 接口） */
+const detailLines = ref<string[]>([])
+const detailCard = ref<CardItem | null>(null)
+const confirmAction = ref<{ label: string; action: 'disable' | 'enable' | 'delete' } | null>(null)
+
 function showCardLog(c: CardItem) {
   const lines = [
     `卡密：${c.code}`,
@@ -198,7 +202,8 @@ function showCardLog(c: CardItem) {
     `到期：${c.expire_at || '—'}`,
     `创建：${c.created_at}`,
   ]
-  alert(lines.join('\n'))
+  detailLines.value = lines
+  detailCard.value = c
 }
 
 async function batchAction(action: 'disable' | 'enable' | 'delete') {
@@ -207,7 +212,13 @@ async function batchAction(action: 'disable' | 'enable' | 'delete') {
     return
   }
   const label = action === 'disable' ? '作废' : action === 'enable' ? '恢复' : '删除'
-  if (!confirm(`确定${label}选中的 ${selectedIds.value.length} 张卡密吗？`)) return
+  // 不用原生 confirm：浏览器「阻止更多对话框」后它会静默返回 false，表现就是点了没反应
+  confirmAction.value = { label, action }
+  return
+}
+
+async function doBatchAction(action: 'disable' | 'enable' | 'delete') {
+  const label = action === 'disable' ? '作废' : action === 'enable' ? '恢复' : '删除'
   try {
     const res = await api.post<{ affected: number; refund: number; resume_cost?: number }>(
       '/cards/batch-action',
@@ -688,6 +699,43 @@ onBeforeUnmount(() => {
       </div>
     </Transition>
   </div>
+
+    <!-- 卡密明细 -->
+    <Teleport to="body">
+      <div v-if="detailCard" class="np-mask" @click.self="detailCard = null">
+        <div class="np-modal">
+          <h3 class="np-modal-title">卡密明细</h3>
+          <ul class="np-modal-list">
+            <li v-for="(line, i) in detailLines" :key="i">{{ line }}</li>
+          </ul>
+          <div class="np-modal-foot">
+            <button class="btn btn-ghost btn-sm" @click="detailCard = null">关闭</button>
+            <button class="btn btn-primary btn-sm" @click="copyCode(detailCard!.code)">复制卡密</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
+    <!-- 二次确认 -->
+    <Teleport to="body">
+      <div v-if="confirmAction" class="np-mask" @click.self="confirmAction = null">
+        <div class="np-modal">
+          <h3 class="np-modal-title">确认{{ confirmAction.label }}</h3>
+          <p class="np-modal-text">
+            将{{ confirmAction.label }}选中的 {{ selectedIds.length }} 张卡密。
+            <template v-if="confirmAction.action === 'disable'">作废会按当前价格立即退回余额。</template>
+            <template v-else-if="confirmAction.action === 'enable'">恢复会按当前平台价重新计费。</template>
+          </p>
+          <div class="np-modal-foot">
+            <button class="btn btn-ghost btn-sm" @click="confirmAction = null">取消</button>
+            <button
+              class="btn btn-primary btn-sm"
+              @click="confirmAction && doBatchAction(confirmAction.action!); confirmAction = null"
+            >确认{{ confirmAction.label }}</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
 </template>
 
 <style scoped>
@@ -1616,4 +1664,37 @@ tr:hover .copy-btn {
     margin-left: 0;
   }
 }
+/* 轻量弹窗（卡密明细 / 二次确认） */
+.np-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  background: rgba(24, 24, 27, 0.32);
+}
+.np-modal {
+  width: min(460px, 92vw);
+  padding: 18px 20px 14px;
+  border-radius: 14px;
+  background: var(--bg-container);
+  border: 1px solid var(--border);
+  box-shadow: 0 20px 48px rgba(24, 24, 27, 0.22);
+}
+.np-modal-title { margin: 0 0 10px; font-size: var(--fs-subtitle); font-weight: 600; color: var(--text-primary); }
+.np-modal-text { margin: 0 0 6px; font-size: var(--fs-caption); color: var(--text-secondary); line-height: 1.7; }
+.np-modal-list {
+  list-style: none;
+  margin: 0;
+  padding: 10px 12px;
+  max-height: 260px;
+  overflow-y: auto;
+  border-radius: 10px;
+  background: var(--bg-layout);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.np-modal-list li { font-size: var(--fs-small); color: var(--text-secondary); font-family: var(--font-mono); word-break: break-all; }
+.np-modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 </style>

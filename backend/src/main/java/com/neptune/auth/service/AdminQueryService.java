@@ -222,11 +222,26 @@ public class AdminQueryService {
 
     public Map<String, Object> redeems(int page, int pageSize, String keyword, String result,
                                        Long agentId, String from, String to) {
+        return redeems(page, pageSize, keyword, result, agentId, from, to, null, null);
+    }
+
+    /** 领取记录（支持按订单号 / 卡密编码精确筛选） */
+    public Map<String, Object> redeems(int page, int pageSize, String keyword, String result,
+                                       Long agentId, String from, String to,
+                                       String orderNo, String cardCode) {
         LambdaQueryWrapper<AgentRedeemOrder> qw = new LambdaQueryWrapper<>();
         if (keyword != null && !keyword.isBlank()) {
             String k = keyword.trim();
             qw.and(w -> w.like(AgentRedeemOrder::getMachineCode, k)
-                    .or().like(AgentRedeemOrder::getClientIp, k));
+                    .or().like(AgentRedeemOrder::getClientIp, k)
+                    .or().like(AgentRedeemOrder::getOrderNo, k)
+                    .or().like(AgentRedeemOrder::getCardCode, k));
+        }
+        if (orderNo != null && !orderNo.isBlank()) {
+            qw.like(AgentRedeemOrder::getOrderNo, orderNo.trim());
+        }
+        if (cardCode != null && !cardCode.isBlank()) {
+            qw.like(AgentRedeemOrder::getCardCode, cardCode.trim());
         }
         if (agentId != null) qw.eq(AgentRedeemOrder::getAgentId, agentId);
         LocalDateTime f = parseTime(from);
@@ -252,6 +267,10 @@ public class AdminQueryService {
         for (AgentRedeemOrder r : p.getRecords()) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", r.getId());
+            // 订单号：前端「订单号 / 领取时间」列与详情抽屉都用它
+            m.put("order_no", r.getOrderNo());
+            m.put("card_type_id", r.getCardTypeId());
+            m.put("card_type_name", r.getCardTypeName());
             m.put("create_time", r.getCreateTime());
             m.put("machine_code", r.getMachineCode());
             m.put("card_id", r.getCardId());

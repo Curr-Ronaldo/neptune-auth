@@ -257,9 +257,11 @@ public class AdminOpsController {
                                        @RequestParam(name = "agent_id", required = false) Long agentId,
                                        @RequestParam(required = false) String from,
                                        @RequestParam(required = false) String to,
+                                       @RequestParam(name = "orderNo", required = false) String orderNo,
+                                       @RequestParam(name = "cardCode", required = false) String cardCode,
                                        HttpServletRequest r) {
         adminId(r);
-        return queryService.redeems(page, pageSize, keyword, result, agentId, from, to);
+        return queryService.redeems(page, pageSize, keyword, result, agentId, from, to, orderNo, cardCode);
     }
 
     @GetMapping("/auth-logs")

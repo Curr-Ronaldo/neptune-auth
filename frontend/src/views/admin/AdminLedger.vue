@@ -1216,7 +1216,7 @@ onMounted(() => {
 
 <style scoped>
 .lg-page {
-  max-width: 1400px;
+  max-width: 1500px;
 
   --fs-body: 14px;
   --fs-caption: 12px;

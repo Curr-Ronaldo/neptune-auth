@@ -247,7 +247,7 @@ onMounted(load)
 
 <style scoped>
 .st-page {
-  max-width: 1300px;
+  max-width: 1500px;
 
   /* ── 与充值卡密 / 余额流水一致的字体规格 ── */
   --fs-body: 14px;

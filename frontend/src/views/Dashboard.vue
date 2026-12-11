@@ -432,7 +432,7 @@ onMounted(load)
   display: flex;
   flex-direction: column;
   gap: var(--card-gap);
-  max-width: 1400px;
+  max-width: 1500px;
 }
 
 /* ── 页头 ─────────────────────────────────────────────────── */

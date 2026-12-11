@@ -694,7 +694,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
 <style scoped>
 .rc-page {
-  max-width: 1300px;
+  max-width: 1500px;
 
   /* ── LobeChat 字体/排版规格 ── */
   --fs-body: 14px;

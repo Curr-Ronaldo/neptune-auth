@@ -874,7 +874,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.agent-page { max-width: 1280px; }
+.agent-page { max-width: 1500px; margin: 0 auto; }
 
 /* ── 页头 ── */
 .page-bar {

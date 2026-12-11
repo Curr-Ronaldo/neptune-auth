@@ -540,7 +540,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 </template>
 
 <style scoped>
-.tier-page { max-width: 1240px; }
+.tier-page { max-width: 1500px; margin: 0 auto; }
 
 .page-bar {
   display: flex; align-items: flex-start; justify-content: space-between;

@@ -781,7 +781,7 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.docs-page { max-width: 1400px; }
+.docs-page { max-width: 1500px; margin: 0 auto; }
 
 .docs-layout {
   display: grid;

@@ -312,7 +312,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 </template>
 
 <style scoped>
-.price-page { max-width: 1560px; }
+.price-page { max-width: 1500px; }
 
 /* ── 页头 ── */
 .page-bar {

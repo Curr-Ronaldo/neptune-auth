@@ -41,3 +41,5 @@ deploy/certs/
 *.crt
 *.csr
 *.srl
+# Gitee 发布凭据（含 token，绝不提交）
+tools/gitee.json

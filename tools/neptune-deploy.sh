@@ -65,6 +65,29 @@ if [ "${1:-}" = "--rollback" ]; then
   log "回滚后健康检查失败，请人工介入"; exit 1
 fi
 
+# ── --from-url：从直链下载产物再发布（配合 Gitee Releases）─────
+if [ "${1:-}" = "--from-url" ]; then
+  shift
+  if [ $# -eq 0 ]; then log "用法: neptune-deploy --from-url <jar_url> [panel_url]"; exit 1; fi
+  RID=$(date +%Y%m%d-%H%M%S)
+  IN="$BASE/incoming/$RID"
+  mkdir -p "$IN"
+  for u in "$@"; do
+    case "$u" in
+      *.jar)       name=app.jar ;;
+      *.tar.gz|*.tgz) name=panel.tar.gz ;;
+      *) log "无法识别产物类型（只认 .jar / .tar.gz）：$u"; exit 1 ;;
+    esac
+    log "下载 $name ← $u"
+    if ! curl -fL --connect-timeout 15 --retry 2 -o "$IN/$name" "$u"; then
+      log "下载失败：$u"
+      rm -rf "$IN"
+      exit 1
+    fi
+    log "  已下载 $(du -h "$IN/$name" | cut -f1)"
+  done
+  exec /usr/local/bin/neptune-deploy "$RID"
+fi
 # ── 正常发布 ────────────────────────────────────────────────
 RID="${1:?用法: neptune-deploy <release_id> | --rollback | --status}"
 IN="$BASE/incoming/$RID"

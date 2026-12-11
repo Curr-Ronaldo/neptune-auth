@@ -1,0 +1,7 @@
+{
+  "owner": "",
+  "repo": "",
+  "token": "",
+  "private": true,
+  "_note": "填你自己的：owner=Gitee 用户名，repo=制品仓库名，token=私人令牌（设置→私人令牌→勾 projects）。此文件已被 .gitignore 忽略。"
+}

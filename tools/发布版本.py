@@ -109,7 +109,8 @@ def http_json(url: str, token: str | None = None, method: str = "GET",
         data = json.dumps(body, ensure_ascii=False).encode("utf-8")
         headers["Content-Type"] = "application/json; charset=utf-8"
     if token:
-        headers["Authorization"] = f"Bearer {token}"
+        # Gitee 要 "token xxx"，本地面板要 "Bearer xxx" —— 混用会 401
+        headers["Authorization"] = (f"token {token}" if "gitee.com" in url else f"Bearer {token}")
     req = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
@@ -281,13 +282,13 @@ def main() -> None:
     owner, repo, gtoken = gitee["owner"], gitee["repo"], gitee["token"]
     tag = f"v{version}"
 
-    exist = http_json(f"{api}/repos/{owner}/{repo}/releases/tags/{tag}")
+    exist = http_json(f"{api}/repos/{owner}/{repo}/releases/tags/{tag}", token=gtoken)
     if isinstance(exist, dict) and exist.get("id"):
         raise SystemExit(f"Gitee 上 release {tag} 已存在（版本发过了）。"
                          f"先去 Gitee 删掉它，或用 --version 换一个版本号")
 
     print(f"[4/5] 创建 release {tag} 并上传 {new_name} …")
-    rel = http_json(f"{api}/repos/{owner}/{repo}/releases", method="POST",
+    rel = http_json(f"{api}/repos/{owner}/{repo}/releases", token=gtoken, method="POST",
                     body={"tag_name": tag, "name": f"Neptune {tag}",
                           "body": f"{new_name}", "target_commitish": "master",
                           "prerelease": False})

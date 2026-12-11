@@ -4,9 +4,9 @@ setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 
 REM ============================================================
-REM  Neptune 验证系统 —— 发布工具（双击即用）
+REM  Neptune 验证系统 —— 服务器部署工具（双击即用）
 REM  本文件必须保存为 GBK/ANSI 编码，否则 cmd 中文会拆行报错
-REM  参数用法：发布到服务器.bat all|app|panel|fast|rollback|status|client
+REM  参数用法：部署到服务器.bat all|app|panel|fast|rollback|status|client
 REM ============================================================
 
 if /i "%~2"=="--skip-build" set "SKIP=--skip-build"
@@ -31,7 +31,7 @@ if not "%~1"==""        echo 未知参数：%~1 & goto :menu
 cls
 echo.
 echo   ============================================
-echo       Neptune 验证系统  ·  发布工具
+echo       Neptune 验证系统  ·  服务器部署
 echo   ============================================
 echo.
 echo     1  全量发布     - 构建后端 + 前端，直接上传发布
@@ -40,7 +40,7 @@ echo     3  只发前端     - 改了 Vue
 echo     4  快速全量     - 复用现有构建产物，最快
 echo     5  回滚上一版   - 出问题时用
 echo     6  查看状态     - 当前版本 / 服务 / 健康检查
-echo     7  上传客户端版本 - 把客户端 exe 传到 Gitee（另有拖拽脚本）
+echo     7  发客户端版本   - 把 exe 拖到 拖拽发客户端版本.py（自动改名+登记）
 echo     0  退出
 echo.
 set "pick="
@@ -60,37 +60,38 @@ goto :menu
 
 :do_all
 echo   [执行] 全量发布（构建后端 + 前端）...
-python "tools\发布到服务器.py" all %SKIP%
+python "tools\部署到服务器.py" all %SKIP%
 goto :finish
 
 :do_app
 echo   [执行] 只发后端...
-python "tools\发布到服务器.py" app %SKIP%
+python "tools\部署到服务器.py" app %SKIP%
 goto :finish
 
 :do_panel
 echo   [执行] 只发前端...
-python "tools\发布到服务器.py" panel %SKIP%
+python "tools\部署到服务器.py" panel %SKIP%
 goto :finish
 
 :do_fast
 echo   [执行] 快速全量（复用现有产物）...
-python "tools\发布到服务器.py" all --skip-build
+python "tools\部署到服务器.py" all --skip-build
 goto :finish
 
 :do_rollback
 echo   [执行] 回滚到上一个可用版本...
-python "tools\发布到服务器.py" rollback
+python "tools\部署到服务器.py" rollback
 goto :finish
 
 :do_status
 echo   [执行] 服务器状态...
-python "tools\发布到服务器.py" status
+python "tools\部署到服务器.py" status
 goto :finish
 
 :do_client
-echo   [执行] 上传客户端版本到 Gitee（按提示输入版本号）...
-python "tools\上传客户端版本.py"
+echo   [提示] 客户端发版请把 VMP 打包后的 exe 拖到「拖拽发客户端版本.py」上
+echo          （自动改名 Neptune^<MMDD^>^<字母^>.exe、上传 Gitee、登记并切线）
+explorer "%~dp0"
 goto :finish
 
 :finish

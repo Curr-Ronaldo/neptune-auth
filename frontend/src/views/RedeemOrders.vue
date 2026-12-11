@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyWithToast } from '../utils/clipboard'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AgentInfo, PageResult } from '../api'
 import { useScope, normalizeRedeemOrder, type SharedRedeemOrder } from '../api/scope'
@@ -143,8 +144,7 @@ function setPageSize(n: number) {
 }
 
 function copyText(text: string, label = '已复制') {
-  navigator.clipboard.writeText(text)
-  toastSuccess(label)
+  void copyWithToast(text, label)
 }
 
 /** 导出当前页为 CSV */

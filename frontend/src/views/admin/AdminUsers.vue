@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyWithToast } from '../../utils/clipboard'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { adminApi } from '../../api/admin'
@@ -472,7 +473,7 @@ function mask(v?: string) {
   if (v.length <= 12) return v.slice(0, 3) + '***' + v.slice(-2)
   return v.slice(0, 6) + '***' + v.slice(-4)
 }
-function copyText(t: string) { navigator.clipboard?.writeText(t) }
+function copyText(t: string) { void copyWithToast(t, '已复制') }
 
 function onKeydown(e: KeyboardEvent) {
   if (e.key !== 'Escape') return

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyWithToast } from '../utils/clipboard'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AgentInfo, PageResult } from '../api'
 import {
@@ -176,8 +177,7 @@ function toggleOne(id: number) {
 }
 
 function copyCode(code: string) {
-  navigator.clipboard.writeText(code)
-  toastSuccess('已复制卡密')
+  void copyWithToast(code, '已复制卡密')
 }
 
 /** 查看单张卡密的明细（暂以摘要提示，后续可接 detail 接口） */

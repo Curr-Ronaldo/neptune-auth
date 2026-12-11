@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyText } from '../../utils/clipboard'
 import { computed, onMounted, ref } from 'vue'
 
 /* ═══════════════════════════════════════════════════════════════
@@ -452,7 +453,7 @@ function setupSpy() {
 
 async function copy(text: string, tag: string) {
   try {
-    await navigator.clipboard.writeText(text)
+  await copyText(text)
     copied.value = tag
     setTimeout(() => (copied.value = ''), 1400)
   } catch {

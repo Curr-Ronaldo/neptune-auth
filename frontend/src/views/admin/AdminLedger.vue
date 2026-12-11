@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyText } from '../../utils/clipboard'
 import { computed, onMounted, ref } from 'vue'
 import { adminApi } from '../../api/admin'
 
@@ -461,7 +462,7 @@ function countLabel() {
 async function copyRef(text?: string) {
   if (!text) return
   try {
-    await navigator.clipboard.writeText(text)
+  await copyText(text)
     copiedRef.value = text
     setTimeout(() => { copiedRef.value = '' }, 1200)
   } catch { /* 忽略 */ }

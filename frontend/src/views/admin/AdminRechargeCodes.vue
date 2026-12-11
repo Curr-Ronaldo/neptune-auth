@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyText } from '../../utils/clipboard'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { adminApi } from '../../api/admin'
 
@@ -126,7 +127,7 @@ function toggleAll() {
 /* ══ 复制 ══ */
 async function copyCode(code: string, id?: number) {
   try {
-    await navigator.clipboard.writeText(code)
+  await copyText(code)
     if (id) {
       copiedId.value = id
       setTimeout(() => { copiedId.value = null }, 1200)
@@ -202,7 +203,7 @@ async function copyAll() {
   const codes = generated.value?.codes || []
   if (!codes.length) return
   try {
-    await navigator.clipboard.writeText(codes.join('\n'))
+  await copyText(codes.join('\n'))
     alert(`已复制 ${codes.length} 个卡号`)
   } catch {
     alert('复制失败，请手动选中')

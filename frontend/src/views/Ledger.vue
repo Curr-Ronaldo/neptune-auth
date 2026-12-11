@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyWithToast } from '../utils/clipboard'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, type AgentInfo, type LedgerItem, type PageResult } from '../api'
 import { toastError, toastSuccess } from '../composables/useToast'
@@ -144,8 +145,7 @@ function pickBiz(k: string) {
 }
 
 function copyText(t: string, label = '已复制') {
-  navigator.clipboard.writeText(t)
-  toastSuccess(label)
+  void copyWithToast(t, label)
 }
 
 function exportCsv() {

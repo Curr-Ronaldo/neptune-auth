@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyWithToast } from '../utils/clipboard'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AgentInfo } from '../api'
 import {
@@ -144,8 +145,7 @@ function pickType(id: number | '') {
 }
 
 function copyBatch(id: string) {
-  navigator.clipboard.writeText(id)
-  toastSuccess('已复制批次号')
+  void copyWithToast(id, '已复制批次号')
 }
 
 /** 整批作废退回：把该批未使用的卡全部作废 */

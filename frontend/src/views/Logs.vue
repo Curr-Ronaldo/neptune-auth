@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { copyWithToast } from '../utils/clipboard'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { api, type AgentInfo, type LogItem, type PageResult } from '../api'
 import { toastError, toastSuccess } from '../composables/useToast'
@@ -157,8 +158,7 @@ const levelText = (lv: string) => (lv === 'warn' ? '需注意' : lv === 'error' 
 const categoryText = (c: string) => (c === 'agent' ? '代理账户' : c === 'card' ? '卡密操作' : c)
 
 function copyTrace(t: string) {
-  navigator.clipboard.writeText(t)
-  toastSuccess('已复制请求编号')
+  void copyWithToast(t, '已复制请求编号')
 }
 
 const onDocClick = (e: MouseEvent) => {

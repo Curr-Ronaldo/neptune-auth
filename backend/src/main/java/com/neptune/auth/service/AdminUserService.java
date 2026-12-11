@@ -555,6 +555,10 @@ public class AdminUserService {
         m.put("last_login_time", u.getLastLoginTime());
         m.put("last_login_ip", u.getLastLoginIp());
         m.put("last_heartbeat", u.getLastHeartbeat());
+        // 在线判定：最后一次心跳在 90 秒内（客户端 60 秒一次心跳，留 30 秒余量）
+        boolean online = u.getLastHeartbeat() != null &&
+                u.getLastHeartbeat().isAfter(LocalDateTime.now().minusSeconds(90));
+        m.put("online", online);
         m.put("remark", u.getRemark());
         m.put("create_time", u.getCreateTime());
         return m;

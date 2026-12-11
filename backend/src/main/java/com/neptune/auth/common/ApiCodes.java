@@ -21,6 +21,9 @@ public final class ApiCodes {
     // 载荷加密层
     public static final String ENC_BAD = "enc_bad";
 
+    // 到期
+    public static final String EXPIRED = "expired";
+
     // 设备
     public static final String DEVICE_MISMATCH = "device_mismatch";
     /** 设备变更且 IP 也变了：需要解绑（自助扣时长 / 找代理免费） */

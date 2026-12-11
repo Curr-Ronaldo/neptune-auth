@@ -67,6 +67,7 @@ const COLUMNS = [
   { key: 'machine_code', label: '绑定机器码' },
   { key: 'agents', label: '来源代理' },
   { key: 'max_expire', label: '到期时间' },
+  { key: 'online', label: '在线' },
   { key: 'status', label: '状态' },
   { key: 'create_time', label: '注册时间' },
 ]
@@ -827,6 +828,7 @@ onBeforeUnmount(() => {
               <span class="a-text-sm">{{ dt(u.max_expire) }}</span>
             </td>
             <td v-if="colVisible('status')">
+              <span v-if="u.online" class="a-badge is-ok" style="margin-right:6px">在线</span>
               <span class="a-badge" :class="statusClass[u.status]">
                 {{ statusLabel[u.status] }}
               </span>

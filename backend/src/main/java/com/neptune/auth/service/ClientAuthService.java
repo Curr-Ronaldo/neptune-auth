@@ -217,6 +217,15 @@ public class ClientAuthService {
         u.setLastLoginIp(ip);
         userMapper.updateById(u);
 
+        // 没有时长不允许登录：注册后必须先用卡密充值
+        LocalDateTime gateExpire = effectiveExpire(u);
+        if (gateExpire == null || gateExpire.isBefore(LocalDateTime.now())) {
+            security.logLogin(u.getId(), name, hwid, ip, userAgent, false, "账号未充值或已到期");
+            cardLog.log("login", "client", null, null, u.getId(), u.getUsername(),
+                    ip, machine, null, null, "账号未充值或已到期，拒绝登录", false);
+            throw new ApiCodeException(ApiCodes.EXPIRED, "账号未充值或已到期，请先充值卡密后再登录", 403);
+        }
+
         // 建会话
         ClientSession session = security.createSession(
                 u.getId(), u.getUsername(), machine, ip, userAgent, null, ttlSeconds);

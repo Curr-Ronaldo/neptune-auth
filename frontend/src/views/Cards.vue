@@ -211,24 +211,13 @@ function copyCode(code: string) {
   })
 }
 
-/** 查看单张卡密的明细（暂以摘要提示，后续可接 detail 接口） */
-const detailLines = ref<string[]>([])
+/** 查看单张卡密的明细（右侧抽屉） */
 const detailCard = ref<CardItem | null>(null)
+/** 抽屉内容折叠（头部 chevron 按钮） */
+const detailCollapsed = ref(false)
 const confirmAction = ref<{ label: string; action: 'disable' | 'enable' | 'delete' } | null>(null)
 
 function showCardLog(c: CardItem) {
-  const lines = [
-    `卡密：${c.code}`,
-    `状态：${statusMeta[rowStatus(c)]?.label || c.status}`,
-    `有效期：${c.duration_days} 天（剩余 ${c.remain_days ?? 0} 天）`,
-    `单价：${money(c.unit_price)} / 小时`,
-    `绑定机器：${c.machine_code || '未绑定'}`,
-    `校验次数：${c.redeemed_count}`,
-    `激活：${c.activated_at || '未激活'}`,
-    `到期：${c.expire_at || '—'}`,
-    `创建：${c.created_at}`,
-  ]
-  detailLines.value = lines
   detailCard.value = c
 }
 
@@ -533,13 +522,11 @@ onBeforeUnmount(() => {
             <!-- 所属代理（仅作者端有 agent_name / user_id） -->
             <td v-if="isAdmin">
               <div class="type-name">{{ c.agent_name || '—' }}</div>
-              <div class="type-sub">UID {{ c.user_id ?? '—' }}</div>
             </td>
 
             <!-- 卡种 -->
             <td>
               <div class="type-name">{{ shortType(c.type_name) }}</div>
-              <div class="type-sub">{{ c.points_cost }} 点</div>
             </td>
 
             <!-- 状态 -->
@@ -559,7 +546,7 @@ onBeforeUnmount(() => {
                   {{ c.duration_days }}
                 </span>
                 <span class="quota-unit">天</span>
-                <span class="quota-hint">
+                <span class="quota-hint" :class="{ 'is-idle': c.status === 'unused' }">
                   {{ c.status === 'unused' ? '未激活' : `剩余 ${c.remain_days ?? 0} 天` }}
                 </span>
               </div>
@@ -738,31 +725,152 @@ onBeforeUnmount(() => {
     </Transition>
   </div>
 
-    <!-- 卡密明细 -->
+    <!-- 卡密详情（右侧抽屉） -->
     <Teleport to="body">
-      <div v-if="detailCard" class="np-mask" @click.self="detailCard = null">
-        <div class="np-modal">
-          <h3 class="np-modal-title">卡密明细</h3>
-          <ul class="np-modal-list">
-            <li v-for="(line, i) in detailLines" :key="i">{{ line }}</li>
-          </ul>
-          <!-- 跳转：同批次卡密 / 该卡的领取记录 -->
-          <div class="np-modal-links" v-if="detailCard">
-            <button v-if="detailCard.batch_id" class="batch-link"
-                    :title="`点击筛选同批次 ${detailCard.batch_id}`"
-                    @click="openBatch(detailCard!.batch_id)">
-              批次 {{ detailCard.batch_id.length > 20 ? detailCard.batch_id.slice(0, 20) + '…' : detailCard.batch_id }} ↗
-            </button>
-            <a class="batch-link" href="#" @click.prevent="goRedeem(detailCard!.code)">
-              查看该卡领取记录 ↗
-            </a>
-          </div>
-          <div class="np-modal-foot">
-            <button class="btn btn-ghost btn-sm" @click="detailCard = null">关闭</button>
-            <button class="btn btn-primary btn-sm" @click="copyCode(detailCard!.code)">复制卡密</button>
-          </div>
+      <Transition name="np-drawer-fade">
+        <div v-if="detailCard" class="np-drawer-mask" @click.self="detailCard = null">
+          <aside class="np-drawer">
+            <!-- 头部 -->
+            <header class="np-drawer-head">
+              <div class="np-drawer-head-main">
+                <h3 class="np-drawer-title">卡密详情</h3>
+                <p class="np-drawer-sub">#{{ detailCard.id }} · {{ detailCard.type_name || '—' }}</p>
+              </div>
+              <div class="np-drawer-actions">
+                <button class="np-icon-btn" :title="detailCollapsed ? '展开详情' : '收起详情'"
+                        @click="detailCollapsed = !detailCollapsed">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                       stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+                       :style="{ transform: detailCollapsed ? 'rotate(180deg)' : 'none', transition: 'transform .15s ease' }">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </button>
+                <button class="np-icon-btn" title="关闭" @click="detailCard = null">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                       stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
+                </button>
+              </div>
+            </header>
+
+            <!-- 内容 -->
+            <div v-show="!detailCollapsed" class="np-drawer-body">
+              <!-- 卡密本体 -->
+              <section class="np-card is-plain">
+                <div class="np-code-row">
+                  <span class="np-code mono">{{ detailCard.code }}</span>
+                  <button class="np-soft-btn" @click="copyCode(detailCard!.code)">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                      <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
+                      <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                    </svg>
+                    复制卡密
+                  </button>
+                </div>
+                <span class="np-status" :class="statusMeta[rowStatus(detailCard)]?.cls">
+                  <i :style="{ background: statusMeta[rowStatus(detailCard)]?.dot }"></i>
+                  {{ statusMeta[rowStatus(detailCard)]?.label || detailCard.status }}
+                </span>
+              </section>
+
+              <!-- 额度与有效期 -->
+              <section class="np-card">
+                <div class="np-card-head">
+                  <h4>额度与有效期</h4>
+                  <span class="np-card-extra">共 {{ detailCard.duration_days }} 天</span>
+                </div>
+                <div class="np-quota">
+                  <b>{{ usedDays(detailCard) }} / {{ detailCard.duration_days }} 天</b>
+                  <span>{{ detailCard.status === 'unused' ? '未激活' : `剩余 ${detailCard.remain_days ?? 0} 天` }}</span>
+                </div>
+                <div class="np-bar">
+                  <div class="np-bar-fill" :style="{ width: remainPercent(detailCard) + '%' }"></div>
+                </div>
+                <div class="np-tiles">
+                  <div class="np-tile">
+                    <span>剩余天数</span>
+                    <b>{{ detailCard.remain_days ?? 0 }} 天</b>
+                  </div>
+                  <div class="np-tile">
+                    <span>单价</span>
+                    <b>{{ money(detailCard.unit_price) }} / 小时</b>
+                  </div>
+                  <div class="np-tile">
+                    <span>剩余价值</span>
+                    <b>{{ money(detailCard.residual_value) }}</b>
+                  </div>
+                  <div class="np-tile">
+                    <span>校验次数</span>
+                    <b>{{ detailCard.redeemed_count }} 次</b>
+                  </div>
+                  <div class="np-tile">
+                    <span>卡密类型</span>
+                    <b>{{ detailCard.type_name || '—' }}</b>
+                  </div>
+                  <div class="np-tile">
+                    <span>所属批次</span>
+                    <button v-if="detailCard.batch_id" class="batch-link mono"
+                            :title="`点击筛选同批次 ${detailCard.batch_id}`"
+                            @click="openBatch(detailCard!.batch_id)">
+                      {{ detailCard.batch_id }} ↗
+                    </button>
+                    <b v-else>—</b>
+                  </div>
+                </div>
+              </section>
+
+              <!-- 时间记录与备注 -->
+              <section class="np-card">
+                <div class="np-card-head">
+                  <h4>时间记录与备注</h4>
+                </div>
+                <div class="np-pairs">
+                  <div class="np-pair">
+                    <span>激活时间</span>
+                    <div>{{ detailCard.activated_at || '未激活' }}</div>
+                  </div>
+                  <div class="np-pair">
+                    <span>到期时间</span>
+                    <div>{{ detailCard.expire_at || '—' }}</div>
+                  </div>
+                  <div class="np-pair">
+                    <span>创建时间</span>
+                    <div>{{ detailCard.created_at || '—' }}</div>
+                  </div>
+                  <div class="np-pair">
+                    <span>绑定机器</span>
+                    <div class="mono">{{ detailCard.machine_code || '未绑定' }}</div>
+                  </div>
+                </div>
+              </section>
+            </div>
+
+            <!-- 底部 -->
+            <footer class="np-drawer-foot">
+              <a class="np-foot-link" href="#" @click.prevent="goRedeem(detailCard.code)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
+                  <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
+                  <path d="M12 11h4M12 16h4M8 11h.01M8 16h.01" />
+                </svg>
+                查看领取记录
+                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M7 7h10v10" /><path d="M7 17 17 7" />
+                </svg>
+              </a>
+              <button class="np-ghost-btn" :disabled="!(detailCard.residual_value > 0)">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="10" /><path d="M4.929 4.929 19.07 19.071" />
+                </svg>
+                {{ detailCard.residual_value > 0 ? `可退 ${money(detailCard.residual_value)}` : '无可退余款' }}
+              </button>
+            </footer>
+          </aside>
         </div>
-      </div>
+      </Transition>
     </Teleport>
 
     <!-- 二次确认 -->
@@ -1423,9 +1531,12 @@ tr:hover .copy-btn {
 
 .quota-hint {
   margin-left: 6px;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: var(--fs-small);
+  font-weight: 600;
+  color: #111;              /* 「剩余 X 天 / 未激活」当正文显示 */
 }
+/* 未激活：与正文同色同粗细，只是不再突出 */
+.quota-hint.is-idle { color: #111; }
 
 .quota-bar {
   height: 6px;
@@ -1798,4 +1909,258 @@ tr:hover .copy-btn {
 }
 .np-modal-links .batch-link { color: var(--text-secondary); }
 .np-modal-links .batch-link:hover { color: #111; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 1px; }
+
+/* ══ 卡密详情抽屉（右侧滑出，对齐 Lobe Drawer） ══════════════════ */
+.np-drawer-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  background: rgba(0, 0, 0, 0.32);
+  display: flex;
+  justify-content: flex-end;
+}
+.np-drawer {
+  width: min(660px, 94vw);
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface, #fff);
+  border-left: 1px solid var(--border-subtle, #eee);
+  box-shadow: -6px 0 24px rgba(0, 0, 0, 0.06);
+}
+
+/* 头部：标题 15px 600，副标题 12px 灰 */
+.np-drawer-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--border-subtle, #eee);
+}
+.np-drawer-title {
+  margin: 0 0 3px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #111;
+  letter-spacing: -0.1px;
+}
+.np-drawer-sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-tertiary, #8a8a8a);
+}
+.np-drawer-actions { display: flex; align-items: center; gap: 4px; }
+.np-icon-btn {
+  border: 1px solid var(--border-subtle, #eee);
+  background: #fff;
+  color: var(--text-tertiary, #8a8a8a);
+  width: 26px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.np-icon-btn:hover { background: var(--surface-row-hover, #f5f5f5); color: #111; }
+
+/* 内容区：20/24 内边距，卡片间距 14 */
+.np-drawer-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* 卡片：白底细边框圆角；纯展示卡（卡密本体）用浅灰底无边框 */
+.np-card {
+  border: 1px solid var(--border-subtle, #eee);
+  border-radius: 12px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: #fff;
+}
+.np-card.is-plain {
+  background: var(--surface-row-hover, #fafafa);
+  border-color: transparent;
+  gap: 10px;
+}
+.np-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.np-card-head h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: #111;
+}
+.np-card-extra { font-size: 12px; color: var(--text-tertiary, #8a8a8a); }
+
+/* 卡密行 */
+.np-code-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.np-code {
+  font-size: 14px;
+  font-weight: 700;
+  color: #111;
+  letter-spacing: 0;
+  word-break: break-all;
+  line-height: 1.4;
+}
+.np-soft-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle, #e6e6e6);
+  background: #fff;
+  color: #111;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.np-soft-btn:hover { background: #fff; border-color: #d0d0d0; }
+
+/* 状态药丸 */
+.np-status {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  background: #fff;
+  border: 1px solid var(--border-subtle, #eee);
+  color: var(--text-secondary, #666);
+}
+.np-status i { width: 5px; height: 5px; border-radius: 50%; }
+
+/* 额度行 + 进度条 */
+.np-quota { display: flex; align-items: baseline; gap: 10px; }
+.np-quota b { font-size: 13px; font-weight: 600; color: #111; }
+.np-quota span { font-size: 12px; color: var(--text-tertiary, #8a8a8a); }
+.np-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--surface-row-hover, #f0f0f0);
+  overflow: hidden;
+}
+.np-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #111;
+  opacity: 0.75;
+  transition: width 0.2s ease;
+}
+
+/* 数值小卡：三列浅灰块 */
+.np-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.np-tile {
+  background: var(--surface-row-hover, #fafafa);
+  border-radius: 9px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.np-tile > span {
+  font-size: 11.5px;
+  color: var(--text-tertiary, #8a8a8a);
+  line-height: 1.2;
+}
+.np-tile > b {
+  font-size: 13px;
+  font-weight: 600;
+  color: #111;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 时间记录：两列，标签灰小字 + 值常规字重 */
+.np-pairs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 20px;
+}
+.np-pair { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.np-pair > span { font-size: 11.5px; color: var(--text-tertiary, #8a8a8a); }
+.np-pair > div {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #111;
+  word-break: break-all;
+}
+
+/* 底部 */
+.np-drawer-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border-subtle, #eee);
+}
+.np-foot-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text-secondary, #666);
+  text-decoration: none;
+}
+.np-foot-link:hover { color: #111; }
+.np-ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle, #eee);
+  background: #fff;
+  color: var(--text-tertiary, #8a8a8a);
+  font-size: 12px;
+  cursor: not-allowed;
+}
+.np-ghost-btn:not(:disabled) { color: #111; cursor: pointer; }
+.np-ghost-btn:not(:disabled):hover { border-color: #d0d0d0; }
+
+/* 进出场 */
+.np-drawer-fade-enter-active,
+.np-drawer-fade-leave-active { transition: opacity 0.18s ease; }
+.np-drawer-fade-enter-active .np-drawer,
+.np-drawer-fade-leave-active .np-drawer { transition: transform 0.18s ease; }
+.np-drawer-fade-enter-from,
+.np-drawer-fade-leave-to { opacity: 0; }
+.np-drawer-fade-enter-from .np-drawer,
+.np-drawer-fade-leave-to .np-drawer { transform: translateX(24px); }
+
 </style>

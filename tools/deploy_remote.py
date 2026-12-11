@@ -17,6 +17,7 @@ deploy_remote.py —— 一键发布 Neptune 验证系统（本地构建 → 上
 """
 import argparse
 import os
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -40,14 +41,24 @@ FRONTEND = REPO / "frontend"
 M2_SETTINGS = Path.home() / ".m2" / "settings.xml"
 MVN_CANDIDATES = [
     r"C:\Tools\apache-maven-3.9.16\bin\mvn.cmd",
+    r"C:\Program Files\apache-maven\bin\mvn.cmd",
     "mvn",
+]
+NPX_CANDIDATES = [
+    r"F:\nodejs\npx.cmd",
+    r"C:\Program Files\nodejs\npx.cmd",
+    "npx",
 ]
 
 
 def run(cmd, cwd=None, check=True, label=None):
+    cmd = [str(c) for c in cmd]
+    # Windows 下 .cmd/.bat 不能被 CreateProcess 直接执行，必须过 cmd /c
+    if os.name == "nt" and cmd[0].lower().endswith((".cmd", ".bat")):
+        cmd = ["cmd", "/c"] + cmd
     if label:
         print(f"\n=== {label} ===")
-    print(f"$ {' '.join(str(c) for c in cmd)}")
+    print("$ " + " ".join(cmd))
     p = subprocess.run(cmd, cwd=cwd, text=True, encoding="utf-8", errors="replace",
                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     out = p.stdout or ""
@@ -69,13 +80,23 @@ def scp(local, remote):
     run(["scp", "-i", str(KEY), str(local), f"{USER}@{HOST}:{remote}"], label="scp")
 
 
-def find_mvn():
-    for c in MVN_CANDIDATES:
-        if c == "mvn":
-            return c
+def _first_existing(cands, what):
+    for c in cands:
+        if not os.path.isabs(c):
+            if shutil.which(c):
+                return c
+            continue
         if Path(c).is_file():
             return c
-    raise SystemExit("找不到 mvn，请用 --skip-build 或装 Maven")
+    raise SystemExit(f"找不到 {what}，请用 --skip-build 或把它加进 PATH")
+
+
+def find_mvn():
+    return _first_existing(MVN_CANDIDATES, "mvn")
+
+
+def find_npx():
+    return _first_existing(NPX_CANDIDATES, "npx")
 
 
 def build_backend():
@@ -92,7 +113,7 @@ def build_backend():
 
 
 def build_frontend():
-    run(["npx", "vite", "build"], cwd=FRONTEND, label="构建前端")
+    run([find_npx(), "vite", "build"], cwd=FRONTEND, label="构建前端")
     if not (FRONTEND / "dist" / "index.html").is_file():
         raise SystemExit("dist/index.html 不存在")
     return FRONTEND / "dist"

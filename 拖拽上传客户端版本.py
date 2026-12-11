@@ -32,41 +32,49 @@ for _s in (sys.stdout, sys.stderr):
     except Exception:
         pass
 
+# 说明：本脚本不 import 其它脚本，拖到任何地方都能独立跑。
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE / "tools"))
 
-try:
-    from publish_exe import curl_json, load_conf, source_version  # 复用 CLI 脚本里的实现
-except Exception:  # 单文件兜底：tools 里没有就自己读配置
-    def load_conf():
-        conf = HERE / "tools" / "gitee.json"
-        if not conf.is_file():
-            raise SystemExit(f"缺少 {conf}（owner / repo / token）")
-        cfg = json.loads(conf.read_text(encoding="utf-8"))
-        if not cfg.get("token"):
-            raise SystemExit("gitee.json 缺少 token")
-        return cfg
 
-    def source_version():
+def load_conf():
+    conf = HERE / "tools" / "gitee.json"
+    if not conf.is_file():
+        conf = HERE / "gitee.json"
+    if not conf.is_file():
+        raise SystemExit(f"缺少 Gitee 配置：{HERE / 'tools' / 'gitee.json'}")
+    cfg = json.loads(conf.read_text(encoding="utf-8"))
+    for k in ("owner", "repo"):
+        if not cfg.get(k):
+            raise SystemExit(f"gitee.json 缺少 {k}")
+    if not cfg.get("token"):
+        raise SystemExit("gitee.json 缺少 token（上传必须带令牌）")
+    return cfg
+
+
+def source_version():
+    keys = HERE.parent / "外挂源码" / "Neptune_src" / "recovered" / "license" / "license_keys.hpp"
+    if not keys.is_file():
         return None
+    m = re.search(r'kClientVersion\s*=\s*"([0-9.]+)"', keys.read_text(encoding="utf-8", errors="replace"))
+    return m.group(1) if m else None
 
-    def curl_json(url, token=None, method="GET", data=None, files=None, timeout=600):
-        cmd = ["curl", "-sS", "-m", str(timeout), "-X", method, url]
-        if token:
-            cmd += ["-H", f"Authorization: token {token}"]
-        if data is not None:
-            cmd += ["-H", "Content-Type: application/json", "-d", json.dumps(data, ensure_ascii=False)]
-        if files:
-            for k, v in files.items():
-                cmd += ["-F", f"{k}=@{v}"]
-        out = subprocess.run(cmd, text=True, encoding="utf-8", errors="replace",
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
-        try:
-            got = json.loads(out)
-            return got if got is not None else {}
-        except Exception:
-            return {"_raw": out}
 
+def curl_json(url, token=None, method="GET", data=None, files=None, timeout=600):
+    cmd = ["curl", "-sS", "-m", str(timeout), "-X", method, url]
+    if token:
+        cmd += ["-H", f"Authorization: token {token}"]
+    if data is not None:
+        cmd += ["-H", "Content-Type: application/json", "-d", json.dumps(data, ensure_ascii=False)]
+    if files:
+        for k, v in files.items():
+            cmd += ["-F", f"{k}=@{v}"]
+    out = subprocess.run(cmd, text=True, encoding="utf-8", errors="replace",
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT).stdout
+    try:
+        got = json.loads(out)
+        return got if got is not None else {}
+    except Exception:
+        return {"_raw": out}
 
 def human(n: int) -> str:
     return f"{n / 1024 / 1024:.2f} MB"
@@ -83,7 +91,10 @@ def sha256_of(path: Path) -> str:
 def ask_version(default: str) -> str:
     hint = f"（直接回车用 {default}）" if default else ""
     while True:
-        ver = input(f"版本号{hint}：").strip() or default
+        raw = input(f"版本号{hint}：")
+        # 去掉 BOM、引号、首尾空白（复制粘贴常见）
+        raw = raw.replace("\ufeff", "").strip().strip('"').strip("'")
+        ver = raw or default
         if re.fullmatch(r"\d+(\.\d+){1,3}", ver or ""):
             return ver
         print("  格式不对，应形如 1.1.0（1~4 段数字）")

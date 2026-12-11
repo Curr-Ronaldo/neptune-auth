@@ -121,11 +121,13 @@ def main():
         print("         正确做法：先改 kClientVersion 重新编译，再发。")
         if args.force:
             print("         （--force，继续）")
-        elif sys.stdin.isatty():
-            if input("仍然继续？(y/N)：").strip().lower() != "y":
-                raise SystemExit("已取消")
         else:
-            raise SystemExit("已取消（非交互环境；确认无误可加 --force）")
+            try:
+                answer = input("仍然继续？(y/N)：")
+            except EOFError:
+                answer = ""
+            if answer.strip().lower() != "y":
+                raise SystemExit("已取消（非交互环境；确认无误可加 --force）")
 
 
     tag = args.tag or f"v{ver}"

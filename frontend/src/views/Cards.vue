@@ -177,6 +177,11 @@ function toggleOne(id: number) {
 }
 
 function copyCode(code: string) {
+  // 兜底：极少数情况下列表里的 code 为空（例如接口裁剪），给明确提示而不是静默
+  if (!code) {
+    toastError('该卡密没有可复制的编码')
+    return
+  }
   void copyWithToast(code, '已复制卡密')
 }
 
@@ -463,7 +468,7 @@ onBeforeUnmount(() => {
             <td>
               <div class="code-row">
                 <span class="code mono">{{ shortCode(c.code) }}</span>
-                <button class="copy-btn" title="复制完整卡密" @click="copyCode(c.code)">
+                <button class="copy-btn" title="复制完整卡密" @click.stop.prevent="copyCode(c.code)">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="9" y="9" width="12" height="12" rx="2" />
                     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />

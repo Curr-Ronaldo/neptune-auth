@@ -25,15 +25,18 @@ public class ClientMetaService {
     private static final String KEY_PREFIX = "client.";
 
     private final SystemSettingMapper settingMapper;
+    private final ClientReleaseService releaseService;
     private final long defaultHeartbeatMs;
 
     private volatile Map<String, String> cache = Map.of();
     private volatile long cacheAt = 0L;
 
     public ClientMetaService(SystemSettingMapper settingMapper,
+                            ClientReleaseService releaseService,
                             @Value("${neptune.auth.client-heartbeat-interval-ms:30000}")
                             long defaultHeartbeatMs) {
         this.settingMapper = settingMapper;
+        this.releaseService = releaseService;
         this.defaultHeartbeatMs = defaultHeartbeatMs;
     }
 
@@ -51,8 +54,37 @@ public class ClientMetaService {
         m.put("changelog", orDefault(s.get("client.changelog"), ""));
         m.put("heartbeat_interval_ms", heartbeatIntervalMs());
         m.put("server_time", LocalDateTime.now());
+
+        // 版本发布表里有已发布版本时，以它为准（后台「版本发布」菜单维护）；
+        // 没有则退回到 system_setting 的 client.* 配置，保持旧行为。
+        try {
+            var release = releaseService.current();
+            if (release != null) {
+                m.put("latest", release.getVersion());
+                m.put("download_url", release.getDownloadUrl());
+                m.put("changelog", release.getChangelog() == null ? "" : release.getChangelog());
+                m.put("sha256", release.getSha256());
+                m.put("file_size", release.getFileSize());
+                m.put("file_name", release.getFileName());
+                m.put("force_update", release.getForceUpdate() != null && release.getForceUpdate() == 1);
+                m.put("min_version", release.getMinVersion());
+                m.put("release_source", "release_table");
+            } else {
+                m.put("release_source", "system_setting");
+            }
+        } catch (Exception e) {
+            m.put("release_source", "system_setting");
+        }
+
         if (clientVersion != null && !clientVersion.isBlank()) {
             m.put("client_version", clientVersion);
+            boolean outdated = false;
+            try {
+                outdated = ClientReleaseService.compareVersion(m.get("latest").toString(), clientVersion) > 0;
+            } catch (Exception ignored) {
+                // 版本号格式不对就当不落后
+            }
+            m.put("update_available", outdated);
         }
         return m;
     }

@@ -57,6 +57,8 @@ const adminChildren = [
     meta: { title: '代理列表', group: '代理管理', admin: true } },
 
   // ── 资料与设置 ──
+  { path: 'releases', name: 'adminReleases', component: () => import('../views/admin/AdminReleases.vue'),
+    meta: { title: '版本发布', group: '资料与设置', admin: true } },
   { path: 'config', name: 'adminConfig', component: () => import('../views/admin/AdminConfig.vue'),
     meta: { title: '配置', group: '资料与设置', admin: true } },
   { path: 'api-docs', name: 'adminApiDocs', component: () => import('../views/admin/AdminApiDocs.vue'),

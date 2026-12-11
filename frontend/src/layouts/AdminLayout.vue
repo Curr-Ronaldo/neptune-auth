@@ -147,6 +147,7 @@ const navGroups = [
   {
     title: '资料与设置',
     items: [
+      { name: 'adminReleases', label: '版本发布', icon: 'upload', status: '' },
       { name: 'adminConfig', label: '配置', icon: 'gear', status: '' },
       { name: 'adminApiDocs', label: 'API 文档', icon: 'book', status: '' },
     ],

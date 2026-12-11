@@ -469,6 +469,17 @@ function randomPwd() {
   return out
 }
 function dt(s?: string) { return s ? s.replace('T', ' ').slice(0, 16) : '—' }
+/** 机器码按 8 位分组，长串也能一眼看出结构：411E0DFA F203D2BD … */
+function hwidPretty(v?: string) {
+  if (!v) return ''
+  return v.replace(/(.{8})/g, '$1 ').trim()
+}
+/** 列表里的短指纹：前 16 位 + 后 8 位（长一点便于人工比对） */
+function hwidShort(v?: string) {
+  if (!v) return '—'
+  if (v.length <= 26) return v
+  return v.slice(0, 16) + '…' + v.slice(-8)
+}
 function mask(v?: string) {
   if (!v) return '—'
   if (v.length <= 12) return v.slice(0, 3) + '***' + v.slice(-2)
@@ -817,7 +828,7 @@ onBeforeUnmount(() => {
               <span class="a-code-sm">{{ u.last_login_ip || '—' }}</span>
             </td>
             <td v-if="colVisible('machine_code')">
-              <span v-if="u.machine_code" class="a-code-sm" :title="u.machine_code">{{ mask(u.machine_code) }}</span>
+              <span v-if="u.machine_code" class="a-code-sm" :title="hwidPretty(u.machine_code)">{{ hwidShort(u.machine_code) }}</span>
               <span v-else class="a-text-xs">—</span>
             </td>
             <td v-if="colVisible('agents')">
@@ -971,7 +982,13 @@ onBeforeUnmount(() => {
               <div class="info-grid">
                 <div class="info-item">
                   <span class="info-label">绑定机器码</span>
-                  <span class="info-value a-code-sm">{{ detail.machine_code || '未绑定' }}</span>
+                  <span class="info-value a-code-sm hwid-cell">
+                    <template v-if="detail.machine_code">
+                      <span class="hwid-text" :title="detail.machine_code">{{ hwidPretty(detail.machine_code) }}</span>
+                      <button class="hwid-copy" title="复制完整机器码" @click="copyText(detail.machine_code)">复制</button>
+                    </template>
+                    <template v-else>未绑定</template>
+                  </span>
                 </div>
                 <div class="info-item">
                   <span class="info-label">状态</span>
@@ -1044,10 +1061,10 @@ onBeforeUnmount(() => {
               <button class="a-btn is-ghost is-sm" @click="addForm.password = randomPwd()">随机</button>
             </div>
           </label>
-          <label class="a-field">
-            <span class="a-field-label">绑定机器码（可选）</span>
-            <input v-model="addForm.machine_code" class="a-input" placeholder="留空则首次登录自动绑定" />
-          </label>
+          <div class="a-field">
+                <span class="a-field-label">机器码</span>
+                <div class="a-note">由客户端首次登录自动绑定，不需要也不能手动填写</div>
+              </div>
           <label class="a-field">
             <span class="a-field-label">备注</span>
             <input v-model="addForm.remark" class="a-input" placeholder="可选" />
@@ -1151,10 +1168,10 @@ onBeforeUnmount(() => {
             <span class="a-field-label">新密码</span>
             <input v-model="editForm.password" class="a-input" placeholder="留空则不修改密码" />
           </label>
-          <label class="a-field">
-            <span class="a-field-label">绑定机器码</span>
-            <input v-model="editForm.machine_code" class="a-input" placeholder="留空表示解绑全部设备" />
-          </label>
+          <div class="a-field">
+                <span class="a-field-label">机器码</span>
+                <div class="a-note">由客户端首次登录自动绑定。要换机器请到列表点「解绑」，不要手填。</div>
+              </div>
           <label class="a-field">
             <span class="a-field-label">到期时间</span>
             <div class="dt-wrap">
@@ -1832,3 +1849,23 @@ onBeforeUnmount(() => {
   color: var(--text-primary);
 }
 </style>
+/* 机器码：按 8 位分组折行显示，长串也能读 */
+.hwid-cell { display: flex; align-items: flex-start; gap: 6px; }
+.hwid-text {
+  font-family: var(--font-mono, ui-monospace, Consolas, monospace);
+  letter-spacing: 0.2px;
+  word-break: break-all;
+  line-height: 1.6;
+  max-width: 220px;
+}
+.hwid-copy {
+  flex: none;
+  font-size: 11px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  border: 1px solid var(--border-subtle, #ddd);
+  background: transparent;
+  cursor: pointer;
+  color: var(--text-tertiary, #888);
+}
+.hwid-copy:hover { border-color: var(--accent, #d71345); color: var(--accent, #d71345); }

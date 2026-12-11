@@ -7,6 +7,8 @@ import com.neptune.auth.domain.entity.ClientUnbindLog;
 import com.neptune.auth.domain.entity.ClientUser;
 import com.neptune.auth.mapper.AgentCardMapper;
 import com.neptune.auth.mapper.ClientUnbindLogMapper;
+import com.neptune.auth.domain.entity.SystemSetting;
+import com.neptune.auth.mapper.SystemSettingMapper;
 import com.neptune.auth.mapper.ClientUserMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -40,6 +42,7 @@ public class ClientUnbindService {
     private final ClientSecurityService security;
     private final ClientCardLogService cardLog;
     private final ClientDeviceService deviceService;
+    private final SystemSettingMapper settingMapper;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     /** 允许的解绑次数（<0 表示不限） */
@@ -49,12 +52,42 @@ public class ClientUnbindService {
     /** 自助解绑扣除的授权小时数（<=0 表示不扣；代理解绑永远不扣） */
     private final int deductHours;
 
+    /** 读 system_setting；读不到用默认值 */
+    private String setting(String key, String fallback) {
+        try {
+            SystemSetting row = settingMapper.selectOne(new LambdaQueryWrapper<SystemSetting>()
+                    .eq(SystemSetting::getKeyName, key));
+            if (row != null && row.getKeyValue() != null) {
+                return row.getKeyValue().trim();
+            }
+        } catch (Exception ignored) {
+            // 读不到就用默认值
+        }
+        return fallback;
+    }
+
+    /** 管理端开关：unbind_self_service = 1 才允许客户端自助解绑 */
+    private boolean selfServiceEnabled() {
+        return "1".equals(setting("unbind_self_service", "0"));
+    }
+
+    /** 自助解绑扣多久：优先用管理端配置，缺省回落到 yml */
+    private int deductHoursNow() {
+        String raw = setting("unbind_deduct_hours", String.valueOf(deductHours));
+        try {
+            return Math.max(0, Integer.parseInt(raw));
+        } catch (NumberFormatException e) {
+            return deductHours;
+        }
+    }
+
     public ClientUnbindService(ClientUserMapper userMapper,
                                AgentCardMapper cardMapper,
                                ClientUnbindLogMapper unbindLogMapper,
                                ClientSecurityService security,
                                ClientCardLogService cardLog,
                                ClientDeviceService deviceService,
+                               SystemSettingMapper settingMapper,
                                @Value("${neptune.auth.unbind.quota:-1}") int quota,
                                @Value("${neptune.auth.unbind.cooldown-hours:0}") int cooldownHours,
                                @Value("${neptune.auth.unbind.self-deduct-hours:72}") int deductHours) {
@@ -64,6 +97,7 @@ public class ClientUnbindService {
         this.security = security;
         this.cardLog = cardLog;
         this.deviceService = deviceService;
+        this.settingMapper = settingMapper;
         this.quota = quota;
         this.cooldownHours = cooldownHours;
         this.deductHours = Math.max(0, deductHours);
@@ -90,6 +124,15 @@ public class ClientUnbindService {
                     ? "账号已被封停" : user.getBanReason();
             log(user.getId(), name, user.getMachineCode(), ip, "fail", reason);
             throw new BusinessException(reason, 403);
+        }
+
+        // 管理端「允许自助解绑」关了就不许客户端自己解
+        if (!selfServiceEnabled()) {
+            String msg = "自助解绑已关闭，如需换机请联系管理员";
+            log(user.getId(), name, user.getMachineCode(), ip, "fail", msg);
+            cardLog.log("unbind", "client", null, null, user.getId(), name,
+                    ip, user.getMachineCode(), null, null, msg, false);
+            throw new BusinessException(msg, 403);
         }
 
         // 在线就不能解绑：否则旧机器攥着还有效的会话继续用
@@ -129,8 +172,9 @@ public class ClientUnbindService {
 
         // 自助解绑：扣除授权时长（对齐"解绑扣 72 小时"的规则）；代理/管理员解绑不走这里
         int deducted = 0;
-        if (deductHours > 0) {
-            deducted = deductAccountHours(user, now);
+        final int deductNow = deductHoursNow();   // 管理端「自助解绑扣时长」优先
+        if (deductNow > 0) {
+            deducted = deductAccountHours(user, now, deductNow);
         }
         userMapper.updateById(user);
 
@@ -237,14 +281,14 @@ public class ClientUnbindService {
     }
 
     /** 从账号有效期与名下卡上各扣 hours；返回实际扣除的小时数（0 表示没有可扣的时长） */
-    private int deductAccountHours(ClientUser user, LocalDateTime now) {
+    private int deductAccountHours(ClientUser user, LocalDateTime now, int hours) {
         boolean any = false;
         if (user.getExpireTime() != null) {
-            LocalDateTime after = user.getExpireTime().minusHours(deductHours);
+            LocalDateTime after = user.getExpireTime().minusHours(hours);
             user.setExpireTime(after.isBefore(now) ? now : after);
             any = true;
         }
-        return any ? deductHours : 0;
+        return any ? hours : 0;
     }
 
     private void log(Long userId, String username, String hwid, String ip,

@@ -44,6 +44,8 @@ public class ClientAuthService {
     private final ClientMetaService meta;
     private final ClientRateLimiter limiter;
     private final ClientDeviceService deviceService;
+    private final com.neptune.auth.mapper.SystemSettingMapper settingMapper;
+    private final com.neptune.auth.mapper.AgentCardTypeMapper cardTypeMapper;
     private final boolean trustEnabled;
     private final int trustMinScore;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
@@ -59,6 +61,8 @@ public class ClientAuthService {
                              ClientMetaService meta,
                              ClientRateLimiter limiter,
                              ClientDeviceService deviceService,
+                             com.neptune.auth.mapper.SystemSettingMapper settingMapper,
+                             com.neptune.auth.mapper.AgentCardTypeMapper cardTypeMapper,
                              @Value("${neptune.auth.client-session-ttl-seconds:300}") long ttlSeconds,
                              @Value("${neptune.auth.trust.enabled:false}") boolean trustEnabled,
                              @Value("${neptune.auth.trust.min-score:60}") int trustMinScore) {
@@ -70,6 +74,8 @@ public class ClientAuthService {
         this.meta = meta;
         this.limiter = limiter;
         this.deviceService = deviceService;
+        this.settingMapper = settingMapper;
+        this.cardTypeMapper = cardTypeMapper;
         this.ttlSeconds = Math.max(60, ttlSeconds);
         this.trustEnabled = trustEnabled;
         this.trustMinScore = trustMinScore;
@@ -120,6 +126,15 @@ public class ClientAuthService {
         out.put("username", u.getUsername());
         out.put("machine_code", u.getMachineCode());
 
+        // 注册赠送：管理端配置了「注册赠送卡密类型」就自动发一张对应的卡并直接激活
+        if (card == null || card.isBlank()) {
+            Long giftType = giftCardTypeId();
+            if (giftType != null && giftType > 0) {
+                giftRegisterCard(u, giftType, machine);
+                out.put("gift_card_type", giftType);
+            }
+        }
+
         // 注册即充值：带卡密时顺便把天数充进账号
         if (card != null && !card.isBlank()) {
             Map<String, Object> recharge = rechargeService.recharge(u, card, machine, ip);
@@ -130,6 +145,68 @@ public class ClientAuthService {
         return out;
     }
 
+    // ══ 注册赠送卡密 ══════════════════════════════════════════════
+
+    /** 管理端配置的注册赠送卡密类型；未配置返回 null */
+    private Long giftCardTypeId() {
+        try {
+            com.neptune.auth.domain.entity.SystemSetting row = settingMapper.selectOne(
+                    new LambdaQueryWrapper<com.neptune.auth.domain.entity.SystemSetting>()
+                            .eq(com.neptune.auth.domain.entity.SystemSetting::getKeyName,
+                                "auth_register_gift_card_type"));
+            if (row == null || row.getKeyValue() == null || row.getKeyValue().isBlank()) return null;
+            long id = Long.parseLong(row.getKeyValue().trim());
+            return id > 0 ? id : null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /**
+     * 注册赠送：给新账号发一张指定类型的卡密并直接激活。
+     * 发的是真卡密（能在卡密管理里看到），所以之后可以批量作废 / 扣时间 / 恢复。
+     */
+    private void giftRegisterCard(ClientUser u, Long typeId, String machine) {
+        com.neptune.auth.domain.entity.AgentCardType type =
+                cardTypeMapper.selectById(typeId);
+        if (type == null || type.getEnabled() == null || type.getEnabled() != 1) return;
+        LocalDateTime now = LocalDateTime.now();
+        int days = type.getDurationDays() == null ? 0 : type.getDurationDays();
+        LocalDateTime expire = now.plusDays(Math.max(1, days));
+
+        com.neptune.auth.domain.entity.AgentCard c = new com.neptune.auth.domain.entity.AgentCard();
+        c.setCardTypeId(typeId);
+        c.setAgentId(1L);   // 归属作者端
+        c.setUserId(u.getId());
+        c.setCode(giftCode());
+        c.setStatus("activated");
+        c.setBatchId("REG-GIFT");
+        c.setDurationDays(days);
+        c.setUnitPrice(type.getUnitPrice());
+        c.setPointsCost(java.math.BigDecimal.ZERO);
+        c.setActivatedTime(now);
+        c.setExpireTime(expire);
+        c.setMachineCode(machine);
+        c.setRedeemedCount(1);
+        c.setLastRedeemTime(now);
+        c.setDeleted(0);
+        c.setCreateBy("register-gift");
+        c.setUpdateBy("register-gift");
+        cardMapper.insert(c);
+
+        u.setExpireTime(expire);
+        userMapper.updateById(u);
+
+        cardLog.log("gift", "client", c.getId(), c.getCode(), u.getId(), u.getUsername(),
+                u.getRegisterIp(), machine, null, null,
+                "注册赠送 " + days + " 天（类型 " + type.getName() + "）", true);
+    }
+
+    /** 赠送卡号：GIFT-16 位十六进制，够用且一眼能看出是赠送 */
+    private String giftCode() {
+        String hex = java.util.UUID.randomUUID().toString().replace("-", "");
+        return "GIFT-" + hex.substring(0, 16).toUpperCase();
+    }
     // ══ 登录 ═══════════════════════════════════════════════════════
 
     @Transactional
@@ -431,6 +508,8 @@ public class ClientAuthService {
             s.setKicked(1);
             s.setKickReason(reason == null || reason.isBlank() ? "主动退出" : reason);
             security.kick(s.getId(), s.getKickReason());
+            // 主动退出 → 立刻离线（否则管理端还要显示在线最多 90 秒）
+            security.markOffline(s.getUserId());
             cardLog.log("logout", "client", null, null, s.getUserId(), s.getUsername(),
                     s.getIp(), s.getHwid(), null, null, s.getKickReason(), true);
         }

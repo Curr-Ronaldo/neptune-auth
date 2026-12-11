@@ -266,7 +266,8 @@ public class AdminUserService {
         ClientUser u = new ClientUser();
         u.setUsername(name);
         u.setPassword(encoder.encode(password));
-        u.setMachineCode(machineCode == null ? "" : machineCode.trim());
+        // 机器码全程由客户端自动绑定，管理端不允许手动填写
+        u.setMachineCode("");
         u.setStatus("active");
         u.setEnabled(1);
         u.setRemark(remark);
@@ -375,8 +376,12 @@ public class AdminUserService {
         }
 
         // 空字符串表示解绑
-        if (machineCode != null) {
-            u.setMachineCode(machineCode.trim());
+        if (machineCode != null && !machineCode.isBlank()) {
+            throw new BusinessException("机器码由客户端首次登录自动绑定，不能手动填写；如需换机请点「解绑」");
+        }
+        if (machineCode != null && machineCode.isBlank()) {
+            // 允许清空：等价于解绑全部设备
+            u.setMachineCode(null);
         }
 
         if (status != null && !status.isBlank()) {
@@ -455,7 +460,8 @@ public class AdminUserService {
     /** 换绑 / 清空机器码 */
     public Map<String, Object> rebind(Long id, String machineCode) {
         ClientUser u = mustGet(id);
-        u.setMachineCode(machineCode == null ? "" : machineCode.trim());
+        // 机器码全程由客户端自动绑定，管理端不允许手动填写
+        u.setMachineCode("");
         userMapper.updateById(u);
         return Map.of("ok", true, "machine_code", u.getMachineCode());
     }

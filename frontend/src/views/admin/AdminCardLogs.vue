@@ -2,6 +2,15 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { adminApi } from '../../api/admin'
+import { copyWithToast } from '../../utils/clipboard'
+
+/** 机器码太长：前 12 + … + 后 6，完整值放 title / 复制 */
+function hwidShort(v?: string) {
+  const s = (v || '').trim()
+  if (!s) return ''
+  if (s.length <= 20) return s
+  return s.slice(0, 12) + '…' + s.slice(-6)
+}
 
 interface LogRow {
   id: number
@@ -305,7 +314,17 @@ onMounted(() => load())
             </td>
             <td><span class="a-code-sm">{{ txt(l.ip) }}</span></td>
             <td>
-              <span v-if="l.machine_code" class="a-code-sm" :title="l.machine_code">{{ l.machine_code }}</span>
+              <span v-if="l.machine_code" class="hwid-cell">
+                <span class="a-code-sm" :title="l.machine_code">{{ hwidShort(l.machine_code) }}</span>
+                <button class="hwid-copy" title="复制完整机器码"
+                        @click.stop="copyWithToast(l.machine_code!, '已复制机器码')">
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                       stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="9" width="12" height="12" rx="2" />
+                    <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+                  </svg>
+                </button>
+              </span>
               <span v-else class="a-text-xs">—</span>
             </td>
             <td>
@@ -576,3 +595,21 @@ onMounted(() => load())
   letter-spacing: 0;
 }
 </style>
+
+/* 机器码：截断显示 + 复制按钮 */
+.hwid-cell { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
+.hwid-cell .a-code-sm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hwid-copy {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--border-subtle, #e3e3e3);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-tertiary, #999);
+  cursor: pointer;
+}
+.hwid-copy:hover { border-color: var(--accent, #d71345); color: var(--accent, #d71345); }

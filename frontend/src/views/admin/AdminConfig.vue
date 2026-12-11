@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { adminApi } from '../../api/admin'
+import { api } from '../../api'
 
 /* ═══════════════════════════════════════════════════════════════
    配置 · Codex 风格
@@ -26,11 +27,19 @@ const error = ref('')
 const origin = ref<Record<string, any>>({})
 const form = ref<Record<string, any>>({})
 
+/** 注册赠送用：可选的卡密类型 */
+interface GiftType {
+  id: number
+  name: string
+  duration_days: number
+}
+const cardTypes = ref<GiftType[]>([])
+
 const unbindKeys = ['unbind_self_service', 'unbind_deduct_hours']
 const authKeys = [
   'auth_bind_machine',
   'auth_bind_ip',
-  'auth_trial_hours',
+  'auth_register_gift_card_type',
   'auth_max_devices',
   'auth_change_pwd_mode',
   'auth_heartbeat_interval',
@@ -46,6 +55,18 @@ const dirty = computed(() =>
 
 function toBool(v: any) {
   return v === true || v === 1 || v === '1' || v === 'true'
+}
+
+/** 注册赠送下拉用：只列启用的卡密类型 */
+async function loadCardTypes() {
+  try {
+    const r = await api.get<{ items: any[] }>('/card-types')
+    cardTypes.value = (r.items || [])
+      .filter((x) => x.enabled === 1)
+      .map((x) => ({ id: x.id, name: x.name, duration_days: x.duration_days }))
+  } catch {
+    cardTypes.value = []
+  }
 }
 
 async function load() {
@@ -86,7 +107,9 @@ function reset() {
   form.value = { ...origin.value }
 }
 
-onMounted(load)
+onMounted(async () => {
+  await Promise.all([load(), loadCardTypes()])
+})
 </script>
 
 <template>
@@ -217,11 +240,18 @@ onMounted(load)
 
           <div class="field">
             <div class="field-col">
-              <label class="field-label">试用期</label>
-              <p class="field-hint">新注册账号自动获得的免费时长，0 表示无试用。适合拉新体验。</p>
+              <label class="field-label">注册赠送卡密类型</label>
+              <p class="field-hint">
+                新账号注册成功后，自动发一张该类型的卡密并直接激活（在「卡密管理」里能看到这张卡）。
+                选「不赠送」则注册后没有时长，必须先充值才能登录。
+              </p>
               <div class="input-line">
-                <input v-model="form.auth_trial_hours" class="input" type="number" min="0" />
-                <span class="input-suffix">小时</span>
+                <select v-model="form.auth_register_gift_card_type" class="input">
+                  <option value="0">不赠送</option>
+                  <option v-for="t in cardTypes" :key="t.id" :value="String(t.id)">
+                    {{ t.name }}（{{ t.duration_days }} 天）
+                  </option>
+                </select>
               </div>
             </div>
           </div>

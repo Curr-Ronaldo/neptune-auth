@@ -1,6 +1,7 @@
 package com.neptune.auth.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.neptune.auth.common.BusinessException;
 import com.neptune.auth.domain.entity.ClientBan;
 import com.neptune.auth.domain.entity.ClientLoginLog;
@@ -240,7 +241,21 @@ public class ClientSecurityService {
             s.setKickReason(reason == null || reason.isBlank() ? "管理员踢下线" : reason);
             sessionMapper.updateById(s);
         }
+        markOffline(userId);
         return Map.of("ok", true, "kicked", list.size());
+    }
+
+    /**
+     * 立刻标记离线：清掉 last_heartbeat。
+     * 管理端"在线"是按 last_heartbeat 90 秒内算的，不清掉的话退出后还会显示在线最多 90 秒。
+     * updateById 会跳过 null 字段，所以必须用 LambdaUpdateWrapper 显式 set null。
+     */
+    @Transactional
+    public void markOffline(Long userId) {
+        if (userId == null) return;
+        userMapper.update(null, new LambdaUpdateWrapper<ClientUser>()
+                .eq(ClientUser::getId, userId)
+                .set(ClientUser::getLastHeartbeat, null));
     }
 
     /** 创建会话（客户端登录成功后调用） */

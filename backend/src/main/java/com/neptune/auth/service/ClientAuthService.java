@@ -178,7 +178,7 @@ public class ClientAuthService {
         c.setCardTypeId(typeId);
         c.setAgentId(1L);   // 归属作者端
         c.setUserId(u.getId());
-        c.setCode(giftCode());
+        c.setCode(giftCode(type));
         c.setStatus("activated");
         c.setBatchId("REG-GIFT");
         c.setDurationDays(days);
@@ -202,10 +202,12 @@ public class ClientAuthService {
                 "注册赠送 " + days + " 天（类型 " + type.getName() + "）", true);
     }
 
-    /** 赠送卡号：GIFT-16 位十六进制，够用且一眼能看出是赠送 */
-    private String giftCode() {
+    /** 赠送卡号：与正常生成的卡密同格式 —— <卡密类型前缀>-<32 位十六进制> */
+    private String giftCode(com.neptune.auth.domain.entity.AgentCardType type) {
+        String prefix = type == null || type.getPrefix() == null || type.getPrefix().isBlank()
+                ? "GIFT" : type.getPrefix().trim();
         String hex = java.util.UUID.randomUUID().toString().replace("-", "");
-        return "GIFT-" + hex.substring(0, 16).toUpperCase();
+        return prefix + "-" + hex.toUpperCase();
     }
     // ══ 登录 ═══════════════════════════════════════════════════════
 

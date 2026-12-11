@@ -2,10 +2,12 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import router from './router'
 import { setUnauthorizedHandler, clearToken } from './api'
+import './styles/fonts.css'
 import './styles/tokens.css'
 import './styles/components.css'
 import './styles/trend-chart.css'
 import './styles/admin-ui.css'
+import './styles/logs-ui.css'
 
 const app = createApp(App)
 

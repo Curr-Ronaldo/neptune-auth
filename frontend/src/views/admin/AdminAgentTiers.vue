@@ -25,6 +25,49 @@ const DEFAULT_TIERS: TierRow[] = [
 
 const tiers = ref<TierRow[]>([])
 const basePrice = ref(0)
+/** 当前编辑的代理线：0 = 平台默认，>0 = 某个总代理自己的线 */
+const lineRoot = ref(0)
+interface PriceLine { root_id: number; name: string; base_unit_price: number; is_platform?: boolean }
+const lines = ref<PriceLine[]>([])
+const platformPrice = ref(0)
+const lineSaving = ref(false)
+
+async function loadLines() {
+  try {
+    const r = await adminApi.get<any>('/agent-tiers/lines')
+    lines.value = r.items || []
+    platformPrice.value = Number(r.platform_base_unit_price || 0)
+  } catch {
+    lines.value = []
+  }
+}
+
+/** 改某条线的基准单价（后端会拒绝低于平台价） */
+async function saveLinePrice(value: number) {
+  if (!lineRoot.value) {
+    alertDialog('平台默认线请在「平台基准单价」页调整')
+    return
+  }
+  lineSaving.value = true
+  try {
+    await adminApi.post('/agent-tiers/lines/price', {
+      root_id: lineRoot.value,
+      base_unit_price: String(value),
+    })
+    await loadLines()
+    await load()
+  } catch (e: any) {
+    alertDialog(e?.message || '保存失败')
+  } finally {
+    lineSaving.value = false
+  }
+}
+
+/** 切换代理线：重新读取该线的档次与基准价 */
+async function switchLine() {
+  await load()
+}
+
 const loading = ref(true)
 const saving = ref(false)
 const error = ref('')
@@ -93,7 +136,7 @@ async function load() {
   try {
     let rows: TierRow[] = []
     try {
-      const r = await adminApi.get<any>('/agent-tiers')
+      const r = await adminApi.get<any>(`/agent-tiers?root_id=${lineRoot.value}`)
       rows = r.items || r || []
     } catch { rows = [] }
     tiers.value = (rows.length ? rows : DEFAULT_TIERS.map((t) => ({ ...t })))
@@ -107,8 +150,11 @@ async function load() {
       }
     } catch { /* 忽略 */ }
 
+    // 平台价作为下限参考；当前线有专属价就用专属价
     const p = await adminApi.get<any>('/pricing')
-    basePrice.value = Number(p.base_price || 0)
+    platformPrice.value = Number(p.base_price || 0)
+    const line = lines.value.find((x) => x.root_id === lineRoot.value)
+    basePrice.value = line ? Number(line.base_unit_price) : Number(p.base_price || 0)
   } catch (e: any) {
     error.value = e?.message || '读取失败'
   } finally {
@@ -159,6 +205,7 @@ async function confirmSave() {
   saving.value = true
   try {
     await adminApi.post('/agent-tiers', {
+      root_id: lineRoot.value,
       level: form.value.level,
       name: form.value.name.trim(),
       code: form.value.code.trim(),
@@ -190,7 +237,7 @@ async function confirmDelete() {
   if (!t) return
   saving.value = true
   try {
-    await adminApi.post('/agent-tiers/delete', { id: t.id, level: t.level })
+    await adminApi.post('/agent-tiers/delete', { id: t.id, level: t.level, root_id: lineRoot.value })
     showDelete.value = false
     deleteTarget.value = null
     await load()
@@ -210,7 +257,11 @@ function onKeydown(e: KeyboardEvent) {
   if (showDelete.value) { showDelete.value = false; return }
   if (showDialog.value) { showDialog.value = false }
 }
-onMounted(() => { load(); document.addEventListener('keydown', onKeydown) })
+onMounted(async () => {
+  await loadLines()
+  await load()
+  document.addEventListener('keydown', onKeydown)
+})
 onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 </script>
 
@@ -221,7 +272,10 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
       <div>
         <h1 class="page-title">代理等级</h1>
         <p class="page-desc">
-          等级越高折扣越低 · 累计充值达到门槛自动升档 · 基准单价 {{ price(basePrice) }}/小时
+          等级越高折扣越低 · 累计充值达到门槛自动升档 · 当前线基准单价 {{ price(basePrice) }}/小时
+          <span v-if="lineRoot" class="line-note">
+            （平台价 {{ price(platformPrice) }}，只能等于或高于平台价）
+          </span>
         </p>
       </div>
       <button class="btn btn-primary btn-sm" @click="openCreate">
@@ -235,6 +289,32 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
     </div>
 
     <div v-if="error" class="err-note a-rise">{{ error }}</div>
+
+    <!-- 代理线选择：平台默认 / 每个总代理一条 -->
+    <section class="line-bar a-rise">
+      <label class="line-label">代理线</label>
+      <select v-model.number="lineRoot" class="line-select" @change="switchLine">
+        <option v-for="ln in lines" :key="ln.root_id" :value="ln.root_id">
+          {{ ln.name }}{{ ln.is_platform ? '' : '（¥' + Number(ln.base_unit_price).toFixed(4) + '/小时）' }}
+        </option>
+      </select>
+      <template v-if="lineRoot">
+        <label class="line-label">该线基准单价</label>
+        <input
+          class="line-input"
+          type="number"
+          step="0.0001"
+          min="0"
+          :value="basePrice"
+          :disabled="lineSaving"
+          @change="saveLinePrice(Number(($event.target as HTMLInputElement).value))"
+        />
+        <span class="line-unit">元/小时</span>
+      </template>
+      <span class="line-hint">
+        总代理可以自己定价卖给下级，但不得低于平台价 {{ price(platformPrice) }}/小时；此处改动只影响这条线。
+      </span>
+    </section>
 
     <!-- 档位表（只读） -->
     <section class="panel a-rise">
@@ -828,3 +908,29 @@ select.input { cursor: pointer; }
   .row-2 { grid-template-columns: 1fr; }
 }
 </style>
+/* 代理线选择条 */
+.line-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  background: var(--a-surface, #fff);
+  border: 1px solid var(--a-line, #e5e5e5);
+  border-radius: var(--radius-card, 10px);
+}
+.line-label { font-size: 12.5px; color: var(--a-ink-3, #666); }
+.line-select, .line-input {
+  height: 30px;
+  padding: 0 8px;
+  font-size: 12.5px;
+  border: 1px solid var(--a-line, #e5e5e5);
+  border-radius: 6px;
+  background: #fff;
+  color: var(--a-ink, #18181b);
+}
+.line-input { width: 110px; }
+.line-unit { font-size: 12px; color: var(--a-ink-4, #999); }
+.line-hint { font-size: 11.5px; color: var(--a-ink-4, #999); }
+.line-note { color: var(--a-ink-4, #999); }

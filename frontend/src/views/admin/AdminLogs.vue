@@ -316,7 +316,7 @@ onMounted(load)
       </div>
     </header>
 
-    <div class="log-tabs">
+    <div v-if="type === 'card' || type === 'pin'" class="log-tabs">
       <button
         class="log-tab"
         :class="{ on: type === 'card' }"
@@ -331,22 +331,34 @@ onMounted(load)
     <section class="filter-card a-rise">
       <div class="fc-row">
         <div class="fc-field is-grow">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
+               style="color: var(--a-ink-4); flex: none">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
           <input v-model="keyword" class="fc-input" placeholder="关键字搜索" @keyup.enter="search" />
         </div>
-        <div v-if="meta.filters" class="fc-field is-mid">
-          <select v-model="filter" class="fc-input" @change="search">
+        <div v-if="meta.filters" class="fc-field is-mid is-sel">
+          <select v-model="filter" class="fc-select" @change="search">
             <option value="">全部{{ meta.filters.label }}</option>
             <option v-for="o in meta.filters.options" :key="o.v" :value="o.v">{{ o.n }}</option>
           </select>
+          <svg class="fc-chevron" width="10" height="10" viewBox="0 0 24 24" fill="none"
+               stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
+               stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
         </div>
-        <button class="btn btn-primary btn-sm" @click="search">
-          <span class="plus-circle">
-            <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                 stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14" /></svg>
-          </span>
+        <button class="a-btn is-primary is-sm" @click="search">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+          </svg>
           查询
         </button>
+        <button class="a-btn is-ghost is-sm" @click="keyword = ''; filter = ''; search()">重置</button>
       </div>
+      <p class="fc-hint">此处为服务端实际操作日志；直接关闭程序或断网不会产生精确退出记录。</p>
     </section>
 
     <div v-if="error" class="err-note">{{ error }}</div>

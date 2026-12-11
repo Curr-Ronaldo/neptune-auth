@@ -68,7 +68,7 @@ public class ClientRechargeService {
             throw new BusinessException("账号不存在", 401);
         }
         if (code == null || code.isBlank()) {
-            throw new BusinessException("卡密不能为空");
+            throw new BusinessException("请输入卡密");
         }
         String normalized = code.trim().toUpperCase(Locale.ROOT);
         String machine = machineCode == null ? "" : machineCode.trim();
@@ -76,10 +76,10 @@ public class ClientRechargeService {
         AgentCard card = cardMapper.selectOne(
                 new LambdaQueryWrapper<AgentCard>().eq(AgentCard::getCode, normalized));
         if (card == null) {
-            writeOrder(null, normalized, "", 0L, 0L, machine, ip, "fail", "卡密不存在");
+            writeOrder(null, normalized, "", 0L, 0L, machine, ip, "fail", "该卡密不存在，请核对后重试");
             cardLog.log("recharge", "client", null, normalized, user.getId(), user.getUsername(),
-                    ip, machine, null, null, "卡密不存在", false);
-            throw new BusinessException("卡密不存在");
+                    ip, machine, null, null, "该卡密不存在，请核对后重试", false);
+            throw new BusinessException("该卡密不存在，请核对后重试");
         }
 
         AgentCardType type = cardTypeMapper.selectById(card.getCardTypeId());
@@ -87,10 +87,10 @@ public class ClientRechargeService {
 
         // 1. 状态：作废 / 过期
         if ("disabled".equals(card.getStatus())) {
-            fail(card, user, normalized, typeName, machine, ip, "卡密已作废");
+            fail(card, user, normalized, typeName, machine, ip, "该卡密已被作废，无法使用");
         }
         if ("expired".equals(card.getStatus())) {
-            fail(card, user, normalized, typeName, machine, ip, "卡密已过期");
+            fail(card, user, normalized, typeName, machine, ip, "该卡密已过期，请更换新卡");
         }
 
         // 2. 已被别人吃掉
@@ -98,7 +98,7 @@ public class ClientRechargeService {
             fail(card, user, normalized, typeName, machine, ip, "该卡密已充值到其他账号");
         }
         if (card.getUserId() != null && card.getUserId().equals(user.getId())) {
-            fail(card, user, normalized, typeName, machine, ip, "该卡密已充过账，不能重复充值");
+            fail(card, user, normalized, typeName, machine, ip, "该卡密已被充值，请勿重复使用");
         }
 
         // 3. 只允许未激活的卡

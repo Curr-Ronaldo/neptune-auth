@@ -1,0 +1,120 @@
+/* ============================================================================
+ * logs-ui.css —— 日志类页面共用的筛选卡片样式（全局）
+ *
+ * 之前这些类只写在 AdminCardLogs.vue 的 <style scoped> 里，
+ * 同一个通用日志页（AdminLogs.vue，覆盖系统/代理/卡密/备份等）拿不到样式，
+ * 于是 <input>/<select>/<button> 退化成浏览器默认控件。这里统一提到全局。
+ * ========================================================================== */
+
+.filter-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  margin-bottom: 14px;
+  background: var(--a-surface);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-card);
+}
+
+.fc-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.fc-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-control);
+  background: var(--a-surface);
+  transition: border-color var(--a-dur-1) var(--a-ease),
+              box-shadow var(--a-dur-1) var(--a-ease);
+}
+.fc-field:focus-within {
+  border-color: var(--a-ink-4);
+  box-shadow: 0 0 0 3px rgba(24, 24, 27, 0.05);
+}
+.fc-field.is-grow { flex: 1 1 320px; }
+.fc-field.is-mid { flex: 1 1 220px; }
+.fc-field.is-sel { flex: 0 0 auto; min-width: 148px; position: relative; }
+
+.fc-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 12.5px;
+  color: var(--a-ink);
+}
+.fc-input::placeholder { color: var(--a-ink-4); }
+
+.fc-select {
+  flex: 1;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 12.5px;
+  color: var(--a-ink);
+  cursor: pointer;
+  appearance: none;
+  padding-right: 14px;
+}
+
+.fc-chevron {
+  position: absolute;
+  right: 10px;
+  color: var(--a-ink-4);
+  pointer-events: none;
+}
+
+/* 日期区间 */
+.fc-date {
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 12.5px;
+  color: var(--a-ink);
+}
+.fc-sep { color: var(--a-ink-4); font-size: 12px; }
+
+/* 筛选区下方说明文字 */
+.fc-hint { margin: 0; font-size: var(--fs-xs, 11.5px); color: var(--a-ink-4); line-height: 1.6; }
+
+/* 日志页签（卡密日志 / 证书 Pin） */
+.log-tabs { display: flex; gap: 6px; margin: 10px 0 4px; }
+.log-tab {
+  height: 28px;
+  padding: 0 12px;
+  font-size: var(--fs-sm);
+  border: 1px solid var(--a-line);
+  border-radius: var(--radius-small);
+  background: var(--a-surface);
+  color: var(--a-ink-3);
+  cursor: pointer;
+  transition: background var(--a-dur-1) var(--a-ease), color var(--a-dur-1) var(--a-ease);
+}
+.log-tab:hover { background: var(--bg-hover); color: var(--a-ink); }
+.log-tab.on {
+  background: #12b76a;
+  border-color: #12b76a;
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(18, 183, 106, 0.28);
+}
+
+/* 错误提示 */
+.err-note {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  font-size: var(--fs-sm);
+  color: #b42318;
+  background: #fef3f2;
+  border: 1px solid #fecdca;
+  border-radius: var(--radius-small);
+}

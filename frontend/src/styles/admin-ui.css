@@ -861,3 +861,74 @@
   .a-icon-btn:active { transform: none; }
   .a-skeleton { animation: none; }
 }
+
+/* ══════════════════════════════════════════════════════════════
+   全站表格统一：以「用户管理」的 .a-table 为唯一基准
+   （其它页面自建的 .table/.cfg-table/.lg-table/.rc-table/.st-table 全部对齐）
+   基准值：11.5px / 行高 1.7 / 表头 500 三级灰 / 单元格二级灰
+   ══════════════════════════════════════════════════════════════ */
+.admin-page :is(.table, .cfg-table, .lg-table, .rc-table, .st-table) {
+  font-size: var(--fs-small);
+  line-height: 1.7;
+  letter-spacing: 0;
+}
+
+.admin-page :is(.table, .cfg-table, .lg-table, .rc-table, .st-table) thead th {
+  height: 36px;
+  padding: 0 12px;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-tertiary);
+  background: var(--bg-layout);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.admin-page :is(.table, .cfg-table, .lg-table, .rc-table, .st-table) tbody td {
+  height: 42px;
+  padding: 0 12px;
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--a-line-faint);
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.admin-page :is(.table, .cfg-table, .lg-table, .rc-table, .st-table) tbody tr:last-child td {
+  border-bottom: none;
+}
+
+/* 表头/单元格首尾留白对齐用户管理 */
+.admin-page :is(.table, .cfg-table, .lg-table, .rc-table, .st-table) thead th:first-child,
+.admin-page :is(.table, .cfg-table, .lg-table, .rc-table, .st-table) tbody td:first-child {
+  padding-left: 18px;
+}
+.admin-page :is(.table, .cfg-table, .lg-table, .rc-table, .st-table) thead th:last-child,
+.admin-page :is(.table, .cfg-table, .lg-table, .rc-table, .st-table) tbody td:last-child {
+  padding-right: 18px;
+}
+
+/* 等宽信息（机器码 / 时间 / 卡号）：统一小一号 + 三级灰 */
+.admin-page :is(.table, .cfg-table, .lg-table, .rc-table, .st-table) :is(.mono, .time, .time-cell, .a-code-sm, code) {
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  color: var(--text-tertiary);
+  letter-spacing: 0;
+}
+
+/* 数字列：等宽 + 次要灰（保留层级，不再纯黑） */
+.admin-page :is(.table, .cfg-table, .lg-table, .rc-table, .st-table) :is(.num, .tnum) {
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 需要强调的（如余额）仍可加 .strong */
+.admin-page :is(.table, .cfg-table, .lg-table, .rc-table, .st-table) .strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}

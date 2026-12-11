@@ -1,0 +1,43 @@
+/* ============================================================================
+ * fonts.css —— 自托管字体（随站点一起打包，用户无需安装）
+ *
+ * 文件位置：frontend/public/fonts/ → 构建后随 dist 一起发布
+ *   harmony-sans-sc-{400,500,700}.woff2   HarmonyOS Sans SC（中文界面）
+ *   geist-mono-var.woff2                  Geist Mono 可变字重（卡密/机器码/数字）
+ *
+ * 对齐正版：
+ *   --lobe-font-family      → HarmonyOS Sans
+ *   --lobe-font-family-code → Geist Mono
+ * ========================================================================== */
+
+/* ── HarmonyOS Sans SC ─────────────────────────────────────────────────── */
+@font-face {
+  font-family: "HarmonyOS Sans SC";
+  src: url("/fonts/harmony-sans-sc-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "HarmonyOS Sans SC";
+  src: url("/fonts/harmony-sans-sc-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "HarmonyOS Sans SC";
+  src: url("/fonts/harmony-sans-sc-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* ── Geist Mono（可变字重 100–900）──────────────────────────────────────── */
+@font-face {
+  font-family: "Geist Mono";
+  src: url("/fonts/geist-mono-var.woff2") format("woff2-variations");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}

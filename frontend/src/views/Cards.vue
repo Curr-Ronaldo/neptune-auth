@@ -1271,9 +1271,14 @@ onBeforeUnmount(() => {
 }
 
 .code {
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: -0.1px;
+  /* 与正版一致：等宽数字 + cv01 字形 + tnum，卡密每位对齐 */
+  font-feature-settings: var(--font-mono-feature);
+  font-variant-numeric: tabular-nums;
+  font-optical-sizing: auto;
+  letter-spacing: 0.01em;
   color: var(--text-primary);
   word-break: break-all;
 }

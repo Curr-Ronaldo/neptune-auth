@@ -17,6 +17,8 @@ public class AgentTier {
 
     @TableId(type = IdType.AUTO)
     private Long id;
+    /** 所属总代理线：0 = 平台默认档 */
+    private Long rootAgentId;
 
     /** 等级序号，1 = 最低 */
     private Integer level;
@@ -43,6 +45,8 @@ public class AgentTier {
     private LocalDateTime updateTime;
 
     public Long getId() { return id; }
+    public Long getRootAgentId() { return rootAgentId; }
+    public void setRootAgentId(Long rootAgentId) { this.rootAgentId = rootAgentId; }
     public void setId(Long id) { this.id = id; }
 
     public Integer getLevel() { return level; }

@@ -1,5 +1,6 @@
 package com.neptune.auth.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.neptune.auth.domain.entity.Agent;
 import com.neptune.auth.domain.entity.AgentTier;
@@ -52,8 +53,16 @@ public class AgentTierService {
 
     /** 全部档位，按等级升序 */
     public List<Map<String, Object>> list() {
+        return list(0L);
+    }
+
+    /** 按线列出等级：rootAgentId=0 是平台默认档，>0 是某个总代理自己的档 */
+    public List<Map<String, Object>> list(Long rootAgentId) {
+        final long line = rootAgentId == null ? 0L : rootAgentId;
         List<AgentTier> rows = tierMapper.selectList(
-                new QueryWrapper<AgentTier>().orderByAsc("level"));
+                new LambdaQueryWrapper<AgentTier>()
+                        .eq(AgentTier::getRootAgentId, line)
+                        .orderByAsc(AgentTier::getLevel));
 
         // 统计每档有多少代理（按折扣值匹配）
         List<Agent> agents = agentMapper.selectList(null);
@@ -73,8 +82,15 @@ public class AgentTierService {
     /** 全量保存（按 level upsert） */
     @Transactional
     public List<Map<String, Object>> saveAll(List<Map<String, Object>> items) {
+        return saveAll(items, 0L);
+    }
+
+    /** 按线保存等级：rootAgentId=0 写平台默认档，>0 写该总代理自己的档 */
+    @Transactional
+    public List<Map<String, Object>> saveAll(List<Map<String, Object>> items, Long rootAgentId) {
+        final long line = rootAgentId == null ? 0L : rootAgentId;
         if (items == null || items.isEmpty()) {
-            return list();
+            return list(line);
         }
         for (Map<String, Object> it : items) {
             Integer level = toInt(it.get("level"));
@@ -82,9 +98,12 @@ public class AgentTierService {
                 continue;
             }
             AgentTier existing = tierMapper.selectOne(
-                    new QueryWrapper<AgentTier>().eq("level", level));
+                    new QueryWrapper<AgentTier>()
+                            .eq("root_agent_id", line)
+                            .eq("level", level));
 
             AgentTier t = existing != null ? existing : new AgentTier();
+            t.setRootAgentId(line);
             t.setLevel(level);
             t.setName(str(it.get("name")));
             t.setCode(str(it.get("code")));
@@ -106,7 +125,7 @@ public class AgentTierService {
                 tierMapper.insert(t);
             }
         }
-        return list();
+        return list(line);
     }
 
     /** 删除档位（按 id 或 level） */

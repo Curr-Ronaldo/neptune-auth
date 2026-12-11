@@ -49,6 +49,7 @@ public class CardService {
     private final AgentLedgerMapper ledgerMapper;
     private final LogService logService;
     private final PlatformPricingLogMapper pricingLogMapper;
+    private final PricingScopeService pricingScope;
 
     public CardService(AgentMapper agentMapper,
                        AgentCardTypeMapper cardTypeMapper,
@@ -56,7 +57,8 @@ public class CardService {
                        AgentGenerateBatchMapper batchMapper,
                        AgentLedgerMapper ledgerMapper,
                        LogService logService,
-                       PlatformPricingLogMapper pricingLogMapper) {
+                       PlatformPricingLogMapper pricingLogMapper,
+                       PricingScopeService pricingScope) {
         this.agentMapper = agentMapper;
         this.cardTypeMapper = cardTypeMapper;
         this.cardMapper = cardMapper;
@@ -64,6 +66,16 @@ public class CardService {
         this.ledgerMapper = ledgerMapper;
         this.logService = logService;
         this.pricingLogMapper = pricingLogMapper;
+        this.pricingScope = pricingScope;
+    }
+
+    /** 该代理所属线的基准单价（总代理线优先，否则平台价） */
+    private BigDecimal currentBasePrice(Long agentId) {
+        if (pricingScope != null && agentId != null) {
+            BigDecimal line = pricingScope.basePriceFor(agentId);
+            if (line != null && line.compareTo(BigDecimal.ZERO) > 0) return line;
+        }
+        return currentBasePrice();
     }
 
     /** 当前平台基准单价（元/小时）：取最近一条定价日志，兜底 0.7143 */
@@ -520,7 +532,7 @@ public class CardService {
         LocalDateTime now = LocalDateTime.now();
         BigDecimal discount = agent.getDiscount() == null ? BigDecimal.ONE : agent.getDiscount();
         // 恢复时的计费单价：当前平台基准价 × 代理折扣（生成时用的是卡种单价快照，两者可能不同）
-        BigDecimal resumeUnitPrice = currentBasePrice().multiply(discount)
+        BigDecimal resumeUnitPrice = currentBasePrice(agentId).multiply(discount)
                 .setScale(4, RoundingMode.HALF_UP);
 
         for (AgentCard c : cards) {

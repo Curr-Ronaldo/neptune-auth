@@ -1,13 +1,14 @@
 @echo off
-chcp 65001 >nul
 setlocal EnableDelayedExpansion
 cd /d "%~dp0"
 
 REM ============================================================
-REM  Neptune éªŒè¯ç³»ç»Ÿ â€”â€” ä¸€é”®å‘å¸ƒï¼ˆåŒå‡»å³ç”¨ï¼‰
-REM  ç›´æ¥å¸¦å‚æ•°ä¹Ÿè¡Œï¼šdeploy.bat app / deploy.bat panel / deploy.bat rollback ...
+REM  Neptune ÑéÖ¤ÏµÍ³ ¡ª¡ª Ò»¼ü·¢²¼£¨Ë«»÷¼´ÓÃ£©
+REM  ×¢Òâ£º±¾ÎÄ¼ş±ØĞë±£´æÎª GBK/ANSI ±àÂë£¬·ñÔò cmd ÖĞÎÄ»áÂÒÂë
+REM  Ò²¿É´ø²ÎÊı£ºdeploy.bat app / panel / rollback / status
 REM ============================================================
 
+if /i "%~2"=="--skip-build" set "SKIP=--skip-build"
 if /i "%~1"=="all"       goto :do_all
 if /i "%~1"=="1"         goto :do_all
 if /i "%~1"=="app"       goto :do_app
@@ -20,25 +21,25 @@ if /i "%~1"=="rollback"  goto :do_rollback
 if /i "%~1"=="5"         goto :do_rollback
 if /i "%~1"=="status"    goto :do_status
 if /i "%~1"=="6"         goto :do_status
-if not "%~1"==""         echo æœªçŸ¥å‚æ•°ï¼š%~1 & goto :menu
+if not "%~1"==""         echo Î´Öª²ÎÊı£º%~1 && goto :menu
 
 :menu
 cls
 echo.
 echo   ============================================
-echo       Neptune éªŒè¯ç³»ç»Ÿ  Â·  å‘å¸ƒå·¥å…·
+echo       Neptune ÑéÖ¤ÏµÍ³  ¡¤  ·¢²¼¹¤¾ß
 echo   ============================================
 echo.
-echo     1  å…¨é‡å‘å¸ƒ   ï¼ˆæ„å»ºåç«¯ + å‰ç«¯ä¸€èµ·ä¸Šçº¿ï¼‰
-echo     2  åªå‘åç«¯   ï¼ˆæ”¹äº† Javaï¼‰
-echo     3  åªå‘å‰ç«¯   ï¼ˆæ”¹äº† Vueï¼‰
-echo     4  å¿«é€Ÿå…¨é‡   ï¼ˆå¤ç”¨ç°æœ‰æ„å»ºäº§ç‰©ï¼Œæœ€å¿«ï¼‰
-echo     5  å›æ»šä¸Šä¸€ç‰ˆ ï¼ˆå‡ºé—®é¢˜æ—¶ç”¨ï¼‰
-echo     6  æŸ¥çœ‹çŠ¶æ€   ï¼ˆå½“å‰ç‰ˆæœ¬ / æœåŠ¡ / å¥åº·æ£€æŸ¥ï¼‰
-echo     0  é€€å‡º
+echo     1  È«Á¿·¢²¼   - ¹¹½¨ºó¶Ë + Ç°¶Ë£¬Ò»ÆğÉÏÏß
+echo     2  Ö»·¢ºó¶Ë   - ¸ÄÁË Java
+echo     3  Ö»·¢Ç°¶Ë   - ¸ÄÁË Vue
+echo     4  ¿ìËÙÈ«Á¿   - ¸´ÓÃÏÖÓĞ¹¹½¨²úÎï£¬×î¿ì
+echo     5  »Ø¹öÉÏÒ»°æ - ³öÎÊÌâÊ±ÓÃ
+echo     6  ²é¿´×´Ì¬   - µ±Ç°°æ±¾ / ·şÎñ / ½¡¿µ¼ì²é
+echo     0  ÍË³ö
 echo.
 set "pick="
-set /p "pick=  è¯·é€‰æ‹© [0-6]: "
+set /p "pick=  ÇëÑ¡Ôñ [0-6]: "
 echo.
 if "%pick%"=="1" goto :do_all
 if "%pick%"=="2" goto :do_app
@@ -47,46 +48,46 @@ if "%pick%"=="4" goto :do_fast
 if "%pick%"=="5" goto :do_rollback
 if "%pick%"=="6" goto :do_status
 if "%pick%"=="0" exit /b 0
-echo  è¾“å…¥æ— æ•ˆï¼Œè¯·é‡æ–°é€‰æ‹©ã€‚
+echo   ÊäÈëÎŞĞ§£¬ÇëÖØĞÂÑ¡Ôñ¡£
 timeout /t 2 >nul
 goto :menu
 
 :do_all
-echo   [æ‰§è¡Œ] å…¨é‡å‘å¸ƒä¸­ï¼ˆæ„å»ºåç«¯ + å‰ç«¯ï¼Œçº¦ 1-2 åˆ†é’Ÿï¼‰â€¦
-python "tools\deploy_remote.py" all
+echo   [Ö´ĞĞ] È«Á¿·¢²¼ÖĞ£¨¹¹½¨ºó¶Ë + Ç°¶Ë£¬Ô¼ 1-2 ·ÖÖÓ£©...
+python "tools\deploy_remote.py" all %SKIP%
 goto :done
 
 :do_app
-echo   [æ‰§è¡Œ] åªå‘åç«¯â€¦
-python "tools\deploy_remote.py" app
+echo   [Ö´ĞĞ] Ö»·¢ºó¶Ë...
+python "tools\deploy_remote.py" app %SKIP%
 goto :done
 
 :do_panel
-echo   [æ‰§è¡Œ] åªå‘å‰ç«¯â€¦
-python "tools\deploy_remote.py" panel
+echo   [Ö´ĞĞ] Ö»·¢Ç°¶Ë...
+python "tools\deploy_remote.py" panel %SKIP%
 goto :done
 
 :do_fast
-echo   [æ‰§è¡Œ] å¿«é€Ÿå…¨é‡ï¼ˆå¤ç”¨ç°æœ‰äº§ç‰©ï¼‰â€¦
+echo   [Ö´ĞĞ] ¿ìËÙÈ«Á¿£¨¸´ÓÃÏÖÓĞ²úÎï£©...
 python "tools\deploy_remote.py" all --skip-build
 goto :done
 
 :do_rollback
-echo   [æ‰§è¡Œ] å›æ»šåˆ°ä¸Šä¸€ä¸ªå¯ç”¨ç‰ˆæœ¬â€¦
+echo   [Ö´ĞĞ] »Ø¹öµ½ÉÏÒ»¸ö¿ÉÓÃ°æ±¾...
 python "tools\deploy_remote.py" rollback
 goto :done
 
 :do_status
-echo   [æ‰§è¡Œ] æœåŠ¡å™¨çŠ¶æ€â€¦
+echo   [Ö´ĞĞ] ·şÎñÆ÷×´Ì¬...
 python "tools\deploy_remote.py" status
 goto :done
 
 :done
 echo.
 if errorlevel 1 (
-    echo   [å¤±è´¥] ä¸Šé¢æœ‰é”™è¯¯ä¿¡æ¯ï¼Œè‹¥çº¿ä¸Šå¼‚å¸¸è¯·é€‰æ‹© 5 å›æ»š
+    echo   [Ê§°Ü] ÉÏÃæÓĞ´íÎóĞÅÏ¢£»ÈôÏßÉÏÒì³£ÇëÑ¡Ôñ 5 »Ø¹ö
 ) else (
-    echo   [å®Œæˆ]
+    echo   [Íê³É]
 )
 echo.
 if "%~1"=="" pause

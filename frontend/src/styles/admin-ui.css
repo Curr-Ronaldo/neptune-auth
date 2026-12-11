@@ -743,7 +743,8 @@
   width: 100%;
   height: 36px;
   padding: 0 10px;
-  border: 1px solid var(--a-line);
+  /* 常驻浅灰描边：#e4e4e7 在白底卡片上几乎看不见 */
+  border: 1px solid var(--border-strong, #d4d4d8);
   border-radius: var(--radius-control);
   background: var(--a-surface);
   color: var(--a-ink);

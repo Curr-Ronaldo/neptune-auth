@@ -677,25 +677,45 @@ html[data-theme='dark'] .type-card .stock-box {
   box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.18);
 }
 /* ============================================================================
- * 表格文字统一（2026-12-11）
+ * 表格文字层级（2026-12-11 二次修订）
  *
- * 正文（主值）：近黑 #111 + 600，与「我的卡密」的卡密编码一致
- * 副文（说明行）：灰色小字，与批次号一致
+ * 之前把所有 td 设成 #111 + 600，视觉上一片死黑、没有层次。
+ * 现在按「主值 / 次值 / 标签 / 占位」四级分配，和「我的卡密」抽屉一致：
  *
- * 说明：各页面 <style scoped> 里写过 `.table tbody td { color: var(--text-secondary) }`，
- * scoped 会多一个 [data-v-xxx] 属性选择器，普通选择器压不过它，
- * 所以这里把类名重复一次（.table.table）来提高优先级，避免给每页加 !important。
+ *   主值（卡密、金额、天数）    #111     600
+ *   次值（日期、编号、机器码）   #52525b  500
+ *   标签（列内说明、单位、批次） #8a8a8a  400
+ *   占位（—、未充值、未绑定）    #b0b0b0  400
+ *
+ * 各页面 <style scoped> 写过 `.table tbody td { color: ... }`，
+ * scoped 会多一个 [data-v-xxx]，所以这里用三倍类名把优先级抬到 (0,3,2)。
  * ========================================================================== */
 
 .a-table.a-table.a-table tbody td,
 .table.table.table tbody td,
 .cfg-table.cfg-table.cfg-table tbody td,
 .data-table.data-table.data-table tbody td {
-  color: #111;
+  color: var(--ink-1, #111);
+  font-weight: 500;
+}
+
+/* 卡密编码：主值里最重的一档 */
+.a-table.a-table.a-table tbody td .code,
+.table.table.table tbody td .code {
+  color: var(--ink-1, #111);
   font-weight: 600;
 }
 
-/* 副文：说明行（-sub / hash / a-text-xs 等）回到灰色小字 */
+/* 次值：日期、编号、机器码（.a-text-sm） */
+.a-table.a-table.a-table tbody td .a-text-sm,
+.table.table.table tbody td .a-text-sm,
+.a-table.a-table.a-table tbody td time,
+.table.table.table tbody td time {
+  color: var(--ink-2, #52525b);
+  font-weight: 500;
+}
+
+/* 标签 / 副文：列内说明、单位、批次号 */
 .a-table.a-table.a-table tbody td [class$='-sub'],
 .a-table.a-table.a-table tbody td .hash,
 .a-table.a-table.a-table tbody td .a-text-xs,
@@ -704,16 +724,23 @@ html[data-theme='dark'] .type-card .stock-box {
 .table.table.table tbody td .a-text-xs,
 .cfg-table.cfg-table.cfg-table tbody td [class$='-sub'],
 .cfg-table.cfg-table.cfg-table tbody td .a-text-xs {
-  color: var(--text-tertiary);
+  color: var(--ink-3, #8a8a8a);
   font-weight: 400;
 }
 
-/* 副文里的数字：等宽，便于对账 */
-.a-table.a-table.a-table tbody td .price-sub,
-.table.table.table tbody td .price-sub,
+/* 副文数字等宽，便于对账 */
 .a-table.a-table.a-table tbody td [class$='-sub'],
 .table.table.table tbody td [class$='-sub'] {
   font-variant-numeric: tabular-nums;
+}
+
+/* 表头：比正文浅一档 + 常规字重 */
+.a-table.a-table.a-table thead th,
+.table.table.table thead th,
+.cfg-table.cfg-table.cfg-table thead th,
+.data-table.data-table.data-table thead th {
+  color: var(--ink-3, #8a8a8a);
+  font-weight: 500;
 }
 
 /* 表格里的按钮 / 徽标 / 链接保持自身配色 */
@@ -722,3 +749,43 @@ html[data-theme='dark'] .type-card .stock-box {
 .a-table.a-table.a-table tbody td .a-btn,
 .table.table.table tbody td .btn,
 .table.table.table tbody td .batch-link { color: inherit; }
+
+/* ============================================================================
+ * 输入框描边（2026-12-11）
+ *
+ * 问题：各页面用 `border: 1px solid var(--border)`（#e4e4e7），在白底卡片上
+ * 几乎看不见，鼠标悬停/聚焦才"冒出来"。
+ * 处理：所有输入控件常驻 --border-strong（#d4d4d8）；hover 再深一档；
+ * focus 由各页面自己的焦点环负责。
+ * 用 `input.xxx` 提升特异性压过 scoped 的 `.xxx[data-v-*]`。
+ * ========================================================================== */
+
+input.input,
+input.input-line,
+input.a-input,
+input.field-input,
+input.fb-input,
+input.filter-input,
+input.fc-input,
+input.mp-input,
+select.input-line,
+select.filter-input,
+textarea.a-textarea,
+textarea.input-line {
+  border-color: var(--border-strong, #d4d4d8);
+}
+
+input.input:hover,
+input.input-line:hover,
+input.a-input:hover,
+input.field-input:hover,
+input.fb-input:hover,
+input.filter-input:hover,
+input.fc-input:hover,
+input.mp-input:hover,
+select.input-line:hover,
+select.filter-input:hover,
+textarea.a-textarea:hover,
+textarea.input-line:hover {
+  border-color: #c2c2c9;
+}

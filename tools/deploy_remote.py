@@ -32,7 +32,8 @@ import io
 # Windows 控制台默认 GBK，服务器返回的 UTF-8（含 ✅/❌）会直接抛 UnicodeEncodeError
 for _stream in (sys.stdout, sys.stderr):
     try:
-        _stream.reconfigure(encoding="utf-8", errors="replace")
+        # 跟随控制台编码（GBK 控制台下 ✅ 会被替换成 ?，但不报错）
+        _stream.reconfigure(errors="replace")
     except Exception:
         pass
 REPO = Path(__file__).resolve().parent.parent

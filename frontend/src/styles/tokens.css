@@ -15,12 +15,18 @@
   --bg-muted: #f4f4f5;
   --bg-hover: rgba(0, 0, 0, 0.04);
 
-  --text-primary: #18181b;
+  --text-primary: #111111;
   --text-secondary: #52525b;
   /* ⚠️ 用途限定：3.45:1，达「次要文字 ≥3:1」，未达正文 4.5:1。
      只许用于标签、时间戳、辅助说明、占位符；禁止承载正文或关键信息。 */
-  --text-tertiary: #71717a;
+  --text-tertiary: #8a8a8a;
   --text-inverse: #ffffff;
+
+  /* 四级文字色阶：主值 → 次值 → 标签 → 占位（深浅搭配，避免一片黑或一片灰） */
+  --ink-1: #111111;
+  --ink-2: #52525b;
+  --ink-3: #8a8a8a;
+  --ink-4: #b0b0b0;
 
   /* 边界线：主边界（侧栏/顶栏/分组）用 --border，卡片内细分隔用 --border-subtle */
   --border: #e4e4e7;

@@ -15,7 +15,7 @@ BASE=/opt/neptune
 APP_LINK=$BASE/app/current.jar
 PANEL_DIR=/var/www/panel
 SVC=neptune-auth
-HEALTH=http://127.0.0.1:8081/api/v1/client/version
+HEALTH=http://127.0.0.1:8081/api/v1/client/pubkey   # 引导接口：不需要签名，签名开启后仍返回 200
 KEEP=5
 
 log() { echo "[$(date '+%H:%M:%S')] $*"; }

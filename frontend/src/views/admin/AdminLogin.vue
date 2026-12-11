@@ -195,7 +195,7 @@ async function submit() {
   margin-top: 24px;
 }
 
-.field {
+.a-field {
   position: relative;
   display: flex;
   align-items: center;
@@ -204,28 +204,36 @@ async function submit() {
 .field-icon {
   position: absolute;
   left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
   color: var(--text-tertiary);
   pointer-events: none;
 }
 
-.field-input {
+.a-input {
   width: 100%;
   height: 40px;
   padding: 0 12px 0 36px;
-  border: 1px solid var(--border);
+  /* 常驻浅灰描边：白底卡片上也看得见输入框边界 */
+  border: 1px solid var(--border-strong, #d4d4d8);
   border-radius: var(--radius-control);
-  background: var(--bg-container);
+  background: var(--surface, #fff);
   font-size: 14px;
   color: var(--text-primary);
   outline: none;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.02);
   transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
-.field-input::placeholder {
-  color: var(--text-tertiary);
+.a-input::placeholder {
+  color: var(--ink-4, #b0b0b0);
 }
 
-.field-input:focus {
+.a-input:hover {
+  border-color: #c2c2c9;
+}
+
+.a-input:focus {
   border-color: var(--text-secondary);
   box-shadow: 0 0 0 3px var(--focus-halo-neutral);
 }

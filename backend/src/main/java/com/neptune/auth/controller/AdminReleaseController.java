@@ -100,7 +100,9 @@ public class AdminReleaseController {
                 body.get("changelog") == null ? null : String.valueOf(body.get("changelog")),
                 body.get("force_update") == null ? 0 : Integer.parseInt(String.valueOf(body.get("force_update"))),
                 body.get("min_version") == null ? null : String.valueOf(body.get("min_version")),
-                operator == null ? "admin-" + id : operator);
+                operator == null ? "admin-" + id : operator,
+                body.get("sha256") == null ? null : String.valueOf(body.get("sha256")),
+                body.get("file_size") == null ? null : Long.valueOf(String.valueOf(body.get("file_size"))));
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         out.put("item", item);

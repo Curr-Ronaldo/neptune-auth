@@ -90,6 +90,20 @@ public class ClientReleaseService {
     public Map<String, Object> registerByUrl(String version, String channel, String downloadUrl,
                                              String changelog, int forceUpdate, String minVersion,
                                              String operator) {
+        return registerByUrl(version, channel, downloadUrl, changelog, forceUpdate, minVersion,
+                operator, null, null);
+    }
+
+    /**
+     * 按直链登记（可带客户端算好的 sha256 / size）。
+     *
+     * <p>带了 sha256 就**不再下载整包**：只发一个 HEAD 拿 Content-Length 核对大小，
+     * 省掉服务器 25MB 下载（发布包大时那一趟要十几秒到几分钟）。
+     * sha256 由发布脚本本地算，和登记值一起入库，客户端校验用的就是它。
+     */
+    public Map<String, Object> registerByUrl(String version, String channel, String downloadUrl,
+                                             String changelog, int forceUpdate, String minVersion,
+                                             String operator, String providedSha256, Long providedSize) {
         String ver = version == null ? "" : version.trim();
         if (!ver.matches("\\d+(\\.\\d+){1,3}")) {
             throw new BusinessException("版本号格式应为 1.0.8 这样（1~4 段数字）");
@@ -105,39 +119,61 @@ public class ClientReleaseService {
             throw new BusinessException("渠道 " + ch + " 下版本 " + ver + " 已存在");
         }
 
-        byte[] bytes;
-        try {
-            HttpRequest get = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofSeconds(300))
-                    .GET()
-                    .build();
-            HttpResponse<byte[]> resp = http.send(get, HttpResponse.BodyHandlers.ofByteArray());
-            if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
-                throw new BusinessException("下载直链失败：HTTP " + resp.statusCode());
+        String sha;
+        long size;
+        String hint = providedSha256 == null ? "" : providedSha256.trim().toLowerCase();
+        if (!hint.isEmpty()) {
+            // 脚本已经把 sha256 算好了：只 HEAD 一次核对大小，不下载整包
+            if (!hint.matches("[0-9a-f]{64}")) {
+                throw new BusinessException("sha256 必须是 64 位十六进制");
             }
-            bytes = resp.body();
-        } catch (BusinessException e) {
-            throw e;
-        } catch (Exception e) {
-            throw new BusinessException("下载直链失败：" + e.getMessage());
-        }
-        if (bytes == null || bytes.length == 0) {
-            throw new BusinessException("直链内容为空");
-        }
-        if (bytes.length > MAX_BYTES) {
-            throw new BusinessException("发布包不能超过 200MB");
+            long headLen = headContentLength(url);
+            if (providedSize != null && providedSize > 0 && headLen > 0 && headLen != providedSize) {
+                throw new BusinessException("直链文件大小(" + headLen + ")与登记值(" + providedSize + ")不一致");
+            }
+            sha = hint;
+            size = providedSize != null && providedSize > 0 ? providedSize : (headLen > 0 ? headLen : 0);
+            if (size > MAX_BYTES) {
+                throw new BusinessException("发布包不能超过 200MB");
+            }
+        } else {
+            byte[] bytes;
+            try {
+                HttpRequest get = HttpRequest.newBuilder(URI.create(url))
+                        .timeout(Duration.ofSeconds(300))
+                        .GET()
+                        .build();
+                HttpResponse<byte[]> resp = http.send(get, HttpResponse.BodyHandlers.ofByteArray());
+                if (resp.statusCode() < 200 || resp.statusCode() >= 300) {
+                    throw new BusinessException("下载直链失败：HTTP " + resp.statusCode());
+                }
+                bytes = resp.body();
+            } catch (BusinessException e) {
+                throw e;
+            } catch (Exception e) {
+                throw new BusinessException("下载直链失败：" + e.getMessage());
+            }
+            if (bytes == null || bytes.length == 0) {
+                throw new BusinessException("直链内容为空");
+            }
+            if (bytes.length > MAX_BYTES) {
+                throw new BusinessException("发布包不能超过 200MB");
+            }
+            sha = sha256Hex(bytes);
+            size = bytes.length;
         }
 
         String fileName = url.substring(url.lastIndexOf('/') + 1);
         if (fileName.isBlank()) {
             fileName = "Neptune-" + ver + ".exe";
         }
+        mapper.purgeDeleted(ver, ch);   // 清掉同版本的历史软删除行，避免撞唯一键
         ClientRelease r = new ClientRelease();
         r.setVersion(ver);
         r.setChannel(ch);
         r.setFileName(fileName);
-        r.setFileSize((long) bytes.length);
-        r.setSha256(sha256Hex(bytes));
+        r.setFileSize(size);
+        r.setSha256(sha);
         r.setDownloadUrl(url);
         r.setChangelog(changelog);
         r.setForceUpdate(forceUpdate == 1 ? 1 : 0);
@@ -148,7 +184,7 @@ public class ClientReleaseService {
         mapper.insert(r);
         retroOffline(r.getId(), ch);
         log.info("版本登记成功 version={} channel={} size={} sha={} url={}",
-                ver, ch, bytes.length, r.getSha256(), url);
+                ver, ch, size, sha, url);
         return view(r);
     }
 
@@ -252,9 +288,28 @@ public class ClientReleaseService {
         }
     }
 
+    /** HEAD 一次拿 Content-Length；拿不到返回 -1（不阻断登记） */
+    private long headContentLength(String url) {
+        try {
+            HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+                    .timeout(Duration.ofSeconds(20))
+                    .method("HEAD", HttpRequest.BodyPublishers.noBody())
+                    .build();
+            HttpResponse<Void> resp = http.send(req, HttpResponse.BodyHandlers.discarding());
+            if (resp.statusCode() < 200 || resp.statusCode() >= 400) {
+                throw new BusinessException("直链不可访问：HTTP " + resp.statusCode());
+            }
+            return resp.headers().firstValueAsLong("content-length").orElse(-1L);
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("HEAD 直链失败（继续登记）：{}", e.toString());
+            return -1L;
+        }
+    }
+
     /** 客户端下载计数（粗略统计，失败也无所谓） */
-    public void countDownload(Long id) {
-        ClientRelease r = mapper.selectById(id);
+    public void countDownload(Long id) {        ClientRelease r = mapper.selectById(id);
         if (r != null) {
             r.setDownloadCount((r.getDownloadCount() == null ? 0L : r.getDownloadCount()) + 1);
             r.setUpdateTime(LocalDateTime.now());

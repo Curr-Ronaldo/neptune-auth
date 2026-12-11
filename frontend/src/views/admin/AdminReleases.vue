@@ -150,7 +150,7 @@ async function offline(r: Row) {
 async function remove(r: Row) {
   if (!(await confirmDialog(`删除 ${r.channel} / ${r.version} 的记录？（发布页上的文件不删）`, { danger: true }))) return
   try {
-    await adminApi.delete(`/releases/${r.id}`)
+    await adminApi.del(`/releases/${r.id}`)
     toastSuccess('已删除')
     await Promise.all([load(), loadChannels()])
   } catch (e: any) {
@@ -197,7 +197,7 @@ async function addChannel() {
 async function removeChannel(c: Channel) {
   if (!(await confirmDialog(`删除渠道「${c.name}」？（渠道下有版本时会被拒绝）`, { danger: true }))) return
   try {
-    await adminApi.delete(`/release-channels/${c.id}`)
+    await adminApi.del(`/release-channels/${c.id}`)
     toastSuccess('已删除')
     await loadChannels()
   } catch (e: any) {

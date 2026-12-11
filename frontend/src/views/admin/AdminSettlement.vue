@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { alertDialog } from '../../composables/useDialog'
 import { computed, onMounted, ref } from 'vue'
 import { adminApi } from '../../api/admin'
 
@@ -74,7 +75,7 @@ function signed(n: number) {
 
 /* ══ 导出 CSV ══ */
 function exportCsv() {
-  if (!items.value.length) { alert('当前没有可导出的数据'); return }
+  if (!items.value.length) { alertDialog('当前没有可导出的数据'); return }
   const head = ['代理', '期初余额', '本月充值', '本月消费', '期末余额', '净变动']
   const body = items.value.map((r) => [
     r.username,

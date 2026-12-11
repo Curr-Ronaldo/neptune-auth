@@ -21,6 +21,9 @@ public final class ApiCodes {
     // 载荷加密层
     public static final String ENC_BAD = "enc_bad";
 
+    // 封禁
+    public static final String BANNED = "banned";
+
     // 到期
     public static final String EXPIRED = "expired";
 

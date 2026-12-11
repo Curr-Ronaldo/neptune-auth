@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DialogHost from '../components/DialogHost.vue'
 import Toast from '../components/Toast.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -337,6 +338,7 @@ onBeforeUnmount(() => {
 
       </div>
             <Toast />
+    <DialogHost />
 </template>
       </SideNav>
     </aside>

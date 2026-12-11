@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { alertDialog } from '../../composables/useDialog'
 import { copyText } from '../../utils/clipboard'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { adminApi } from '../../api/admin'
@@ -147,7 +148,7 @@ function splitCode(code: string) {
 /* ══ 导出 CSV ══ */
 function exportCsv() {
   const rows = shown.value
-  if (!rows.length) { alert('当前没有可导出的数据'); return }
+  if (!rows.length) { alertDialog('当前没有可导出的数据'); return }
   const head = ['卡号', '面值', '状态', '使用人', '使用时间', '备注', '生成时间']
   const body = rows.map((c) => [
     c.code,
@@ -178,9 +179,9 @@ async function doGenerate() {
   if (submitting.value) return
   const amt = Number(genForm.value.amount)
   const cnt = Number(genForm.value.count)
-  if (!(amt > 0)) { alert('面值需大于 0'); return }
-  if (!(cnt >= 1 && cnt <= 500)) { alert('数量需在 1 ~ 500 之间'); return }
-  if (Number(genForm.value.valid_days) < 0) { alert('有效期不能为负'); return }
+  if (!(amt > 0)) { alertDialog('面值需大于 0'); return }
+  if (!(cnt >= 1 && cnt <= 500)) { alertDialog('数量需在 1 ~ 500 之间'); return }
+  if (Number(genForm.value.valid_days) < 0) { alertDialog('有效期不能为负'); return }
 
   submitting.value = true
   try {
@@ -193,7 +194,7 @@ async function doGenerate() {
     generated.value = { codes: r.codes || [], batch: r.batch }
     await load(false)
   } catch (e: any) {
-    alert(e?.message || '生成失败')
+    alertDialog(e?.message || '生成失败')
   } finally {
     submitting.value = false
   }
@@ -204,9 +205,9 @@ async function copyAll() {
   if (!codes.length) return
   try {
   await copyText(codes.join('\n'))
-    alert(`已复制 ${codes.length} 个卡号`)
+    alertDialog(`已复制 ${codes.length} 个卡号`)
   } catch {
-    alert('复制失败，请手动选中')
+    alertDialog('复制失败，请手动选中')
   }
 }
 
@@ -217,7 +218,7 @@ function askVoidOne(c: RechargeCode) {
 }
 function askVoidSelected() {
   const list = items.value.filter((c) => selectedIds.value.includes(c.id) && c.status === 'unused')
-  if (!list.length) { alert('选中的卡密里没有「未使用」的，无法作废'); return }
+  if (!list.length) { alertDialog('选中的卡密里没有「未使用」的，无法作废'); return }
   voidTargets.value = list
   showVoid.value = true
 }
@@ -232,7 +233,7 @@ async function doVoid() {
     voidTargets.value = []
     await load(false)
   } catch (e: any) {
-    alert(e?.message || '作废失败')
+    alertDialog(e?.message || '作废失败')
   } finally {
     submitting.value = false
   }

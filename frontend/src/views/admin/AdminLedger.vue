@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { alertDialog } from '../../composables/useDialog'
 import { copyText } from '../../utils/clipboard'
 import { computed, onMounted, ref } from 'vue'
 import { adminApi } from '../../api/admin'
@@ -471,7 +472,7 @@ async function copyRef(text?: string) {
 /* ══ 导出 CSV ══ */
 function exportCsv() {
   if (mode.value === 'flow') {
-    if (!items.value.length) { alert('当前没有可导出的数据'); return }
+    if (!items.value.length) { alertDialog('当前没有可导出的数据'); return }
     const head = ['发生时间', '代理', '业务类型', '变动金额', '变动后余额', '单价', '关联对象', '备注']
     const body = items.value.map((r) => [
       r.create_time ? r.create_time.replace('T', ' ').slice(0, 19) : '',
@@ -491,7 +492,7 @@ function exportCsv() {
     a.click()
     URL.revokeObjectURL(a.href)
   } else {
-    if (!monthly.value.length) { alert('当前没有可导出的数据'); return }
+    if (!monthly.value.length) { alertDialog('当前没有可导出的数据'); return }
     const head = ['月份', '发放', '人工调账', '消耗', '退回', '当月净增', '期末剩余', '笔数']
     const body = monthly.value.map((m) => [
       m.month,

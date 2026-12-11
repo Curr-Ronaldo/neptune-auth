@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { alertDialog } from '../../composables/useDialog'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { adminApi } from '../../api/admin'
 
@@ -149,11 +150,11 @@ function openEdit(t: TierRow) {
 /* ══ 保存（弹窗内确认） ══ */
 async function confirmSave() {
   if (saving.value) return
-  if (!form.value.name.trim()) { alert('请填写档位名称'); return }
+  if (!form.value.name.trim()) { alertDialog('请填写档位名称'); return }
   const d = Number(form.value.discount)
-  if (!(d > 0 && d <= 1)) { alert('折扣需在 0.01 ~ 1.00 之间'); return }
-  if (Number(form.value.threshold) < 0) { alert('门槛不能为负'); return }
-  if (Number(form.value.max_batch) < 1) { alert('批量上限至少 1'); return }
+  if (!(d > 0 && d <= 1)) { alertDialog('折扣需在 0.01 ~ 1.00 之间'); return }
+  if (Number(form.value.threshold) < 0) { alertDialog('门槛不能为负'); return }
+  if (Number(form.value.max_batch) < 1) { alertDialog('批量上限至少 1'); return }
 
   saving.value = true
   try {
@@ -169,7 +170,7 @@ async function confirmSave() {
     showDialog.value = false
     await load()
   } catch (e: any) {
-    alert(e?.message || '保存失败')
+    alertDialog(e?.message || '保存失败')
   } finally {
     saving.value = false
   }
@@ -178,7 +179,7 @@ async function confirmSave() {
 /* ══ 删除 ══ */
 function askDelete(t: TierRow) {
   if (t.agent_count && t.agent_count > 0) {
-    alert(`「${t.name}」下还有 ${t.agent_count} 个代理，无法删除`)
+    alertDialog(`「${t.name}」下还有 ${t.agent_count} 个代理，无法删除`)
     return
   }
   deleteTarget.value = t
@@ -194,7 +195,7 @@ async function confirmDelete() {
     deleteTarget.value = null
     await load()
   } catch (e: any) {
-    alert(e?.message || '删除失败')
+    alertDialog(e?.message || '删除失败')
   } finally {
     saving.value = false
   }

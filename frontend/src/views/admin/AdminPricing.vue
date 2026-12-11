@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { alertDialog } from '../../composables/useDialog'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { adminApi } from '../../api/admin'
 
@@ -91,7 +92,7 @@ async function doAdjust() {
   if (saving.value) return
   const p = Number(newPrice.value)
   if (!Number.isFinite(p) || p <= 0) {
-    alert('请输入大于 0 的单价')
+    alertDialog('请输入大于 0 的单价')
     return
   }
   saving.value = true
@@ -104,7 +105,7 @@ async function doAdjust() {
     showAdjust.value = false
     await load()
   } catch (e: any) {
-    alert(e?.message || '调整失败')
+    alertDialog(e?.message || '调整失败')
   } finally {
     saving.value = false
   }

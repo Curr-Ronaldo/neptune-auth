@@ -56,6 +56,8 @@ public class GlobalExceptionHandler {
         m.put("error", ex.getMessage());
         m.put("force_exit", true);
         m.put("reason", ex.getReason());
+        // 客户端按 code 选文案（expired / banned / kicked / gone …）
+        m.put("code", ex.getReason());
         return ResponseEntity.status(ex.getStatus()).body(m);
     }
 

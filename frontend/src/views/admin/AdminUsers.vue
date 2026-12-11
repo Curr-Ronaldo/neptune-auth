@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { alertDialog, confirmDialog } from '../../composables/useDialog'
 import { copyWithToast } from '../../utils/clipboard'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -296,16 +297,16 @@ function openAdd() {
 
 async function doAdd() {
   if (submitting.value) return
-  if (!addForm.value.username.trim()) { alert('请填写用户名'); return }
-  if (addForm.value.password.length < 6) { alert('密码至少 6 位'); return }
+  if (!addForm.value.username.trim()) { alertDialog('请填写用户名'); return }
+  if (addForm.value.password.length < 6) { alertDialog('密码至少 6 位'); return }
   submitting.value = true
   try {
     await adminApi.post('/users', addForm.value)
-    alert(`用户创建成功\n用户名：${addForm.value.username}\n密码：${addForm.value.password}`)
+    alertDialog(`用户创建成功\n用户名：${addForm.value.username}\n密码：${addForm.value.password}`)
     showAdd.value = false
     await load()
   } catch (e: any) {
-    alert(e?.message || '创建失败')
+    alertDialog(e?.message || '创建失败')
   } finally {
     submitting.value = false
   }
@@ -335,7 +336,7 @@ async function doEdit() {
     showEdit.value = false
     await load()
   } catch (e: any) {
-    alert(e?.message || '保存失败')
+    alertDialog(e?.message || '保存失败')
   } finally {
     submitting.value = false
   }
@@ -377,17 +378,17 @@ function openExtend(u: UserRow) {
 
 async function doExtend() {
   if (submitting.value || !extendTarget.value) return
-  if (!extendReason.value.trim()) { alert('请填写加时原因'); return }
+  if (!extendReason.value.trim()) { alertDialog('请填写加时原因'); return }
   submitting.value = true
   try {
     const r = await adminApi.post<any>(`/users/${extendTarget.value.id}/extend`, {
       days: extendDays.value, reason: extendReason.value.trim(),
     })
-    alert(`已为「${r.username}」的 ${r.affected} 张卡各加 ${r.days} 天`)
+    alertDialog(`已为「${r.username}」的 ${r.affected} 张卡各加 ${r.days} 天`)
     showExtend.value = false
     await load()
   } catch (e: any) {
-    alert(e?.message || '加时失败')
+    alertDialog(e?.message || '加时失败')
   } finally {
     submitting.value = false
   }
@@ -408,24 +409,24 @@ async function doBan() {
       reason: banReason.value.trim() || '管理员封停',
       expire_at: banExpire.value || null,
     })
-    alert(`已封停，同时失效 ${r.affected_cards} 张卡`)
+    alertDialog(`已封停，同时失效 ${r.affected_cards} 张卡`)
     showBan.value = false
     await load()
   } catch (e: any) {
-    alert(e?.message || '封停失败')
+    alertDialog(e?.message || '封停失败')
   } finally {
     submitting.value = false
   }
 }
 
 async function doUnban(u: UserRow) {
-  if (!confirm(`确定解封「${u.username}」吗？`)) return
+  if (!(await confirmDialog(`确定解封「${u.username}」吗？`))) return
   try {
     const r = await adminApi.post<any>(`/users/${u.id}/unban`)
-    alert(`已解封，恢复 ${r.affected_cards} 张卡`)
+    alertDialog(`已解封，恢复 ${r.affected_cards} 张卡`)
     await load()
   } catch (e: any) {
-    alert(e?.message || '解封失败')
+    alertDialog(e?.message || '解封失败')
   }
 }
 
@@ -437,26 +438,26 @@ function openPwd(u: UserRow) {
 
 async function doResetPwd() {
   if (submitting.value || !pwdTarget.value) return
-  if (newPwd.value.length < 6) { alert('密码至少 6 位'); return }
+  if (newPwd.value.length < 6) { alertDialog('密码至少 6 位'); return }
   submitting.value = true
   try {
     const r = await adminApi.post<any>(`/users/${pwdTarget.value.id}/reset-pwd`, { password: newPwd.value })
-    alert(`已重置「${r.username}」的密码为：\n${r.password}`)
+    alertDialog(`已重置「${r.username}」的密码为：\n${r.password}`)
     showPwd.value = false
   } catch (e: any) {
-    alert(e?.message || '重置失败')
+    alertDialog(e?.message || '重置失败')
   } finally {
     submitting.value = false
   }
 }
 
 async function doDelete(u: UserRow) {
-  if (!confirm(`确定删除用户「${u.username}」吗？\n账号会被软删，卡密保留。`)) return
+  if (!(await confirmDialog(`确定删除用户「${u.username}」吗？\n账号会被软删，卡密保留。`))) return
   try {
     await adminApi.post(`/users/${u.id}/delete`)
     await load()
   } catch (e: any) {
-    alert(e?.message || '删除失败')
+    alertDialog(e?.message || '删除失败')
   }
 }
 

@@ -160,14 +160,14 @@ public class ClientAuthService {
             security.logLogin(u.getId(), name, hwid, ip, userAgent, false, reason);
             cardLog.log("login", "client", null, null, u.getId(), name,
                     ip, hwid, null, null, reason, false);
-            throw new BusinessException(reason, 403);
+            throw new ApiCodeException(ApiCodes.BANNED, reason, 403);
         }
 
         // 账号级黑名单（唯一生效的判定维度）
         String userBan = security.checkBanned(u.getId());
         if (userBan != null) {
             security.logLogin(u.getId(), name, hwid, ip, userAgent, false, userBan);
-            throw new BusinessException(userBan, 403);
+            throw new ApiCodeException(ApiCodes.BANNED, userBan, 403);
         }
 
         // 首次登录绑定设备指纹；已绑定时按三条规则处理

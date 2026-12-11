@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { alertDialog, confirmDialog } from '../../composables/useDialog'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { adminApi } from '../../api/admin'
 import AgentPermDrawer from './AgentPermDrawer.vue'
@@ -253,8 +254,8 @@ const selectedTier = computed(() =>
 
 async function doCreate() {
   if (submitting.value) return
-  if (!createForm.value.username.trim()) { alert('请填写代理账号'); return }
-  if (createForm.value.password.length < 6) { alert('密码至少 6 位'); return }
+  if (!createForm.value.username.trim()) { alertDialog('请填写代理账号'); return }
+  if (createForm.value.password.length < 6) { alertDialog('密码至少 6 位'); return }
 
   submitting.value = true
   try {
@@ -266,7 +267,7 @@ async function doCreate() {
     created.value = r
     await load()
   } catch (e: any) {
-    alert(e?.message || '创建失败')
+    alertDialog(e?.message || '创建失败')
   } finally {
     submitting.value = false
   }
@@ -282,14 +283,14 @@ function openDiscount(a: AgentRow) {
 async function doDiscount() {
   if (submitting.value || !discountTarget.value) return
   const d = Number(discountValue.value)
-  if (!(d > 0 && d <= 1)) { alert('折扣范围 0.01 ~ 1.00'); return }
+  if (!(d > 0 && d <= 1)) { alertDialog('折扣范围 0.01 ~ 1.00'); return }
   submitting.value = true
   try {
     await adminApi.post(`/agents/${discountTarget.value.id}/discount`, { discount: d })
     showDiscount.value = false
     await load(false)
   } catch (e: any) {
-    alert(e?.message || '修改失败')
+    alertDialog(e?.message || '修改失败')
   } finally {
     submitting.value = false
   }
@@ -306,8 +307,8 @@ function openBalance(a: AgentRow) {
 async function doBalance() {
   if (submitting.value || !balanceTarget.value) return
   const n = Number(balanceAmount.value)
-  if (!Number.isFinite(n) || n === 0) { alert('请输入非零金额'); return }
-  if (!balanceNote.value.trim()) { alert('请填写调整原因（会记入流水）'); return }
+  if (!Number.isFinite(n) || n === 0) { alertDialog('请输入非零金额'); return }
+  if (!balanceNote.value.trim()) { alertDialog('请填写调整原因（会记入流水）'); return }
   submitting.value = true
   try {
     await adminApi.post(`/agents/${balanceTarget.value.id}/balance`, {
@@ -318,7 +319,7 @@ async function doBalance() {
     showBalance.value = false
     await load(false)
   } catch (e: any) {
-    alert(e?.message || '调整失败')
+    alertDialog(e?.message || '调整失败')
   } finally {
     submitting.value = false
   }
@@ -332,14 +333,14 @@ function openPwd(a: AgentRow) {
 }
 async function doPwd() {
   if (submitting.value || !pwdTarget.value) return
-  if (pwdValue.value.length < 6) { alert('密码至少 6 位'); return }
+  if (pwdValue.value.length < 6) { alertDialog('密码至少 6 位'); return }
   submitting.value = true
   try {
     await adminApi.post(`/agents/${pwdTarget.value.id}/reset-pwd`, { password: pwdValue.value })
-    alert(`已重置为：${pwdValue.value}`)
+    alertDialog(`已重置为：${pwdValue.value}`)
     showPwd.value = false
   } catch (e: any) {
-    alert(e?.message || '重置失败')
+    alertDialog(e?.message || '重置失败')
   } finally {
     submitting.value = false
   }
@@ -348,21 +349,21 @@ async function doPwd() {
 /* ══ 封禁 / 删除 ══ */
 async function toggle(a: AgentRow) {
   const act = a.enabled === 1 ? '封禁' : '启用'
-  if (!confirm(`确定${act}「${a.username}」吗？`)) return
+  if (!(await confirmDialog(`确定${act}「${a.username}」吗？`))) return
   try {
     await adminApi.post(`/agents/${a.id}/toggle`, { enabled: a.enabled === 1 ? 0 : 1 })
     await load(false)
   } catch (e: any) {
-    alert(e?.message || '操作失败')
+    alertDialog(e?.message || '操作失败')
   }
 }
 async function remove(a: AgentRow) {
-  if (!confirm(`确定删除代理「${a.username}」吗？\n该操作不可撤销。`)) return
+  if (!(await confirmDialog(`确定删除代理「${a.username}」吗？\n该操作不可撤销。`))) return
   try {
     await adminApi.post(`/agents/${a.id}/delete`)
     await load()
   } catch (e: any) {
-    alert(e?.message || '删除失败')
+    alertDialog(e?.message || '删除失败')
   }
 }
 

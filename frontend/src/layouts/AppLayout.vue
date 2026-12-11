@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DialogHost from '../components/DialogHost.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import { api, clearToken, type AgentInfo } from '../api'
@@ -365,7 +366,8 @@ onBeforeUnmount(() => {
             </Transition>
           </div>
       </div>
-        </template>
+            <DialogHost />
+</template>
       </SideNav>
     </aside>
 

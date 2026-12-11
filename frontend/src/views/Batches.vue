@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { confirmDialog } from '../composables/useDialog'
 import { copyWithToast } from '../utils/clipboard'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AgentInfo } from '../api'
@@ -154,7 +155,7 @@ async function voidBatch(b: SharedBatch) {
     toastError('该批次没有可退回的卡密')
     return
   }
-  if (!confirm(`确定作废「${b.batch_id}」中 ${b.unused} 张未使用的卡密并退回余额吗？`)) return
+  if (!(await confirmDialog(`确定作废「${b.batch_id}」中 ${b.unused} 张未使用的卡密并退回余额吗？`))) return
   try {
     const list = await api.get<{ items: { id: number }[] }>(
       `/cards?page=1&page_size=500&status=unused&batch_id=${b.batch_id}`,

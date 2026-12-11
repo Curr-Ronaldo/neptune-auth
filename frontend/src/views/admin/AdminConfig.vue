@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { adminApi } from '../../api/admin'
-import { api } from '../../api'
 
 /* ═══════════════════════════════════════════════════════════════
    配置 · Codex 风格
@@ -60,7 +59,7 @@ function toBool(v: any) {
 /** 注册赠送下拉用：只列启用的卡密类型 */
 async function loadCardTypes() {
   try {
-    const r = await api.get<{ items: any[] }>('/card-types')
+    const r = await adminApi.get<{ items: any[] }>('/card-types')
     cardTypes.value = (r.items || [])
       .filter((x) => x.enabled === 1)
       .map((x) => ({ id: x.id, name: x.name, duration_days: x.duration_days }))

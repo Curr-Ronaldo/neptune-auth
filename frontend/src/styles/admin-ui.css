@@ -932,3 +932,17 @@
   color: var(--text-primary);
   font-weight: 600;
 }
+/* ══════════════════════════════════════════════════════════════
+   表格内一律不加粗：全部 500，与「用户管理」一致
+   （覆盖 .code / .strong / .amount / .price / .num 等页面自定义加粗）
+   只作用于 table 里的 th/td 及其子元素，不影响卡片标题、统计数字
+   ══════════════════════════════════════════════════════════════ */
+:is(.admin-page, .page) table :is(td, th),
+:is(.admin-page, .page) table :is(td, th) :is(strong, b, em, code, a, span, div, p) {
+  font-weight: 500 !important;
+}
+
+/* 表头也统一 500（部分页面写了 600） */
+:is(.admin-page, .page) table thead th {
+  font-weight: 500 !important;
+}

@@ -6,7 +6,7 @@ cd /d "%~dp0"
 REM ============================================================
 REM  Neptune 验证系统 —— 发布工具（双击即用）
 REM  本文件必须保存为 GBK/ANSI 编码，否则 cmd 中文会拆行报错
-REM  参数用法：deploy.bat all|app|panel|fast|rollback|status|gitee|latest|glatest
+REM  参数用法：发布到服务器.bat all|app|panel|fast|rollback|status|client
 REM ============================================================
 
 if /i "%~2"=="--skip-build" set "SKIP=--skip-build"
@@ -23,12 +23,8 @@ if /i "%~1"=="rollback" goto :do_rollback
 if /i "%~1"=="5"        goto :do_rollback
 if /i "%~1"=="status"   goto :do_status
 if /i "%~1"=="6"        goto :do_status
-if /i "%~1"=="gitee"    goto :do_gitee
-if /i "%~1"=="7"        goto :do_gitee
-if /i "%~1"=="latest"   goto :do_latest
-if /i "%~1"=="8"        goto :do_latest
-if /i "%~1"=="glatest"  goto :do_glatest
-if /i "%~1"=="9"        goto :do_glatest
+if /i "%~1"=="client"   goto :do_client
+if /i "%~1"=="7"        goto :do_client
 if not "%~1"==""        echo 未知参数：%~1 & goto :menu
 
 :menu
@@ -44,13 +40,11 @@ echo     3  只发前端     - 改了 Vue
 echo     4  快速全量     - 复用现有构建产物，最快
 echo     5  回滚上一版   - 出问题时用
 echo     6  查看状态     - 当前版本 / 服务 / 健康检查
-echo     7  发布到 Gitee - 构建并上传，再由服务器拉取部署
-echo     8  部署最新版   - 服务器自动解析 Gitee 最新 release
-echo     9  查看最新版   - 只看 Gitee 最新 tag 与附件
+echo     7  上传客户端版本 - 把客户端 exe 传到 Gitee（另有拖拽脚本）
 echo     0  退出
 echo.
 set "pick="
-set /p "pick=  请选择 [0-9]: "
+set /p "pick=  请选择 [0-7]: "
 echo.
 if "%pick%"=="1" goto :do_all
 if "%pick%"=="2" goto :do_app
@@ -58,9 +52,7 @@ if "%pick%"=="3" goto :do_panel
 if "%pick%"=="4" goto :do_fast
 if "%pick%"=="5" goto :do_rollback
 if "%pick%"=="6" goto :do_status
-if "%pick%"=="7" goto :do_gitee
-if "%pick%"=="8" goto :do_latest
-if "%pick%"=="9" goto :do_glatest
+if "%pick%"=="7" goto :do_client
 if "%pick%"=="0" exit /b 0
 echo   输入无效，请重新选择。
 timeout /t 2 >nul
@@ -96,19 +88,9 @@ echo   [执行] 服务器状态...
 python "tools\发布到服务器.py" status
 goto :finish
 
-:do_gitee
-echo   [执行] 构建并发布到 Gitee，然后服务器拉取部署...
-python "tools\gitee_release.py" upload %SKIP%
-goto :finish
-
-:do_latest
-echo   [执行] 部署 Gitee 最新版...
-python "tools\gitee_release.py" deploy-latest
-goto :finish
-
-:do_glatest
-echo   [执行] 查看 Gitee 最新版...
-python "tools\gitee_release.py" latest
+:do_client
+echo   [执行] 上传客户端版本到 Gitee（按提示输入版本号）...
+python "tools\上传客户端版本.py"
 goto :finish
 
 :finish

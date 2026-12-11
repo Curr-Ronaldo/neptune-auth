@@ -302,7 +302,7 @@ onMounted(async () => {
     </section>
 
     <!-- 版本列表 -->
-    <section class="table-wrap">
+    <section class="a-card block">
       <div class="list-head">
         <h2 class="block-title">版本记录</h2>
         <select v-model="filterChannel" class="ipt" style="width: 180px" @change="page = 1; load()">
@@ -310,6 +310,7 @@ onMounted(async () => {
           <option v-for="c in channels" :key="c.code" :value="c.code">{{ c.name }}</option>
         </select>
       </div>
+      <div class="table-wrap">
       <table class="a-table">
         <thead>
           <tr>
@@ -343,6 +344,7 @@ onMounted(async () => {
           </tr>
         </tbody>
       </table>
+      </div>
       <div class="pager">
         <span class="pager-info">共 {{ total }} 条</span>
         <button class="btn btn-outline btn-sm" :disabled="page <= 1" @click="page--; load()">上一页</button>
@@ -370,6 +372,7 @@ onMounted(async () => {
 .add-channel { display: flex; gap: 8px; margin-top: 12px; align-items: center; }
 .list-head { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 10px; }
 .table-wrap { overflow-x: auto; }
+.list-head { padding: 0 2px; }
 .sha { color: var(--text-tertiary); }
 .col-op { text-align: right; }
 .col-op .btn + .btn { margin-left: 6px; }

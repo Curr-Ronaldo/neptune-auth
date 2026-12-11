@@ -77,8 +77,47 @@ def ssh(cmd, check=True, label=None):
 
 
 def scp(local, remote):
-    print(f"→ 上传 {Path(local).name} ({Path(local).stat().st_size/1024/1024:.1f} MB)")
-    run(["scp", "-i", str(KEY), str(local), f"{USER}@{HOST}:{remote}"], label="scp")
+    """上传并显示进度条（scp 在非 TTY 下不打印进度，这里自己算）"""
+    local = Path(local)
+    size = local.stat().st_size
+    total_mb = size / 1024 / 1024
+    print(f"→ 上传 {local.name}（{total_mb:.1f} MB）")
+    proc = subprocess.Popen(
+        ["ssh", "-i", str(KEY), "-o", "StrictHostKeyChecking=accept-new",
+         f"{USER}@{HOST}", f"cat > '{remote}'"],
+        stdin=subprocess.PIPE,
+    )
+    sent = 0
+    t0 = time.time()
+    chunk = 512 * 1024
+    try:
+        with local.open("rb") as fh:
+            while True:
+                buf = fh.read(chunk)
+                if not buf:
+                    break
+                proc.stdin.write(buf)
+                proc.stdin.flush()
+                sent += len(buf)
+                elapsed = max(time.time() - t0, 0.001)
+                speed = sent / 1024 / 1024 / elapsed
+                pct = int(sent * 100 / size) if size else 100
+                left = (size - sent) / 1024 / 1024 / speed if speed > 0.01 else 0
+                bar_len = 24
+                filled = int(bar_len * pct / 100)
+                bar = "#" * filled + "." * (bar_len - filled)
+                print(f"\r  [{bar}] {pct:3d}%  {sent/1048576:6.1f}/{total_mb:.1f} MB  "
+                      f"{speed:5.2f} MB/s  剩余 {left:3.0f}s", end="", flush=True)
+    finally:
+        try:
+            proc.stdin.close()
+        except Exception:
+            pass
+    rc = proc.wait()
+    print()
+    if rc != 0:
+        raise SystemExit(f"[失败] 上传退出码 {rc}")
+    print(f"  上传完成，用时 {time.time() - t0:.1f}s")
 
 
 def _first_existing(cands, what):

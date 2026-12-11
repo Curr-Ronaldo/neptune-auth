@@ -1217,20 +1217,26 @@ onBeforeUnmount(() => {
 }
 
 .table thead th {
-  height: 44px;
-  padding: 0 14px;
+  /* 与「用户管理」表头完全一致 */
+  height: 36px;
+  padding: 0 12px;
   text-align: left;
   font-size: var(--fs-small);
   font-weight: 500;
+  letter-spacing: 0;
   color: var(--text-tertiary);
-  background: var(--surface-soft);
-  border-bottom: 1px solid var(--border-subtle);
+  background: var(--bg-layout);
+  border-bottom: 1px solid var(--border);
   white-space: nowrap;
 }
 
 .table tbody td {
-  padding: 9px 14px;
-  border-bottom: 1px solid var(--border-subtle);
+  /* 与「用户管理」单元格一致 */
+  height: 42px;
+  padding: 0 12px;
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--a-line-faint);
   vertical-align: middle;
 }
 
@@ -1272,14 +1278,14 @@ onBeforeUnmount(() => {
 
 .code {
   font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-  /* 与正版一致：等宽数字 + cv01 字形 + tnum，卡密每位对齐 */
+  font-size: var(--fs-small);
+  /* 不再加粗/纯黑：与用户管理「当前卡密」同色 */
+  font-weight: 500;
   font-feature-settings: var(--font-mono-feature);
   font-variant-numeric: tabular-nums;
   font-optical-sizing: auto;
-  letter-spacing: 0.01em;
-  color: var(--text-primary);
+  letter-spacing: 0;
+  color: var(--text-secondary);
   word-break: break-all;
 }
 
@@ -1320,8 +1326,9 @@ tr:hover .copy-btn {
 
 /* 卡种 */
 .type-name {
-  font-size: var(--fs-caption);
+  font-size: var(--fs-small);
   font-weight: 500;
+  color: var(--text-secondary);
 }
 
 .type-sub {
@@ -1368,9 +1375,9 @@ tr:hover .copy-btn {
 }
 
 .quota-num {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-primary);
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 
 .quota-sep {
@@ -1426,8 +1433,9 @@ tr:hover .copy-btn {
 
 /* 单价 / 价值 */
 .price-cell {
-  font-size: var(--fs-caption);
-  font-weight: 600;
+  font-size: var(--fs-small);
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 
 .price-sub {
@@ -1438,7 +1446,8 @@ tr:hover .copy-btn {
 
 /* 有效期 / 创建 */
 .valid-cell {
-  font-size: var(--fs-caption);
+  font-size: var(--fs-small);
+  color: var(--text-secondary);
 }
 
 .valid-sub {

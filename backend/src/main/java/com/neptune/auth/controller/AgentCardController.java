@@ -168,10 +168,11 @@ public class AgentCardController {
                                        @RequestParam(name = "page_size", defaultValue = "10") int pageSize,
                                        @RequestParam(required = false) Integer days,
                                        @RequestParam(name = "card_type_id", required = false) String cardTypeId,
+                                       @RequestParam(name = "batch_id", required = false) String batchId,
                                        HttpServletRequest request) {
         Long aid = agentId(request);
         Long typeId = cardTypeId == null || cardTypeId.isBlank() ? null : longVal(cardTypeId);
-        return cardService.listBatches(aid, page, pageSize, days, typeId);
+        return cardService.listBatches(aid, page, pageSize, days, typeId, batchId);
     }
 
     // ── 批量操作 ────────────────────────────────────────────────────────────

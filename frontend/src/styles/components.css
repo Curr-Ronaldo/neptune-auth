@@ -676,3 +676,49 @@ html[data-theme='dark'] .type-card .stock-box {
   outline: none;
   box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.18);
 }
+/* ============================================================================
+ * 表格文字统一（2026-12-11）
+ *
+ * 正文（主值）：近黑 #111 + 600，与「我的卡密」的卡密编码一致
+ * 副文（说明行）：灰色小字，与批次号一致
+ *
+ * 说明：各页面 <style scoped> 里写过 `.table tbody td { color: var(--text-secondary) }`，
+ * scoped 会多一个 [data-v-xxx] 属性选择器，普通选择器压不过它，
+ * 所以这里把类名重复一次（.table.table）来提高优先级，避免给每页加 !important。
+ * ========================================================================== */
+
+.a-table.a-table.a-table tbody td,
+.table.table.table tbody td,
+.cfg-table.cfg-table.cfg-table tbody td,
+.data-table.data-table.data-table tbody td {
+  color: #111;
+  font-weight: 600;
+}
+
+/* 副文：说明行（-sub / hash / a-text-xs 等）回到灰色小字 */
+.a-table.a-table.a-table tbody td [class$='-sub'],
+.a-table.a-table.a-table tbody td .hash,
+.a-table.a-table.a-table tbody td .a-text-xs,
+.table.table.table tbody td [class$='-sub'],
+.table.table.table tbody td .hash,
+.table.table.table tbody td .a-text-xs,
+.cfg-table.cfg-table.cfg-table tbody td [class$='-sub'],
+.cfg-table.cfg-table.cfg-table tbody td .a-text-xs {
+  color: var(--text-tertiary);
+  font-weight: 400;
+}
+
+/* 副文里的数字：等宽，便于对账 */
+.a-table.a-table.a-table tbody td .price-sub,
+.table.table.table tbody td .price-sub,
+.a-table.a-table.a-table tbody td [class$='-sub'],
+.table.table.table tbody td [class$='-sub'] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 表格里的按钮 / 徽标 / 链接保持自身配色 */
+.a-table.a-table.a-table tbody td .a-badge,
+.table.table.table tbody td .chip,
+.a-table.a-table.a-table tbody td .a-btn,
+.table.table.table tbody td .btn,
+.table.table.table tbody td .batch-link { color: inherit; }

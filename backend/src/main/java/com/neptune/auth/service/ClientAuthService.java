@@ -6,6 +6,7 @@ import com.neptune.auth.common.ApiCodeException;
 import com.neptune.auth.common.ApiCodes;
 import com.neptune.auth.common.ClientExitException;
 import com.neptune.auth.domain.entity.AgentCard;
+import com.neptune.auth.domain.entity.AgentCardType;
 import com.neptune.auth.domain.entity.ClientSession;
 import com.neptune.auth.domain.entity.ClientUser;
 import com.neptune.auth.mapper.AgentCardMapper;
@@ -132,6 +133,15 @@ public class ClientAuthService {
             if (giftType != null && giftType > 0) {
                 giftRegisterCard(u, giftType, machine);
                 out.put("gift_card_type", giftType);
+                // 让客户端能提示"获赠多少天、到期时间"
+                AgentCardType gift = cardTypeMapper.selectById(giftType);
+                if (gift != null) {
+                    int days = gift.getDurationDays() == null ? 0 : gift.getDurationDays();
+                    out.put("gift_days", days);
+                    out.put("gift_type_name", gift.getName());
+                }
+                out.put("gift_expire_at", u.getExpireTime());
+                out.put("expire_at", u.getExpireTime());
             }
         }
 
@@ -573,12 +583,16 @@ public class ClientAuthService {
             exp = later(exp, c.getExpireTime());
         }
 
+        // 机器码维度只认「本账号的卡」或「无主卡（老式卡密↔机器模式）」。
+        // 早期这里只按 machine_code 匹配，导致同一台机器上新注册的账号会白捡
+        // 别人账号在这台机器上激活的卡剩余时长（表现为"没开注册赠送却有时长"）。
         String machine = u.getMachineCode();
         if (machine != null && !machine.isBlank()) {
             List<AgentCard> byMachine = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
                     .eq(AgentCard::getMachineCode, machine)
                     .eq(AgentCard::getStatus, "activated")
-                    .gt(AgentCard::getExpireTime, now));
+                    .gt(AgentCard::getExpireTime, now)
+                    .and(w -> w.eq(AgentCard::getUserId, u.getId()).or().isNull(AgentCard::getUserId)));
             for (AgentCard c : byMachine) {
                 exp = later(exp, c.getExpireTime());
             }

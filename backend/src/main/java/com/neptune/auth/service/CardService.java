@@ -324,6 +324,12 @@ public class CardService {
      */
     public Map<String, Object> listBatches(Long agentId, int page, int pageSize,
                                            Integer days, Long typeId) {
+        return listBatches(agentId, page, pageSize, days, typeId, null);
+    }
+
+    /** 批次列表（可按批次号精确/前缀筛选，供"从卡密跳到同批次"用） */
+    public Map<String, Object> listBatches(Long agentId, int page, int pageSize,
+                                           Integer days, Long typeId, String batchId) {
         Page<AgentGenerateBatch> p = new Page<>(page, pageSize);
         // agentId=null 表示全网（管理端视角）
         LambdaQueryWrapper<AgentGenerateBatch> q = new LambdaQueryWrapper<>();
@@ -336,6 +342,10 @@ public class CardService {
         }
         if (typeId != null) {
             q.eq(AgentGenerateBatch::getCardTypeId, typeId);
+        }
+        if (batchId != null && !batchId.isBlank()) {
+            // 精确或前缀匹配（点卡密里的批次号时能命中）
+            q.likeRight(AgentGenerateBatch::getBatchId, batchId.trim());
         }
         Page<AgentGenerateBatch> result = batchMapper.selectPage(p, q);
 

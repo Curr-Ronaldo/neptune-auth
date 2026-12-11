@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+deploy_remote.py —— 一键发布 Neptune 验证系统（本地构建 → 上传 → 原子切换 → 健康检查 → 失败自动回滚）
+
+用法：
+    python tools\\deploy_remote.py                 # 全量：构建后端 + 前端，一起发
+    python tools\\deploy_remote.py app             # 只发后端
+    python tools\\deploy_remote.py panel           # 只发前端
+    python tools\\deploy_remote.py --skip-build    # 用现有 target/*.jar 和 dist/
+    python tools\\deploy_remote.py rollback        # 回滚到上一个版本
+    python tools\\deploy_remote.py status          # 看当前版本/服务/健康检查
+
+前置：
+    · 本机有 mvn（C:\\Tools\\apache-maven-3.9.16 或 PATH 里）、node/npx
+    · SSH 私钥：~/.ssh/neptune_deploy_ed25519
+"""
+import argparse
+import os
+import subprocess
+import sys
+import tarfile
+import time
+from pathlib import Path
+
+HOST = "103.45.137.162"
+USER = "deploy"
+KEY = Path.home() / ".ssh" / "neptune_deploy_ed25519"
+import io
+
+# Windows 控制台默认 GBK，服务器返回的 UTF-8（含 ✅/❌）会直接抛 UnicodeEncodeError
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+REPO = Path(__file__).resolve().parent.parent
+BACKEND = REPO / "backend"
+FRONTEND = REPO / "frontend"
+M2_SETTINGS = Path.home() / ".m2" / "settings.xml"
+MVN_CANDIDATES = [
+    r"C:\Tools\apache-maven-3.9.16\bin\mvn.cmd",
+    "mvn",
+]
+
+
+def run(cmd, cwd=None, check=True, label=None):
+    if label:
+        print(f"\n=== {label} ===")
+    print(f"$ {' '.join(str(c) for c in cmd)}")
+    p = subprocess.run(cmd, cwd=cwd, text=True, encoding="utf-8", errors="replace",
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    out = p.stdout or ""
+    tail = "\n".join(out.strip().splitlines()[-12:])
+    if tail:
+        print(tail)
+    if check and p.returncode != 0:
+        raise SystemExit(f"[失败] 退出码 {p.returncode}")
+    return p.returncode, out
+
+
+def ssh(cmd, check=True, label=None):
+    return run(["ssh", "-i", str(KEY), "-o", "StrictHostKeyChecking=accept-new",
+                f"{USER}@{HOST}", cmd], check=check, label=label)
+
+
+def scp(local, remote):
+    print(f"→ 上传 {Path(local).name} ({Path(local).stat().st_size/1024/1024:.1f} MB)")
+    run(["scp", "-i", str(KEY), str(local), f"{USER}@{HOST}:{remote}"], label="scp")
+
+
+def find_mvn():
+    for c in MVN_CANDIDATES:
+        if c == "mvn":
+            return c
+        if Path(c).is_file():
+            return c
+    raise SystemExit("找不到 mvn，请用 --skip-build 或装 Maven")
+
+
+def build_backend():
+    mvn = find_mvn()
+    cmd = [mvn, "-B", "-q", "-DskipTests", "package"]
+    if M2_SETTINGS.is_file():
+        cmd[1:1] = ["-s", str(M2_SETTINGS)]
+    run(cmd, cwd=BACKEND, label="构建后端")
+    jars = list((BACKEND / "target").glob("neptune-auth-*.jar"))
+    jars = [j for j in jars if not j.name.endswith(".original")]
+    if not jars:
+        raise SystemExit("构建后没找到 jar")
+    return max(jars, key=lambda p: p.stat().st_mtime)
+
+
+def build_frontend():
+    run(["npx", "vite", "build"], cwd=FRONTEND, label="构建前端")
+    if not (FRONTEND / "dist" / "index.html").is_file():
+        raise SystemExit("dist/index.html 不存在")
+    return FRONTEND / "dist"
+
+
+def make_panel_tar(dist: Path) -> Path:
+    out = Path(os.environ.get("TEMP", "/tmp")) / "np_panel.tar.gz"
+    if out.exists():
+        out.unlink()
+    with tarfile.open(out, "w:gz") as tf:
+        for item in dist.iterdir():
+            tf.add(item, arcname=item.name)
+    return out
+
+
+def deploy(mode="all", skip_build=False):
+    rid = time.strftime("%Y%m%d-%H%M%S")
+    inc = f"/opt/neptune/incoming/{rid}"
+    ssh(f"mkdir -p {inc}", label="准备服务器目录")
+
+    if mode in ("all", "app"):
+        jar = None if skip_build else build_backend()
+        if jar is None:
+            jars = [j for j in (BACKEND / "target").glob("neptune-auth-*.jar")
+                    if not j.name.endswith(".original")]
+            if not jars:
+                raise SystemExit("没有可用的 jar")
+            jar = max(jars, key=lambda p: p.stat().st_mtime)
+        print(f"后端产物: {jar.name} ({jar.stat().st_size/1024/1024:.1f} MB)")
+        scp(jar, f"{inc}/app.jar")
+
+    if mode in ("all", "panel"):
+        dist = FRONTEND / "dist" if skip_build else build_frontend()
+        tar = make_panel_tar(dist)
+        print(f"前端产物: {tar.name} ({tar.stat().st_size/1024/1024:.1f} MB)")
+        scp(tar, f"{inc}/panel.tar.gz")
+
+    rc, out = ssh(f"sudo /usr/local/bin/neptune-deploy {rid}", check=False, label="服务器发布")
+    if rc != 0:
+        raise SystemExit("[失败] 发布未通过健康检查，服务器已尝试自动回滚")
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Neptune 一键发布")
+    ap.add_argument("action", nargs="?", default="all",
+                    choices=["all", "app", "panel", "rollback", "status"])
+    ap.add_argument("--skip-build", action="store_true", help="复用现有构建产物")
+    args = ap.parse_args()
+
+    if not KEY.is_file():
+        raise SystemExit(f"缺少 SSH 私钥：{KEY}")
+
+    if args.action == "status":
+        ssh("sudo /usr/local/bin/neptune-deploy --status", label="服务器状态")
+    elif args.action == "rollback":
+        rc, out = ssh("sudo /usr/local/bin/neptune-deploy --rollback", check=False, label="回滚")
+        print(out.strip())
+        raise SystemExit(rc)
+    else:
+        deploy(args.action, args.skip_build)
+
+
+if __name__ == "__main__":
+    main()

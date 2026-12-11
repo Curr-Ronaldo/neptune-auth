@@ -2,6 +2,7 @@
 import { confirmDialog } from '../composables/useDialog'
 import { copyWithToast } from '../utils/clipboard'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import type { AgentInfo } from '../api'
 import {
   useScope,
@@ -94,6 +95,8 @@ async function load() {
     })
     if (filterDays.value !== 'all') qs.set('days', filterDays.value)
     if (filterType.value !== '') qs.set('card_type_id', String(filterType.value))
+    // 批次号：从「我的卡密」点批次跳过来时带上的筛选条件
+    if (keyword.value.trim()) qs.set('batch_id', keyword.value.trim())
 
     // 代理端：按批次聚合视图；作者端：批次表
     const batchPath = isAdmin.value ? '/batches' : '/generate-batches'
@@ -187,8 +190,13 @@ watch(filterDays, () => {
   load()
 })
 
+const route = useRoute()
+
 onMounted(async () => {
   document.addEventListener('click', onDocClick)
+  // 从「我的卡密」点批次号跳过来：带上 ?batch=xxx 自动筛选
+  const fromQuery = String(route.query.batch || '').trim()
+  if (fromQuery) keyword.value = fromQuery
   await loadTypes()
   await load()
 })

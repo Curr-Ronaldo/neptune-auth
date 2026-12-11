@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { copyWithToast } from '../utils/clipboard'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import type { AgentInfo, PageResult } from '../api'
 import {
   useScope,
@@ -27,6 +28,22 @@ const filterType = ref<number | ''>('')
 const filterStatus = ref('all')
 const keyword = ref('')
 const batchKeyword = ref('')
+const route = useRoute()
+const router = useRouter()
+/** 点批次号：跳到「生成批次」页并按该批次筛选 */
+function openBatch(batchId?: string) {
+  if (!batchId) return
+  const name = isAdmin.value ? 'adminBatches' : 'batches'
+  router.push({ name, query: { batch: batchId } })
+}
+
+/** 跳到「领取记录」页并筛选这张卡 */
+function goRedeem(code?: string) {
+  if (!code) return
+  const name = isAdmin.value ? 'adminCardRedeemOrders' : 'redeemOrders'
+  router.push({ name, query: { card: code } })
+}
+
 const selectedIds = ref<number[]>([])
 const showPageSize = ref(false)
 const showTypeMenu = ref(false)
@@ -293,6 +310,9 @@ watch([filterType, filterStatus], () => {
 
 onMounted(async () => {
   document.addEventListener('click', onDocClick)
+  // 从「生成批次」跳回来：?batch=xxx 直接筛这个批次
+  const fromQuery = String(route.query.batch || '').trim()
+  if (fromQuery) batchKeyword.value = fromQuery
   await loadTypes()
   await load()
 })
@@ -504,7 +524,8 @@ onBeforeUnmount(() => {
                 </button>
               </div>
               <div class="code-sub">
-                <span class="mono">{{ c.batch_id }}</span>
+                <button class="batch-link mono" :title="`点击筛选同批次 ${c.batch_id}`"
+                        @click.stop.prevent="openBatch(c.batch_id)">{{ c.batch_id }}</button>
                 <span class="hash">#{{ c.id }}</span>
               </div>
             </td>
@@ -725,6 +746,17 @@ onBeforeUnmount(() => {
           <ul class="np-modal-list">
             <li v-for="(line, i) in detailLines" :key="i">{{ line }}</li>
           </ul>
+          <!-- 跳转：同批次卡密 / 该卡的领取记录 -->
+          <div class="np-modal-links" v-if="detailCard">
+            <button v-if="detailCard.batch_id" class="batch-link"
+                    :title="`点击筛选同批次 ${detailCard.batch_id}`"
+                    @click="openBatch(detailCard!.batch_id)">
+              批次 {{ detailCard.batch_id.length > 20 ? detailCard.batch_id.slice(0, 20) + '…' : detailCard.batch_id }} ↗
+            </button>
+            <a class="batch-link" href="#" @click.prevent="goRedeem(detailCard!.code)">
+              查看该卡领取记录 ↗
+            </a>
+          </div>
           <div class="np-modal-foot">
             <button class="btn btn-ghost btn-sm" @click="detailCard = null">关闭</button>
             <button class="btn btn-primary btn-sm" @click="copyCode(detailCard!.code)">复制卡密</button>
@@ -1278,13 +1310,13 @@ onBeforeUnmount(() => {
 .code {
   font-family: var(--font-mono);
   font-size: var(--fs-small);
-  /* 不再加粗/纯黑：与用户管理「当前卡密」同色 */
-  font-weight: 500;
+  /* 加深一档：灰色太虚，跟批次号区分开（批次号仍是灰的） */
+  font-weight: 600;
   font-feature-settings: var(--font-mono-feature);
   font-variant-numeric: tabular-nums;
   font-optical-sizing: auto;
   letter-spacing: 0;
-  color: var(--text-secondary);
+  color: #111;                 /* 近黑：比 --text-secondary 实，跟灰批次号区分开 */
   word-break: break-all;
 }
 
@@ -1326,8 +1358,8 @@ tr:hover .copy-btn {
 /* 卡种 */
 .type-name {
   font-size: var(--fs-small);
-  font-weight: 500;
-  color: var(--text-secondary);
+  font-weight: 600;              /* 正文统一：与卡密编码同档 */
+  color: #111;
 }
 
 .type-sub {
@@ -1433,8 +1465,8 @@ tr:hover .copy-btn {
 /* 单价 / 价值 */
 .price-cell {
   font-size: var(--fs-small);
-  font-weight: 500;
-  color: var(--text-secondary);
+  font-weight: 600;              /* 正文统一 */
+  color: #111;
 }
 
 .price-sub {
@@ -1734,4 +1766,36 @@ tr:hover .copy-btn {
   color: #12b76a;
   border-color: rgba(18, 183, 106, 0.45);
   background: rgba(18, 183, 106, 0.10);
-}</style>
+}
+
+/* 批次号：默认跟普通小字一样（灰、11px）；hover 出下划线 + 加深到卡密同色 */
+.batch-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  line-height: 1.15;                       /* 收紧行高，下划线贴近文字 */
+  color: inherit;
+  cursor: pointer;
+  text-decoration: none;
+  transition: color 0.12s ease;
+}
+.batch-link:hover {
+  color: #111;                             /* 与卡密编码同一档黑 */
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 1px;              /* 1px 即可，紧贴基线 */
+}
+.batch-link:active { color: #111; }
+/* 详情里的跳转链接（批次 / 领取记录） */
+.np-modal-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 4px 2px 10px;
+  font-size: 12.5px;
+}
+.np-modal-links .batch-link { color: var(--text-secondary); }
+.np-modal-links .batch-link:hover { color: #111; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 1px; }
+</style>

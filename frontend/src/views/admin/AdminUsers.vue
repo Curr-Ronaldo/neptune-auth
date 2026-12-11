@@ -114,6 +114,12 @@ const pwdTarget = ref<UserRow | null>(null)
 const newPwd = ref('')
 
 /* ── 派生 ── */
+/** 状态列只显示一个：已封停 / 在线 / 离线（不再有"正常"） */
+function cellStatus(u: any): { label: string; cls: string } {
+  if (u?.status === 'banned') return { label: '已封停', cls: 'is-bad' }
+  return u?.online ? { label: '在线', cls: 'is-ok' } : { label: '离线', cls: 'is-idle' }
+}
+
 const statusLabel: Record<string, string> = {
   active: '正常',
   expired: '已过期',
@@ -841,10 +847,7 @@ onBeforeUnmount(() => {
               <span class="a-text-sm">{{ dt(u.max_expire) }}</span>
             </td>
             <td v-if="colVisible('status')">
-              <span v-if="u.online" class="a-badge is-ok" style="margin-right:6px">在线</span>
-              <span class="a-badge" :class="statusClass[u.status]">
-                {{ statusLabel[u.status] }}
-              </span>
+              <span class="a-badge" :class="cellStatus(u).cls">{{ cellStatus(u).label }}</span>
             </td>
             <td v-if="colVisible('create_time')">
               <span class="a-text-sm">{{ dt(u.create_time) }}</span>
@@ -993,9 +996,7 @@ onBeforeUnmount(() => {
                 <div class="info-item">
                   <span class="info-label">状态</span>
                   <span class="info-value">
-                    <span class="a-badge" :class="detail.status === 'banned' ? 'is-bad' : 'is-ok'">
-                      {{ detail.status === 'banned' ? '已封停' : '正常' }}
-                    </span>
+                    <span class="a-badge" :class="cellStatus(detail).cls">{{ cellStatus(detail).label }}</span>
                   </span>
                 </div>
                 <div class="info-item">

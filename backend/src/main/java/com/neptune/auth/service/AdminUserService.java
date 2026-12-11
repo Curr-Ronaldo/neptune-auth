@@ -240,6 +240,9 @@ public class AdminUserService {
         out.put("last_login_ip", u.getLastLoginIp());
         out.put("last_heartbeat", u.getLastHeartbeat());
         out.put("last_heartbeat_ip", u.getLastHeartbeatIp());
+        // 与列表一致的在线判定：最后心跳在 90 秒内
+        out.put("online", u.getLastHeartbeat() != null
+                && u.getLastHeartbeat().isAfter(LocalDateTime.now().minusSeconds(90)));
         out.put("register_ip", u.getRegisterIp());
         out.put("remark", u.getRemark());
         out.put("create_time", u.getCreateTime());

@@ -3,6 +3,7 @@ import { copyWithToast } from '../utils/clipboard'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AgentInfo, PageResult } from '../api'
 import { useScope, normalizeRedeemOrder, type SharedRedeemOrder } from '../api/scope'
+import { useRoute } from 'vue-router'
 import { toastError, toastSuccess } from '../composables/useToast'
 
 defineProps<{ agent?: AgentInfo | null }>()
@@ -188,8 +189,13 @@ function onKeydown(e: KeyboardEvent) {
   }
 }
 
+const route = useRoute()
+
 onMounted(() => {
   document.addEventListener('keydown', onKeydown)
+  // 从卡密详情点「查看领取记录」跳过来：?card=xxx 自动筛选
+  const fromQuery = String(route.query.card || '').trim()
+  if (fromQuery) cardCode.value = fromQuery
   load()
 })
 

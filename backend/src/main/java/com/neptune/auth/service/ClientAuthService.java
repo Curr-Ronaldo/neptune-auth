@@ -80,8 +80,8 @@ public class ClientAuthService {
     @Transactional
     public Map<String, Object> register(String username, String password, String hwid, String card,
                                         String ip, String userAgent) {
-        if (username == null || !username.trim().matches("[a-zA-Z0-9_]{3,32}")) {
-            throw new BusinessException("用户名只能包含字母、数字、下划线，3-32 位");
+        if (username == null || !username.trim().matches("[a-zA-Z0-9_]{6,32}")) {
+            throw new BusinessException("用户名只能包含字母、数字、下划线，6-32 位");
         }
         if (password == null || password.length() < 6) {
             throw new BusinessException("密码至少 6 位");

@@ -91,8 +91,8 @@ public class AdminAgentService {
         if (username == null || username.isBlank()) {
             throw new BusinessException("用户名不能为空");
         }
-        if (!username.trim().matches("[a-zA-Z0-9_]{3,32}")) {
-            throw new BusinessException("用户名只能包含字母、数字、下划线，3-32 位");
+        if (!username.trim().matches("[a-zA-Z0-9_]{6,32}")) {
+            throw new BusinessException("用户名只能包含字母、数字、下划线，6-32 位");
         }
         if (password == null || password.length() < 6) {
             throw new BusinessException("初始密码至少 6 位");

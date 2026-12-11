@@ -92,8 +92,8 @@ public class AgentSubAgentService {
             // 复用同一个开关位作为"允许发展下级"，默认开启
             // 注意：can_create_type=0 只表示不能自建卡种，不限制发展下级
         }
-        if (username == null || !username.trim().matches("[a-zA-Z0-9_]{3,32}")) {
-            throw new BusinessException("账号只能包含字母、数字、下划线，3-32 位");
+        if (username == null || !username.trim().matches("[a-zA-Z0-9_]{6,32}")) {
+            throw new BusinessException("账号只能包含字母、数字、下划线，6-32 位");
         }
         if (password == null || password.length() < 6) {
             throw new BusinessException("初始密码至少 6 位");

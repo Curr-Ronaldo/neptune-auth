@@ -176,13 +176,22 @@ function toggleOne(id: number) {
   else selectedIds.value.push(id)
 }
 
+const copiedCode = ref<string>('')
+let copiedTimer: number | undefined
+
 function copyCode(code: string) {
   // 兜底：极少数情况下列表里的 code 为空（例如接口裁剪），给明确提示而不是静默
   if (!code) {
     toastError('该卡密没有可复制的编码')
     return
   }
-  void copyWithToast(code, '已复制卡密')
+  void copyWithToast(code, '已复制卡密').then((ok) => {
+    if (!ok) return
+    // 按钮自身也给反馈：1.6 秒内变绿勾
+    copiedCode.value = code
+    if (copiedTimer) window.clearTimeout(copiedTimer)
+    copiedTimer = window.setTimeout(() => (copiedCode.value = ''), 1600)
+  })
 }
 
 /** 查看单张卡密的明细（暂以摘要提示，后续可接 detail 接口） */
@@ -479,8 +488,16 @@ onBeforeUnmount(() => {
             <td>
               <div class="code-row">
                 <span class="code mono">{{ shortCode(c.code) }}</span>
-                <button class="copy-btn" title="复制完整卡密" @click.stop.prevent="copyCode(c.code)">
-                  <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                <button
+                  class="copy-btn"
+                  :class="{ 'is-copied': copiedCode === c.code }"
+                  :title="copiedCode === c.code ? '已复制' : '复制完整卡密'"
+                  @click.stop.prevent="copyCode(c.code)"
+                >
+                  <svg v-if="copiedCode === c.code" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M20 6 9 17l-5-5" />
+                  </svg>
+                  <svg v-else width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="9" y="9" width="12" height="12" rx="2" />
                     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
                   </svg>
@@ -1013,11 +1030,13 @@ onBeforeUnmount(() => {
 }
 
 .status-tab.active {
-  background: var(--bg-container);
-  color: var(--text-primary);
+  /* 选中的页签用绿色高亮（对齐客户端 充值/注册 那种绿） */
+  background: #12b76a;
+  color: #fff;
   font-weight: 500;
-  box-shadow: var(--shadow-seg);
+  box-shadow: 0 2px 8px rgba(18, 183, 106, 0.28);
 }
+.status-tab.active:hover { background: #0fa860; color: #fff; }
 
 /* 更多筛选紧跟状态组，不再推到最右 */
 .more-btn {
@@ -1697,4 +1716,9 @@ tr:hover .copy-btn {
 }
 .np-modal-list li { font-size: var(--fs-small); color: var(--text-secondary); font-family: var(--font-mono); word-break: break-all; }
 .np-modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
-</style>
+/* 复制成功：图标变绿勾 */
+.copy-btn.is-copied {
+  color: #12b76a;
+  border-color: rgba(18, 183, 106, 0.45);
+  background: rgba(18, 183, 106, 0.10);
+}</style>

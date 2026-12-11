@@ -421,7 +421,7 @@ onMounted(load)
   font-size: var(--fs-caption); cursor: pointer;
 }
 .log-tab:hover { background: var(--bg-hover); color: var(--text-primary); }
-.log-tab.on { background: #18181b; border-color: #18181b; color: #fff; }
+.log-tab.on { background: #12b76a; border-color: #12b76a; color: #fff; box-shadow: 0 2px 8px rgba(18, 183, 106, 0.28); }
 .err-note { margin: 8px 0; padding: 8px 12px; border-radius: var(--radius-control); background: #fdecea; color: #b3261e; font-size: var(--fs-caption); }
 .a-table tbody tr:hover { background: var(--bg-hover); }
 .is-mono { font-family: var(--font-mono); font-size: var(--fs-small); color: var(--text-tertiary); }

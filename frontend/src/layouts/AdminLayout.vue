@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Toast from '../components/Toast.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { adminApi, clearAdminToken, type AdminInfo } from '../api/admin'
@@ -335,7 +336,8 @@ onBeforeUnmount(() => {
           </div>
 
       </div>
-        </template>
+            <Toast />
+</template>
       </SideNav>
     </aside>
 

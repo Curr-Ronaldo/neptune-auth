@@ -169,10 +169,48 @@ async function generate() {
   }
 }
 
-function copyAll() {
-  if (!generated.value.length) return
-  navigator.clipboard.writeText(generated.value.join('\n'))
-  toastSuccess('已复制全部卡密')
+/** 复制文本：优先 Clipboard API，失败则退回 textarea + execCommand */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    /* 落到下面的兜底 */
+  }
+  try {
+    const ta = document.createElement('textarea')
+    ta.value = text
+    ta.style.position = 'fixed'
+    ta.style.left = '-9999px'
+    document.body.appendChild(ta)
+    ta.select()
+    const ok = document.execCommand('copy')
+    document.body.removeChild(ta)
+    return ok
+  } catch {
+    return false
+  }
+}
+
+const copied = ref(false)
+let copiedTimer: number | undefined
+
+async function copyAll() {
+  if (!generated.value.length) {
+    toastError('当前没有可复制的卡密')
+    return
+  }
+  const ok = await copyText(generated.value.join('\n'))
+  if (ok) {
+    toastSuccess(`已复制 ${generated.value.length} 条卡密`)
+    copied.value = true
+    if (copiedTimer) window.clearTimeout(copiedTimer)
+    copiedTimer = window.setTimeout(() => (copied.value = false), 1800)
+  } else {
+    toastError('复制失败，请手动选中卡密复制')
+  }
 }
 
 onMounted(() => {
@@ -487,7 +525,7 @@ onMounted(() => {
               生成成功
               <span class="hint mono">{{ lastBatch }}</span>
             </div>
-            <button class="btn btn-outline btn-sm" @click="copyAll">复制全部</button>
+            <button class="btn btn-outline btn-sm" :class="{ 'is-copied': copied }" @click="copyAll">{{ copied ? '已复制 ✓' : '复制全部' }}</button>
           </div>
           <div class="code-list">
             <div v-for="c in generated" :key="c" class="code-item mono">{{ c }}</div>
@@ -1158,5 +1196,11 @@ onMounted(() => {
   .settle-total {
     font-size: 26px;
   }
+}
+/* 复制成功后按钮短暂变绿 */
+.btn.is-copied {
+  border-color: #1a7f3c !important;
+  color: #1a7f3c !important;
+  background: #e8f5ec !important;
 }
 </style>

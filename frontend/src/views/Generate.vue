@@ -107,7 +107,8 @@ async function load() {
   loading.value = true
   try {
     const res = await api.get<{ items: any[] }>('/card-types')
-    types.value = (res.items || []).map(normalizeCardType)
+    // 只列启用中的卡种：停用的卡种后端会拒绝生成，列出来只会让人点空
+    types.value = (res.items || []).map(normalizeCardType).filter((t: any) => Number(t.enabled) === 1)
   } catch (e: any) {
     toastError(e?.message || '加载卡密类型失败')
   } finally {

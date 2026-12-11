@@ -1217,9 +1217,9 @@ onBeforeUnmount(() => {
 }
 
 .table thead th {
-  /* 与「用户管理」表头完全一致 */
-  height: 36px;
-  padding: 0 12px;
+  /* 与「生成批次」同样的呼吸感 */
+  height: 44px;
+  padding: 0 14px;
   text-align: left;
   font-size: var(--fs-small);
   font-weight: 500;
@@ -1231,9 +1231,8 @@ onBeforeUnmount(() => {
 }
 
 .table tbody td {
-  /* 与「用户管理」单元格一致 */
-  height: 42px;
-  padding: 0 12px;
+  /* 与「生成批次」一致：上下留白 10px，行高更舒展 */
+  padding: 10px 14px;
   font-size: var(--fs-small);
   color: var(--text-secondary);
   border-bottom: 1px solid var(--a-line-faint);

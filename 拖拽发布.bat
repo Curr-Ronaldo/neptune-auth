@@ -9,7 +9,7 @@ echo   ============================================
 echo.
 if "%~1"=="" (
     set "src="
-    set /p "src=把 Neptune.vmp.exe 拖进来后回车（直接回车取消）："
+    set /p "src=把 Neptune.exe 拖进来后回车（直接回车取消）："
     if not defined src goto :finish
     setlocal enabledelayedexpansion
     set "src=!src:"=!"

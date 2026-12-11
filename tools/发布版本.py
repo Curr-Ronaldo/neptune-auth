@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-发布版本.py —— 把打包好的 Neptune.vmp.exe 拖到这个脚本上，全自动发布
+发布版本.py —— 把加壳后的 Neptune.exe 拖到这个脚本上，全自动发布
 
 自动完成：
   1. 读 PE 头里的编译时间 → MMDD（例：1212）
@@ -11,16 +11,16 @@
   5. 登记到面板「资料与设置 → 版本发布」，默认设为当前版本
 
 用法（拖拽即可）：
-    Neptune.vmp.exe  →  拖到本脚本上
+    Neptune.exe（VMP 打包产物）  →  拖到本脚本上
 
 命令行：
     python tools\\发布版本.py                          # 用默认 ReleasePacked 产物
-    python tools\\发布版本.py 路径\\Neptune.vmp.exe
-    python tools\\发布版本.py 路径\\Neptune.vmp.exe --version 1.0.12
-    python tools\\发布版本.py 路径\\Neptune.vmp.exe --dry-run     # 只算名字/版本，不上传
-    python tools\\发布版本.py 路径\\Neptune.vmp.exe --server http://127.0.0.1:8081
-    python tools\\发布版本.py 路径\\Neptune.vmp.exe --no-publish   # 登记但不设为当前
-    python tools\\发布版本.py 路径\\Neptune.vmp.exe --sign         # 上传前先调 给EXE签名.py
+    python tools\\发布版本.py 路径\\Neptune.exe
+    python tools\\发布版本.py 路径\\Neptune.exe --version 1.0.12
+    python tools\\发布版本.py 路径\\Neptune.exe --dry-run     # 只算名字/版本，不上传
+    python tools\\发布版本.py 路径\\Neptune.exe --server http://127.0.0.1:8081
+    python tools\\发布版本.py 路径\\Neptune.exe --no-publish   # 登记但不设为当前
+    python tools\\发布版本.py 路径\\Neptune.exe --sign         # 上传前先调 给EXE签名.py
 
 命名规则：Neptune + MMDD + 字母，例 Neptune1209A / Neptune1209B … Neptune1209Z。
           字母按「当天已发布的版本」自动往后排，第二天从 A 重新开始。
@@ -53,8 +53,8 @@ REPO = TOOLS.parent
 SRC = REPO.parent / "外挂源码" / "Neptune_src"
 CONF_GITEE = TOOLS / "gitee.json"
 CONF_PANEL = TOOLS / "panel.json"
-DEFAULT_EXE = SRC / "bin" / "x64" / "ReleasePacked" / "Neptune.vmp.exe"
-FALLBACK_EXE = SRC / "bin" / "x64" / "ReleasePacked" / "Neptune.exe"
+DEFAULT_EXE = SRC / "bin" / "x64" / "ReleasePacked" / "Neptune.exe"
+FALLBACK_EXE = SRC / "bin" / "x64" / "Release" / "Neptune.exe"
 SIGN_SCRIPT = TOOLS / "给EXE签名.py"
 
 LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -209,7 +209,7 @@ def next_version(items: list[dict]) -> str:
 
 # ── 主流程 ────────────────────────────────────────────────────────────────
 def main() -> None:
-    ap = argparse.ArgumentParser(description="拖入 Neptune.vmp.exe 自动发布")
+    ap = argparse.ArgumentParser(description="拖入 Neptune.exe（VMP 打包产物）自动发布")
     ap.add_argument("file", nargs="?", help="打包后的 exe（拖拽时自动传入）")
     ap.add_argument("--version", help="手动指定版本号（默认在当前最大版本上 +1）")
     ap.add_argument("--channel", default="gitee", help="渠道标识（默认 gitee）")

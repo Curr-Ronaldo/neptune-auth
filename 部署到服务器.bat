@@ -60,32 +60,32 @@ goto :menu
 
 :do_all
 echo   [执行] 全量发布（构建后端 + 前端）...
-python "tools\部署到服务器.py" all %SKIP%
+python "tools\deploy_remote.py" all %SKIP%
 goto :finish
 
 :do_app
 echo   [执行] 只发后端...
-python "tools\部署到服务器.py" app %SKIP%
+python "tools\deploy_remote.py" app %SKIP%
 goto :finish
 
 :do_panel
 echo   [执行] 只发前端...
-python "tools\部署到服务器.py" panel %SKIP%
+python "tools\deploy_remote.py" panel %SKIP%
 goto :finish
 
 :do_fast
 echo   [执行] 快速全量（复用现有产物）...
-python "tools\部署到服务器.py" all --skip-build
+python "tools\deploy_remote.py" all --skip-build
 goto :finish
 
 :do_rollback
 echo   [执行] 回滚到上一个可用版本...
-python "tools\部署到服务器.py" rollback
+python "tools\deploy_remote.py" rollback
 goto :finish
 
 :do_status
 echo   [执行] 服务器状态...
-python "tools\部署到服务器.py" status
+python "tools\deploy_remote.py" status
 goto :finish
 
 :do_client

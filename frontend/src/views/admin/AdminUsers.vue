@@ -162,30 +162,35 @@ function toggleCol(k: string) {
  * @param showLoading true = 显示「加载中」（首次进入 / 主动查询）
  *                    false = 静默刷新（排序 / 翻页），避免表体整块替换造成闪烁
  */
+/** 当前筛选条件拼成的查询串（load 与自动刷新共用） */
+function buildQuery() {
+  const qs = new URLSearchParams({
+    page: String(page.value),
+    page_size: String(pageSize.value),
+    sort_by: sortBy.value,
+    sort_dir: sortDir.value,
+  })
+  if (idQuery.value.trim()) {
+    qs.set('user_id', idQuery.value.trim())
+  } else {
+    if (keyword.value.trim()) qs.set('keyword', keyword.value.trim())
+    if (status.value) qs.set('status', status.value)
+    const a = adv.value
+    if (a.name.trim()) qs.set('name', a.name.trim())
+    if (a.card.trim()) qs.set('card', a.card.trim())
+    if (a.bind_ip.trim()) qs.set('bind_ip', a.bind_ip.trim())
+    if (a.machine.trim()) qs.set('machine', a.machine.trim())
+    if (a.login_ip.trim()) qs.set('login_ip', a.login_ip.trim())
+    if (a.reg_from) qs.set('reg_from', a.reg_from)
+    if (a.reg_to) qs.set('reg_to', a.reg_to)
+  }
+  return qs
+}
+
 async function load(showLoading = true) {
   if (showLoading) loading.value = true
   try {
-    const qs = new URLSearchParams({
-      page: String(page.value),
-      page_size: String(pageSize.value),
-      sort_by: sortBy.value,
-      sort_dir: sortDir.value,
-    })
-    if (idQuery.value.trim()) {
-      qs.set('user_id', idQuery.value.trim())
-    } else {
-      if (keyword.value.trim()) qs.set('keyword', keyword.value.trim())
-      if (status.value) qs.set('status', status.value)
-      // 高级筛选
-      const a = adv.value
-      if (a.name.trim()) qs.set('name', a.name.trim())
-      if (a.card.trim()) qs.set('card', a.card.trim())
-      if (a.bind_ip.trim()) qs.set('bind_ip', a.bind_ip.trim())
-      if (a.machine.trim()) qs.set('machine', a.machine.trim())
-      if (a.login_ip.trim()) qs.set('login_ip', a.login_ip.trim())
-      if (a.reg_from) qs.set('reg_from', a.reg_from)
-      if (a.reg_to) qs.set('reg_to', a.reg_to)
-    }
+    const qs = buildQuery()
     const res = await adminApi.get<any>('/users?' + qs)
     items.value = res.items || []
     total.value = res.total || 0
@@ -197,6 +202,57 @@ async function load(showLoading = true) {
   } finally {
     if (showLoading) loading.value = false
   }
+}
+
+/* ── 自动刷新（状态实时）────────────────────────────────────────────
+ * 8 秒一轮，只在页面可见、没有弹层、没有请求在飞的时候跑；
+ * 拉到数据先算签名，和当前一样就原地不动（避免表格闪烁、hover 被重置）。
+ */
+const autoRefresh = ref(true)
+const autoMs = 8000
+const lastSyncAt = ref('')
+let autoTimer: number | null = null
+
+function rowsSignature(rows: any[]) {
+  return rows
+    .map((r) => [r.id, r.online ? 1 : 0, r.status, r.expire_time, r.balance, r.last_heartbeat].join('|'))
+    .join(';')
+}
+
+async function silentRefresh() {
+  if (!autoRefresh.value) return
+  if (document.visibilityState !== 'visible') return
+  if (loading.value || detailLoading.value) return
+  if (showDetail.value || showAdvanced.value || showAdd.value || showColumnPicker.value) return
+  if (document.activeElement && (document.activeElement as HTMLElement).closest?.('.fb-field')) return
+  const before = rowsSignature(items.value)
+  try {
+    const res = await adminApi.get<any>('/users?' + buildQuery())
+    const next: any[] = res.items || []
+    const now = new Date()
+    lastSyncAt.value = now.toTimeString().slice(0, 8)
+    if (rowsSignature(next) === before) return   // 没变化：不碰 DOM
+    items.value = next
+    total.value = res.total || 0
+    pages.value = res.pages || 1
+  } catch {
+    /* 静默失败：下一轮再试，不打扰操作者 */
+  }
+}
+
+function startAuto() {
+  stopAuto()
+  autoTimer = window.setInterval(silentRefresh, autoMs)
+}
+function stopAuto() {
+  if (autoTimer !== null) {
+    window.clearInterval(autoTimer)
+    autoTimer = null
+  }
+}
+function onVisibility() {
+  // 切回标签页立刻同步一次，不用等下一个 8 秒
+  if (document.visibilityState === 'visible') silentRefresh()
 }
 
 function search() {
@@ -513,12 +569,16 @@ function onDocClick(e: MouseEvent) {
 
 onMounted(() => {
   load()
+  startAuto()
   document.addEventListener('keydown', onKeydown)
   document.addEventListener('click', onDocClick)
+  document.addEventListener('visibilitychange', onVisibility)
 })
 onBeforeUnmount(() => {
+  stopAuto()
   document.removeEventListener('keydown', onKeydown)
   document.removeEventListener('click', onDocClick)
+  document.removeEventListener('visibilitychange', onVisibility)
 })
 </script>
 
@@ -718,6 +778,18 @@ onBeforeUnmount(() => {
           </div>
         </Transition>
       </div>
+
+      <button
+        class="fb-btn auto-btn"
+        :class="{ 'is-on': autoRefresh }"
+        :title="autoRefresh ? '每 8 秒静默同步一次列表；切回标签页会立刻同步' : '已暂停自动刷新'"
+        @click="autoRefresh = !autoRefresh; autoRefresh ? startAuto() : stopAuto()"
+      >
+        <span class="auto-dot" :class="{ 'is-live': autoRefresh }"></span>
+        实时
+        <em v-if="autoRefresh && lastSyncAt">{{ lastSyncAt }}</em>
+        <em v-else-if="!autoRefresh">已暂停</em>
+      </button>
     </div>
 
     <!-- 表格 -->
@@ -1326,6 +1398,29 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.auto-btn {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.auto-btn em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--a-ink-4, #b0b0b0);
+  font-variant-numeric: tabular-nums;
+}
+.auto-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #d4d4d8;
+  flex: none;
+}
+.auto-dot.is-live {
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.15);
+}
 /* ══ 筛选条 ══ */
 .filter-bar {
   display: flex;

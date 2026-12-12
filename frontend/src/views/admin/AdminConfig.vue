@@ -25,6 +25,12 @@ const error = ref('')
 
 const origin = ref<Record<string, any>>({})
 const form = ref<Record<string, any>>({})
+// 后端算完的「实际生效值」：会话不足两倍心跳时会被自动抬高，光看配置值会误判
+const effective = ref<{
+  heartbeat?: number
+  sessionTtl?: number
+  onlineWindow?: number
+}>({})
 
 /** 注册赠送用：可选的卡密类型 */
 interface GiftType {
@@ -73,6 +79,11 @@ async function load() {
   error.value = ''
   try {
     const r = await adminApi.get<any>('/settings')
+        effective.value = {
+          heartbeat: r._effective_heartbeat_seconds,
+          sessionTtl: r._effective_session_ttl_seconds,
+          onlineWindow: r._effective_online_window_seconds,
+        }
     const map: Record<string, any> = r.values || r.settings || r || {}
     origin.value = { ...map }
     form.value = { ...map }
@@ -301,9 +312,18 @@ onMounted(async () => {
           <div class="field">
             <div class="field-col">
               <label class="field-label">心跳间隔</label>
-              <p class="field-hint">建议 300 秒（5 分钟）。间隔越短越能及时发现被踢下线，但请求量更大。</p>
+              <p class="field-hint">建议 300 秒（5 分钟），范围 30~600 秒。保存后下一次 /version 与心跳响应就下发新值，客户端下一拍生效；在线判定窗口自动跟随（间隔 × 2 + 30 秒）。
+              <p v-if="effective.heartbeat" class="field-hint" style="color:var(--a-ink-2, #52525b)">当前生效：心跳 {{ effective.heartbeat }} 秒 · 在线窗口 {{ effective.onlineWindow }} 秒 · 会话 {{ Math.round((effective.sessionTtl || 0) / 60) }} 分钟</p></p>
               <div class="input-line">
-                <input v-model="form.auth_heartbeat_interval" class="input" type="number" min="10" />
+                <input
+            v-model="form.auth_heartbeat_interval"
+            class="input"
+            type="number"
+            min="30"
+            max="600"
+            step="30"
+            placeholder="300"
+          />
                 <span class="input-suffix">秒</span>
               </div>
             </div>

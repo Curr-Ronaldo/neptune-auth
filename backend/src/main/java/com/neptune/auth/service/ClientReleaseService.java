@@ -189,6 +189,18 @@ public class ClientReleaseService {
     }
 
     /** 把某个历史版本重新设为该渠道当前版本（渠道级回滚） */
+    /** 切换某个版本的「强制更新」开关（1=强制，0=可选） */
+    public void setForceUpdate(Long id, int forceUpdate) {
+        ClientRelease r = mapper.selectById(id);
+        if (r == null || (r.getDeleted() != null && r.getDeleted() == 1)) {
+            throw new IllegalArgumentException("版本不存在");
+        }
+        ClientRelease patch = new ClientRelease();
+        patch.setId(id);
+        patch.setForceUpdate(forceUpdate == 1 ? 1 : 0);
+        mapper.updateById(patch);
+    }
+
     public void setCurrent(Long id) {
         ClientRelease r = mustGet(id);
         r.setStatus(1);

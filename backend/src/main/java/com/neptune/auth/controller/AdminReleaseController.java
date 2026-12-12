@@ -116,6 +116,21 @@ public class AdminReleaseController {
         return Map.of("ok", true);
     }
 
+    /** 切换「强制更新」：body {"force_update": 0|1} */
+    @PostMapping("/releases/{id}/force-update")
+    public Map<String, Object> forceUpdate(@PathVariable Long id,
+                                           @RequestBody(required = false) Map<String, Object> body,
+                                           HttpServletRequest request) {
+        adminId(request);
+        int value = body == null || body.get("force_update") == null
+                ? 1 : Integer.parseInt(String.valueOf(body.get("force_update")));
+        releaseService.setForceUpdate(id, value);
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("force_update", value == 1 ? 1 : 0);
+        return out;
+    }
+
     @PostMapping("/releases/{id}/offline")
     public Map<String, Object> offline(@PathVariable Long id, HttpServletRequest request) {
         adminId(request);

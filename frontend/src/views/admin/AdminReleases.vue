@@ -50,7 +50,7 @@ const currentVersion = ref<string | null>(null)
 const currentChannel = ref<string | null>(null)
 
 const filterChannel = ref('')
-const form = ref({ version: '', channel: '', download_url: '' })
+const form = ref({ version: '', channel: '', download_url: '', force_update: false })
 const newChannel = ref({ code: '', name: '', priority: 100 })
 const submitting = ref(false)
 
@@ -113,6 +113,7 @@ async function register() {
       version: form.value.version.trim(),
       channel: form.value.channel,
       download_url: form.value.download_url.trim(),
+      force_update: form.value.force_update ? 1 : 0,
     })
     toastSuccess(`已登记 ${res.item.version}（${money(res.item.file_size)} MB，sha256 已由服务端计算）`)
     form.value.version = ''
@@ -122,6 +123,24 @@ async function register() {
     toastError(e?.message || '登记失败')
   } finally {
     submitting.value = false
+  }
+}
+
+async function toggleForce(r: Row) {
+  const next = r.force_update === 1 ? 0 : 1
+  const tip = next === 1
+    ? `把 ${r.channel} 的 ${r.version} 设为「强制更新」？用户启动会静默下载并重启。`
+    : `把 ${r.channel} 的 ${r.version} 改为「可选更新」？客户端只提示，用户可跳过。`
+  if (!(await confirmDialog(tip))) return
+  try {
+    const res = await adminApi.post<{ ok: boolean; force_update: number }>(
+      `/releases/${r.id}/force-update`,
+      { force_update: next },
+    )
+    r.force_update = res.force_update
+    toastSuccess(res.force_update === 1 ? '已设为强制更新' : '已改为可选更新')
+  } catch (e: any) {
+    toastError(e?.message || '切换失败')
   }
 }
 
@@ -293,6 +312,12 @@ onMounted(async () => {
           <span>发布包直链</span>
           <input v-model="form.download_url" class="ipt" placeholder="https://gitee.com/.../releases/download/v1.0.9/Neptune.exe" />
         </label>
+        <label class="fld fld-wide force-row">
+          <input v-model="form.force_update" type="checkbox" class="chk" />
+          <span class="force-tip">
+            强制更新（勾选后客户端启动即静默下载替换并重启；不勾选只提示「发现新版本」，用户可稍后）
+          </span>
+        </label>
       </div>
       <div class="form-foot">
         <button class="btn btn-primary btn-sm" :disabled="submitting" @click="register">
@@ -318,6 +343,7 @@ onMounted(async () => {
             <th style="width: 100px">渠道</th>
             <th style="width: 90px">大小</th>
             <th style="width: 80px">状态</th>
+            <th style="width: 90px">更新策略</th>
             <th style="width: 140px">sha256</th>
             <th style="width: 90px">下载次数</th>
             <th style="width: 140px">登记时间</th>
@@ -330,6 +356,13 @@ onMounted(async () => {
             <td class="mono">{{ r.channel }}</td>
             <td class="mono">{{ money(r.file_size) }} MB</td>
             <td><span class="pill" :class="statusCls(r.status)">{{ statusLabel(r.status) }}</span></td>
+            <td>
+              <button
+                class="btn btn-outline btn-sm"
+                :class="{ 'force-on': r.force_update === 1 }"
+                @click="toggleForce(r)"
+              >{{ r.force_update === 1 ? '强制' : '可选' }}</button>
+            </td>
             <td class="mono sha">{{ (r.sha256 || '').slice(0, 12) }}…</td>
             <td class="mono">{{ r.download_count }}</td>
             <td class="mono">{{ (r.create_time || '').slice(0, 16).replace('T', ' ') }}</td>
@@ -340,7 +373,7 @@ onMounted(async () => {
             </td>
           </tr>
           <tr v-if="!items.length && !loading">
-            <td colspan="8" class="empty">还没有版本记录</td>
+            <td colspan="9" class="empty">还没有版本记录</td>
           </tr>
         </tbody>
       </table>
@@ -356,6 +389,27 @@ onMounted(async () => {
 </template>
 
 <style scoped>
+.force-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.force-row .chk {
+  width: 16px;
+  height: 16px;
+  accent-color: #111;
+  cursor: pointer;
+}
+.force-row .force-tip {
+  font-size: 12.5px;
+  color: var(--ink-3, #8a8a8a);
+  line-height: 1.4;
+}
+.btn.force-on {
+  border-color: #111;
+  color: #111;
+  font-weight: 600;
+}
 .block { padding: 14px 16px; margin-bottom: 14px; }
 .block-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 10px; }
 .block-title { margin: 0; font-size: var(--fs-body); font-weight: 600; }

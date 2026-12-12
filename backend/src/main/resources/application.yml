@@ -55,9 +55,9 @@ neptune:
     # 同一机器码允许的并发激活数（1 = 一机一卡）
     max-machines-per-card: 1
     # 客户端会话 TTL（秒）：心跳按此滚动续期，别再改回"只 touch 不续期"
-    client-session-ttl-seconds: 300
+    client-session-ttl-seconds: 1080
     # 心跳间隔下发默认值（毫秒）：实际值以 system_setting.client.heartbeat_interval_ms 为准
-    client-heartbeat-interval-ms: 30000
+    client-heartbeat-interval-ms: 300000
     # 解绑：允许次数（<0 不限）与冷却小时数（<=0 不冷却）
     # 自助解绑扣授权时长（对齐"解绑扣 72 小时"规则）；代理解绑永远免费
     unbind:

@@ -308,15 +308,19 @@ onMounted(async () => {
             <option v-for="c in channels" :key="c.code" :value="c.code">{{ c.name }}（{{ c.code }}）</option>
           </select>
         </label>
+        <div class="fld">
+          <span>更新策略</span>
+          <label
+            class="chk-wrap"
+            title="勾选：客户端启动即静默下载替换并重启；不勾选：只提示「发现新版本」，用户可稍后自行更新"
+          >
+            <input v-model="form.force_update" type="checkbox" class="chk" />
+            <em>{{ form.force_update ? '强制更新' : '可选更新' }}</em>
+          </label>
+        </div>
         <label class="fld fld-wide">
           <span>发布包直链</span>
           <input v-model="form.download_url" class="ipt" placeholder="https://gitee.com/.../releases/download/v1.0.9/Neptune.exe" />
-        </label>
-        <label class="fld fld-wide force-row">
-          <input v-model="form.force_update" type="checkbox" class="chk" />
-          <span class="force-tip">
-            强制更新（勾选后客户端启动即静默下载替换并重启；不勾选只提示「发现新版本」，用户可稍后）
-          </span>
         </label>
       </div>
       <div class="form-foot">
@@ -389,21 +393,33 @@ onMounted(async () => {
 </template>
 
 <style scoped>
-.force-row {
+.chk-wrap {
   display: flex;
   align-items: center;
   gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-container);
+  cursor: pointer;
+  user-select: none;
 }
-.force-row .chk {
-  width: 16px;
-  height: 16px;
+.chk-wrap:hover {
+  border-color: var(--border-strong, #d4d4d8);
+}
+.chk-wrap .chk {
+  width: 15px;
+  height: 15px;
+  margin: 0;
   accent-color: #111;
   cursor: pointer;
+  flex: 0 0 auto;
 }
-.force-row .force-tip {
-  font-size: 12.5px;
-  color: var(--ink-3, #8a8a8a);
-  line-height: 1.4;
+.chk-wrap em {
+  font-style: normal;
+  font-size: var(--fs-caption);
+  color: var(--text-secondary, #52525b);
 }
 .btn.force-on {
   border-color: #111;

@@ -37,13 +37,15 @@ public class AdminUserService {
     private final AgentCardTypeMapper typeMapper;
     private final AgentMapper agentMapper;
     private final ClientBanMapper banMapper;
+    private final ClientMetaService metaService;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     public AdminUserService(ClientUserMapper userMapper,
                             AgentCardMapper cardMapper,
                             AgentCardTypeMapper typeMapper,
                             AgentMapper agentMapper,
-                            ClientBanMapper banMapper) {
+                            ClientBanMapper banMapper, ClientMetaService metaService) {
+        this.metaService = metaService;
         this.userMapper = userMapper;
         this.cardMapper = cardMapper;
         this.typeMapper = typeMapper;
@@ -242,7 +244,7 @@ public class AdminUserService {
         out.put("last_heartbeat_ip", u.getLastHeartbeatIp());
         // 与列表一致的在线判定：最后心跳在 90 秒内
         out.put("online", u.getLastHeartbeat() != null
-                && u.getLastHeartbeat().isAfter(LocalDateTime.now().minusSeconds(90)));
+                && u.getLastHeartbeat().isAfter(LocalDateTime.now().minusSeconds(metaService.onlineWindowSeconds())));
         out.put("register_ip", u.getRegisterIp());
         out.put("remark", u.getRemark());
         out.put("create_time", u.getCreateTime());
@@ -566,7 +568,7 @@ public class AdminUserService {
         m.put("last_heartbeat", u.getLastHeartbeat());
         // 在线判定：最后一次心跳在 90 秒内（客户端 60 秒一次心跳，留 30 秒余量）
         boolean online = u.getLastHeartbeat() != null &&
-                u.getLastHeartbeat().isAfter(LocalDateTime.now().minusSeconds(90));
+                u.getLastHeartbeat().isAfter(LocalDateTime.now().minusSeconds(metaService.onlineWindowSeconds()));
         m.put("online", online);
         m.put("remark", u.getRemark());
         m.put("create_time", u.getCreateTime());

@@ -3,6 +3,7 @@ package com.neptune.auth.controller;
 import com.neptune.auth.common.BusinessException;
 import com.neptune.auth.config.AdminAuthInterceptor;
 import com.neptune.auth.service.AdminConfigService;
+import com.neptune.auth.service.ClientMetaService;
 import com.neptune.auth.service.AdminSystemService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -32,10 +33,12 @@ import java.util.Map;
 public class AdminConfigController {
 
     private final AdminConfigService configService;
+    private final ClientMetaService metaService;
     private final AdminSystemService systemService;
 
     public AdminConfigController(AdminConfigService configService,
-                                 AdminSystemService systemService) {
+                                 AdminSystemService systemService, ClientMetaService metaService) {
+        this.metaService = metaService;
         this.configService = configService;
         this.systemService = systemService;
     }
@@ -65,7 +68,13 @@ public class AdminConfigController {
     @GetMapping("/settings")
     public Map<String, Object> settings(HttpServletRequest r) {
         adminId(r);
-        return configService.settings();
+        Map<String, Object> out = configService.settings();
+        // 附带「实际生效值」：会话时长不足心跳间隔两倍时后端会自动抬高，
+        // 面板只显示配置值会误导，所以把算完的结果也一并给出。
+        out.put("_effective_heartbeat_seconds", metaService.heartbeatIntervalMs() / 1000L);
+        out.put("_effective_session_ttl_seconds", metaService.sessionTtlSeconds());
+        out.put("_effective_online_window_seconds", metaService.onlineWindowSeconds());
+        return out;
     }
 
     @SuppressWarnings("unchecked")
@@ -75,6 +84,8 @@ public class AdminConfigController {
         Object raw = body.get("values");
         Map<String, Object> values = raw instanceof Map ? (Map<String, Object>) raw : body;
         Map<String, Object> res = configService.saveSettings(values);
+        // 立刻让 /version 用上新值，不然要等 60 秒缓存过期
+        metaService.invalidateCache();
         systemService.audit(aid, adminName(r), "settings.save", "system", null,
                 "keys=" + values.keySet(), ip(r));
         return res;

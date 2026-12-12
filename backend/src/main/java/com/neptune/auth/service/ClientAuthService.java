@@ -317,7 +317,7 @@ public class ClientAuthService {
 
         // 建会话
         ClientSession session = security.createSession(
-                u.getId(), u.getUsername(), machine, ip, userAgent, null, ttlSeconds);
+                u.getId(), u.getUsername(), machine, ip, userAgent, null, meta.sessionTtlSeconds());
 
         security.logLogin(u.getId(), name, hwid, ip, userAgent, true, "登录成功");
         cardLog.log("login", "client", null, null, u.getId(), u.getUsername(),
@@ -329,7 +329,7 @@ public class ClientAuthService {
         out.put("ok", true);
         out.put("session_id", session.getSessionId());
         out.put("expire_at", session.getExpireAt());
-        out.put("ttl_seconds", ttlSeconds);
+        out.put("ttl_seconds", meta.sessionTtlSeconds());
         out.put("heartbeat_interval_ms", meta.heartbeatIntervalMs());
 
         Map<String, Object> account = new LinkedHashMap<>();
@@ -463,7 +463,7 @@ public class ClientAuthService {
             throw new ClientExitException("账号已到期，请充值后再登录", "expired");
         }
 
-        ClientSession renewed = security.renew(s.getId(), ttlSeconds);
+        ClientSession renewed = security.renew(s.getId(), meta.sessionTtlSeconds());
 
         u.setLastHeartbeat(LocalDateTime.now());
         u.setLastHeartbeatIp(ip);

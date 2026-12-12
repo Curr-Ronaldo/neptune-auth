@@ -27,6 +27,7 @@ public class ClientMetaService {
     private final SystemSettingMapper settingMapper;
     private final ClientReleaseService releaseService;
     private final long defaultHeartbeatMs;
+    private final long defaultSessionTtlSeconds;
 
     private volatile Map<String, String> cache = Map.of();
     private volatile long cacheAt = 0L;
@@ -34,10 +35,13 @@ public class ClientMetaService {
     public ClientMetaService(SystemSettingMapper settingMapper,
                             ClientReleaseService releaseService,
                             @Value("${neptune.auth.client-heartbeat-interval-ms:30000}")
-                            long defaultHeartbeatMs) {
+                            long defaultHeartbeatMs,
+                            @Value("${neptune.auth.client-session-ttl-seconds:300}")
+                            long defaultSessionTtlSeconds) {
         this.settingMapper = settingMapper;
         this.releaseService = releaseService;
         this.defaultHeartbeatMs = defaultHeartbeatMs;
+        this.defaultSessionTtlSeconds = defaultSessionTtlSeconds;
     }
 
     /** GET /client/version */
@@ -105,17 +109,72 @@ public class ClientMetaService {
     }
 
     /** 心跳间隔（毫秒），夹在 1s ~ 5min 之间，配置写错也不至于把客户端打死 */
+    /** 面板「安全配置 → 心跳间隔」写入的键（单位：秒） */
+    public static final String HEARTBEAT_SECONDS_KEY = "auth_heartbeat_interval";
+
     public long heartbeatIntervalMs() {
-        String raw = settings().get("client.heartbeat_interval_ms");
-        long value = defaultHeartbeatMs;
-        if (raw != null && !raw.isBlank()) {
+        Map<String, String> s = settings();
+        long value = 0L;
+
+        // 1) 面板「安全配置」的秒数优先（前端存的是 300 = 5 分钟这种）
+        String seconds = s.get(HEARTBEAT_SECONDS_KEY);
+        if (seconds != null && !seconds.isBlank()) {
             try {
-                value = Long.parseLong(raw.trim());
+                value = Long.parseLong(seconds.trim()) * 1000L;
             } catch (NumberFormatException ignored) {
-                // 配置写错就用默认值
+                value = 0L;
             }
         }
-        return Math.max(1_000L, Math.min(300_000L, value));
+
+        // 2) 兼容老的 client.heartbeat_interval_ms（毫秒）
+        if (value <= 0L) {
+            String raw = s.get("client.heartbeat_interval_ms");
+            if (raw != null && !raw.isBlank()) {
+                try {
+                    value = Long.parseLong(raw.trim());
+                } catch (NumberFormatException ignored) {
+                    value = 0L;
+                }
+            }
+        }
+
+        if (value <= 0L) value = defaultHeartbeatMs;
+        return Math.max(30_000L, Math.min(600_000L, value));
+    }
+
+    /** 面板「安全配置 → 会话时长」写入的键（单位：分钟） */
+    public static final String SESSION_TTL_MINUTES_KEY = "auth_session_ttl";
+
+    /**
+     * session 有效期（秒）。面板填的是分钟；不足心跳间隔的两倍时自动抬高，
+     * 否则「5 分钟心跳 + 5 分钟会话」会在下一次心跳前就被判会话过期。
+     */
+    public long sessionTtlSeconds() {
+        long seconds = 0L;
+        String minutes = settings().get(SESSION_TTL_MINUTES_KEY);
+        if (minutes != null && !minutes.isBlank()) {
+            try {
+                seconds = Long.parseLong(minutes.trim()) * 60L;
+            } catch (NumberFormatException ignored) {
+                seconds = 0L;
+            }
+        }
+        if (seconds <= 0L) seconds = defaultSessionTtlSeconds;
+
+        final long minimum = heartbeatIntervalMs() / 1000L * 2L + 30L;
+        if (seconds < minimum) seconds = minimum;
+        return Math.max(60L, Math.min(24L * 3600L, seconds));
+    }
+
+    /** 在线判定窗口：心跳间隔的 2 倍再加 30 秒（5 分钟心跳 → 11 分钟窗口） */
+    public long onlineWindowSeconds() {
+        return Math.max(90L, heartbeatIntervalMs() / 1000L * 2L + 30L);
+    }
+
+    /** 面板保存设置后调用：立刻丢掉缓存，下一个 /version 就用新值 */
+    public void invalidateCache() {
+        cache = Map.of();
+        cacheAt = 0L;
     }
 
     // ══ 内部 ═══════════════════════════════════════════════════════
@@ -127,8 +186,14 @@ public class ClientMetaService {
         }
         Map<String, String> fresh = new HashMap<>();
         try {
-            List<SystemSetting> rows = settingMapper.selectList(new LambdaQueryWrapper<SystemSetting>()
-                    .likeRight(SystemSetting::getKeyName, KEY_PREFIX));
+            // 不能只取 client.* 前缀：面板「安全配置」的心跳/会话时长是 auth_* 键，
+            // 只按前缀过滤会读不到，导致面板怎么改都不生效（曾踩过）。
+            // 表很小（约 30 行），整表读进缓存更省心。
+            List<SystemSetting> rows = settingMapper.selectList(
+                    new LambdaQueryWrapper<SystemSetting>()
+                            .and(w -> w.likeRight(SystemSetting::getKeyName, KEY_PREFIX)
+                                    .or().in(SystemSetting::getKeyName,
+                                            HEARTBEAT_SECONDS_KEY, SESSION_TTL_MINUTES_KEY)));
             for (SystemSetting r : rows) {
                 fresh.put(r.getKeyName(), r.getKeyValue());
             }

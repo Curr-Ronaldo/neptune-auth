@@ -149,6 +149,7 @@ const navGroups = [
     items: [
       { name: 'adminReleases', label: '版本发布', icon: 'upload', status: '' },
       { name: 'adminKernelLayouts', label: '内核布局', icon: 'chip', status: '' },
+      { name: 'adminIntegrity', label: '完整性校验', icon: 'shield', status: '' },
       { name: 'adminConfig', label: '配置', icon: 'gear', status: '' },
       { name: 'adminApiDocs', label: 'API 文档', icon: 'book', status: '' },
     ],

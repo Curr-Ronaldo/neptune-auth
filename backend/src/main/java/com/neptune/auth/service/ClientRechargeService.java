@@ -74,12 +74,16 @@ public class ClientRechargeService {
         String machine = machineCode == null ? "" : machineCode.trim();
 
         AgentCard card = cardMapper.selectOne(
-                new LambdaQueryWrapper<AgentCard>().eq(AgentCard::getCode, normalized));
+                new LambdaQueryWrapper<AgentCard>().eq(AgentCard::getCode, normalized).last("FOR UPDATE"));
         if (card == null) {
             writeOrder(null, normalized, "", 0L, 0L, machine, ip, "fail", "该卡密不存在，请核对后重试");
             cardLog.log("recharge", "client", null, normalized, user.getId(), user.getUsername(),
                     ip, machine, null, null, "该卡密不存在，请核对后重试", false);
             throw new BusinessException("该卡密不存在，请核对后重试");
+        }
+
+        if (Integer.valueOf(1).equals(card.getLoginGuardLocked())) {
+            throw new BusinessException("请通过所属代理登录频率解封接口恢复");
         }
 
         AgentCardType type = cardTypeMapper.selectById(card.getCardTypeId());

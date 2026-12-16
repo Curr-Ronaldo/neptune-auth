@@ -62,7 +62,7 @@ public class AgentPermissionService {
                 group("资金与日志", "funds", "wallet", pages(
                         page("账户充值", "recharge", "充值码兑换余额",
                                 acts(act("查看", "view"), act("兑换", "create"))),
-                        page("余额流水", "ledger", "收支明细",
+                        page("代理流水", "ledger", "本人及下级代理流水与对账",
                                 acts(act("查看", "view"), act("导出", "export"))),
                         page("操作日志", "logs", "代理侧操作审计",
                                 acts(act("查看", "view")))

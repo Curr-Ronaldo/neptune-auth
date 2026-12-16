@@ -7,7 +7,9 @@ import com.neptune.auth.service.CardTypeService;
 import com.neptune.auth.service.AdminPricingService;
 import com.neptune.auth.service.AdminQueryService;
 import com.neptune.auth.service.AdminSystemService;
+import com.neptune.auth.service.ClientLoginGuardService;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -32,17 +35,34 @@ public class AdminOpsController {
     private final CardTypeService cardTypeService;
     private final AdminPricingService pricingService;
     private final AdminSystemService systemService;
+    private final ClientLoginGuardService loginGuard;
 
     public AdminOpsController(AdminQueryService queryService,
                               AdminCardService cardService,
                               CardTypeService cardTypeService,
                               AdminPricingService pricingService,
-                              AdminSystemService systemService) {
+                              AdminSystemService systemService, ClientLoginGuardService loginGuard) {
         this.queryService = queryService;
         this.cardService = cardService;
         this.cardTypeService = cardTypeService;
         this.pricingService = pricingService;
         this.systemService = systemService;
+        this.loginGuard = loginGuard;
+    }
+
+    private static String adminRole(HttpServletRequest r) {
+        Object role = r.getAttribute(AdminAuthInterceptor.ATTR_ADMIN_ROLE);
+        return role == null ? null : String.valueOf(role);
+    }
+
+    @PostMapping("/cards/{id}/unlock-login-guard")
+    public Map<String, Object> unlockLoginGuard(@PathVariable Long id, HttpServletRequest r) {
+        return loginGuard.unlockByAdmin(id, adminId(r), adminRole(r));
+    }
+
+    @PostMapping("/cards/{id}/unban")
+    public Map<String, Object> unbanCard(@PathVariable Long id, HttpServletRequest r) {
+        return loginGuard.unbanByAdmin(id, adminId(r), adminRole(r));
     }
 
     private static Long adminId(HttpServletRequest r) {
@@ -75,9 +95,23 @@ public class AdminOpsController {
                                      @RequestParam(name = "agent_id", required = false) Long agentId,
                                      @RequestParam(name = "card_type_id", required = false) Long typeId,
                                      @RequestParam(name = "batch_id", required = false) String batchId,
+                                     @RequestParam(name = "created_from", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate createdFrom,
+                                     @RequestParam(name = "created_to", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate createdTo,
                                      HttpServletRequest r) {
         adminId(r);
-        return queryService.cards(page, pageSize, keyword, status, agentId, typeId, batchId);
+        Map<String, Object> result = queryService.cards(page, pageSize, keyword, status, agentId, typeId, batchId, createdFrom, createdTo);
+        boolean superadmin = "superadmin".equals(adminRole(r));
+        if (result.get("items") instanceof List<?> items) {
+            for (Object item : items) {
+                if (item instanceof Map<?, ?> raw) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> row = (Map<String, Object>) raw;
+                    row.put("can_unlock", superadmin && (Integer.valueOf(1).equals(row.get("login_guard_locked"))
+                            || "disabled".equals(row.get("status"))));
+                }
+            }
+        }
+        return result;
     }
 
     /** 代指定代理生成卡密（扣该代理余额） */
@@ -119,13 +153,13 @@ public class AdminOpsController {
                                            HttpServletRequest r) {
         adminId(r);
         String reason = body == null ? null : str(body.get("reason"));
-        return cardService.disable(id, reason);
+        return cardService.disable(id, reason, adminId(r));
     }
 
     @PostMapping("/cards/{id}/enable")
     public Map<String, Object> enableCard(@PathVariable Long id, HttpServletRequest r) {
         adminId(r);
-        return cardService.enable(id);
+        return cardService.enable(id, adminId(r), adminRole(r));
     }
 
     @PostMapping("/cards/{id}/void")
@@ -163,7 +197,7 @@ public class AdminOpsController {
     public Map<String, Object> batchCards(@RequestBody Map<String, Object> body, HttpServletRequest r) {
         adminId(r);
         List<Long> ids = longList(body.get("ids"));
-        return cardService.batch(ids, str(body.get("action")), str(body.get("reason")));
+        return cardService.batch(ids, str(body.get("action")), str(body.get("reason")), adminId(r), adminRole(r));
     }
 
     // ══ 卡密类型 ═══════════════════════════════════════════════════
@@ -348,9 +382,8 @@ public class AdminOpsController {
     public Map<String, Object> setPricing(@RequestBody Map<String, Object> body, HttpServletRequest r) {
         Long aid = adminId(r);
         BigDecimal price = decBig(body.get("base_price"));
-        boolean sync = boolVal(body.get("sync_agents"));
         Map<String, Object> res = pricingService.setPricing(
-                price, sync, aid, adminName(r), str(body.get("note")));
+                price, aid, adminName(r), str(body.get("note")));
         systemService.audit(aid, adminName(r), "pricing.set", "platform",
                 String.valueOf(res.get("old_price")), String.valueOf(res.get("new_price")), ip(r));
         return res;

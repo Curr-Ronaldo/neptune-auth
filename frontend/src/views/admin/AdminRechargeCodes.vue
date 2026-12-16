@@ -271,16 +271,11 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
 <template>
   <div class="admin-page rc-page">
-    <!-- ══ 页头 ══ -->
-    <header class="page-head a-rise">
-      <div class="head-main">
-        <h1 class="page-title">充值卡密</h1>
-        <p class="page-desc">
-          生成面值卡密发给代理，代理在「账户充值」里兑换后余额到账
-          <span class="chip">共 {{ stats.count }} 张</span>
-          <span class="chip chip-info">{{ money(stats.unusedAmount) }} 待兑</span>
-          <span class="chip">本页面值 {{ money(stats.amountSum) }}</span>
-        </p>
+    <header class="rc-masthead a-rise">
+      <div class="rc-masthead-copy">
+        <div class="rc-kicker"><span></span> 资金工具 / 充值卡密</div>
+        <h1 class="page-title">充值卡密 <small>发行工作台</small></h1>
+        <p class="page-desc">按批次发行固定面值凭证，代理兑换后余额即时到账。</p>
       </div>
 
       <div class="head-actions">
@@ -292,16 +287,14 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
           </svg>
           导出 CSV
         </button>
-
         <button class="btn btn-primary btn-sm" @click="openGenerate">
           <span class="plus-circle">
             <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
               <path d="M12 5v14M5 12h14" />
             </svg>
           </span>
-          生成卡密
+          新建发行批次
         </button>
-
         <button class="btn-icon" :class="{ 'is-spinning': refreshing }" title="刷新" @click="refresh">
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
@@ -310,6 +303,20 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
         </button>
       </div>
     </header>
+
+    <section class="rc-ledger-summary a-rise" aria-label="充值卡密库存总览">
+      <div class="rc-ledger-primary">
+        <span class="rc-ledger-label">本页待兑换面值</span>
+        <strong>{{ money(stats.unusedAmount) }}</strong>
+        <span class="rc-ledger-caption">当前页库存 · 未使用卡密可兑换总额</span>
+      </div>
+      <div class="rc-ledger-metrics">
+        <div><span>累计发行</span><b>{{ stats.count }}<small>张</small></b></div>
+        <div><span>本页待兑</span><b>{{ stats.unusedCount }}<small>张</small></b></div>
+        <div><span>本页面值</span><b>{{ money(stats.amountSum) }}</b></div>
+      </div>
+      <div class="rc-ledger-index" aria-hidden="true"><span>RC</span><i></i><b>ISSUE<br>LEDGER</b></div>
+    </section>
 
     <div v-if="error" class="err-note a-rise">{{ error }}</div>
 
@@ -388,8 +395,14 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
       </div>
     </div>
 
-    <!-- ══ 表格 ══ -->
-    <div class="panel a-rise">
+    <section class="rc-register a-rise">
+      <div class="rc-register-head">
+        <div>
+          <div class="rc-register-kicker">REGISTER / {{ String(page).padStart(2, '0') }}</div>
+          <h2>卡密名册</h2>
+        </div>
+        <span>{{ shown.length }} 条当前结果 · 共 {{ total }} 条</span>
+      </div>
       <div class="table-wrap">
         <table class="table rc-table">
           <colgroup>
@@ -569,11 +582,11 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
           </select>
         </div>
       </div>
-    </div>
+    </section>
 
     <!-- ══ 生成弹窗 ══ -->
     <Transition name="fade">
-      <div v-if="showGenerate" class="modal-mask" @click.self="showGenerate = false">
+      <div v-if="showGenerate" class="modal-mask">
         <div class="modal" role="dialog" aria-modal="true">
           <header class="modal-head">
             <div>
@@ -654,7 +667,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
     <!-- ══ 作废确认 ══ -->
     <Transition name="fade">
-      <div v-if="showVoid" class="modal-mask" @click.self="showVoid = false">
+      <div v-if="showVoid" class="modal-mask">
         <div class="modal is-sm" role="dialog" aria-modal="true">
           <header class="modal-head">
             <h3 class="modal-title">
@@ -702,18 +715,18 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   --fs-sm: 12px;
   --fs-2xs: 11px;
 
-  --lb-text: #1f1f1f;
-  --lb-text-2: #666666;
-  --lb-text-3: #8a8a8a;
-  --lb-text-4: #b0b0b0;
-  --lb-border: #e3e3e3;
-  --lb-border-2: #eeeeee;
-  --lb-fill: #0000001f;
-  --lb-fill-2: #0000000f;
-  --lb-fill-3: #00000008;
-  --lb-fill-4: #00000004;
-  --lb-bg: #ffffff;
-  --lb-bg-layout: #f8f8f8;
+  --lb-text: var(--text-primary);
+  --lb-text-2: var(--text-secondary);
+  --lb-text-3: var(--text-tertiary);
+  --lb-text-4: var(--text-tertiary);
+  --lb-border: var(--border);
+  --lb-border-2: var(--border-subtle);
+  --lb-fill: var(--fill-active);
+  --lb-fill-2: var(--fill-hover);
+  --lb-fill-3: var(--bg-hover);
+  --lb-fill-4: var(--bg-hover);
+  --lb-bg: var(--bg-container);
+  --lb-bg-layout: var(--bg-layout);
 
   --lb-radius: 8px;
   --lb-radius-sm: 6px;
@@ -1480,9 +1493,127 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 .fade-enter-active, .fade-leave-active { transition: opacity var(--dur) var(--ease-standard); }
 .fade-enter-from, .fade-leave-to { opacity: 0; }
 
-@media (max-width: 1100px) {
-  .rc-table { min-width: 1040px; }
+/* 充值卡密：发行台 / 台账式版面 */
+.rc-masthead {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 4px 2px 16px;
+  border-bottom: 1px solid var(--border);
 }
+.rc-masthead-copy { min-width: 0; }
+.rc-kicker, .rc-register-kicker {
+  color: var(--text-tertiary);
+  font: 600 10px/1.4 var(--font-mono);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+.rc-kicker { display: flex; align-items: center; gap: 8px; }
+.rc-kicker > span { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-blue); }
+.rc-masthead .page-title { margin-top: 7px; font-size: clamp(25px, 3vw, 34px); letter-spacing: -.045em; }
+.rc-masthead .page-title small {
+  margin-left: 8px;
+  color: var(--text-tertiary);
+  font-size: .48em;
+  font-weight: 500;
+  letter-spacing: 0;
+  vertical-align: middle;
+}
+.rc-masthead .page-desc { margin-top: 7px; color: var(--text-secondary); }
+.rc-masthead .head-actions { flex-wrap: wrap; justify-content: flex-end; }
+
+.rc-ledger-summary {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(240px, .9fr) minmax(380px, 1.5fr) 76px;
+  align-items: stretch;
+  gap: 26px;
+  min-height: 136px;
+  margin-top: 15px;
+  padding: 22px 24px;
+  overflow: hidden;
+  border: 1px solid var(--border-inverse);
+  border-radius: var(--radius-card);
+  background: var(--surface-inverse);
+  color: var(--on-dark-strong);
+}
+.rc-ledger-primary { display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+.rc-ledger-label { color: var(--on-dark-soft); font-size: var(--fs-caption); }
+.rc-ledger-primary strong {
+  font: 500 clamp(29px, 4vw, 42px)/1.05 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.045em;
+}
+.rc-ledger-caption { color: var(--on-dark-faint); font-size: var(--fs-small); }
+.rc-ledger-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: center;
+  border-left: 1px solid var(--on-dark-border);
+}
+.rc-ledger-metrics > div { display: flex; flex-direction: column; gap: 10px; padding: 3px 20px; }
+.rc-ledger-metrics > div + div { border-left: 1px solid var(--on-dark-border); }
+.rc-ledger-metrics span { color: var(--on-dark-soft); font-size: var(--fs-caption); }
+.rc-ledger-metrics b { color: var(--on-dark-strong); font: 500 21px/1.2 var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rc-ledger-metrics small { margin-left: 5px; color: var(--on-dark-soft); font: 400 var(--fs-caption)/1 var(--font-sans); }
+.rc-ledger-index { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; color: var(--on-dark-faint); }
+.rc-ledger-index > span { font: 600 14px/1 var(--font-mono); letter-spacing: .14em; }
+.rc-ledger-index > i { width: 100%; border-top: 1px dashed var(--on-dark-border); }
+.rc-ledger-index > b { font: 500 9px/1.5 var(--font-mono); letter-spacing: .12em; text-align: right; }
+
+.rc-page > .filter-row { margin-top: 17px; }
+.rc-page .filter-row, .rc-page .more-panel, .rc-page .hint-bar, .rc-page .rc-register {
+  border-color: var(--border-subtle);
+  background: var(--bg-container);
+}
+.rc-page .status-tabs { background: var(--bg-layout); }
+.rc-page .status-tab.active { background: var(--bg-container); color: var(--text-primary); box-shadow: var(--shadow-seg); }
+.rc-page .fb-search { background: var(--bg-container); border-color: var(--border); }
+.rc-page .fb-search input { color: var(--text-primary); }
+.rc-page .more-btn { background: var(--bg-container); border-color: var(--border); }
+.rc-page .more-btn:hover, .rc-page .more-btn.is-open { background: var(--bg-muted); border-color: var(--border-strong); }
+.rc-page .more-panel { margin-top: 8px; border-radius: var(--radius-control); }
+
+.rc-register { margin-top: 4px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-card); }
+.rc-register-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.rc-register-head h2 { margin: 4px 0 0; color: var(--text-primary); font-size: var(--fs-md); font-weight: 600; }
+.rc-register-head > span { color: var(--text-tertiary); font-size: var(--fs-caption); font-variant-numeric: tabular-nums; }
+.rc-register .rc-table { min-width: 1040px; }
+.rc-register .rc-table thead th { background: var(--bg-layout); border-color: var(--border-subtle); color: var(--text-secondary); }
+.rc-register .rc-table tbody td { border-color: var(--border-subtle); color: var(--text-primary); }
+.rc-register .rc-table tbody tr:hover { background: var(--bg-hover); }
+.rc-register .table-foot { border-top: 1px solid var(--border-subtle); background: var(--bg-container); }
+.rc-page .hint-bar { margin: 2px 0 8px; }
+
+@media (max-width: 900px) {
+  .rc-ledger-summary { grid-template-columns: minmax(190px, .8fr) minmax(0, 1.4fr); gap: 18px; }
+  .rc-ledger-index { display: none; }
+  .rc-ledger-metrics > div { padding: 3px 13px; }
+}
+@media (max-width: 640px) {
+  .rc-masthead { align-items: flex-start; flex-direction: column; gap: 14px; }
+  .rc-masthead .head-actions { width: 100%; justify-content: flex-start; }
+  .rc-ledger-summary { grid-template-columns: 1fr; gap: 17px; padding: 18px; }
+  .rc-ledger-primary strong { font-size: 32px; }
+  .rc-ledger-metrics { border-top: 1px solid var(--on-dark-border); border-left: 0; }
+  .rc-ledger-metrics > div { padding: 13px 9px 2px; }
+  .rc-ledger-metrics > div:first-child { padding-left: 0; }
+  .rc-ledger-metrics b { font-size: 16px; }
+  .rc-register-head { align-items: flex-start; flex-direction: column; padding: 13px 14px; }
+  .rc-page .filter-row { gap: 8px; }
+  .rc-page .status-tabs { max-width: 100%; overflow-x: auto; flex-wrap: nowrap; }
+  .rc-page .more-btn { width: auto; }
+}
+
+@media (max-width: 1100px) { .rc-table { min-width: 1040px; } }
 @media (max-width: 800px) {
   .filter-row { flex-wrap: wrap; }
   .fb-search { flex: 1 1 100%; }

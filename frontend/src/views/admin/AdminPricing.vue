@@ -36,7 +36,6 @@ const syncedAgents = ref(0)
 const showAdjust = ref(false)
 const newPrice = ref('')
 const note = ref('')
-const syncAgents = ref(true)
 
 /** 提卡价区间：按当前折扣算出的到手价范围（不展示代理名，代理再多也能看） */
 const payRange = computed(() => {
@@ -84,7 +83,6 @@ function openAdjust() {
   // 预填保留两位（0.08，不显示 0.0800）
   newPrice.value = Number(basePrice.value).toFixed(2)
   note.value = ''
-  syncAgents.value = true
   showAdjust.value = true
 }
 
@@ -99,7 +97,6 @@ async function doAdjust() {
   try {
     await adminApi.post('/pricing', {
       base_price: p,
-      sync_agents: syncAgents.value,
       note: note.value.trim() || null,
     })
     showAdjust.value = false
@@ -140,7 +137,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
     <div class="page-bar a-rise">
       <div>
         <h1 class="page-title">平台基准单价</h1>
-        <p class="page-desc">所有代理的到手价都按这个基准价 × 各自折扣计算</p>
+        <p class="page-desc">平台基准单价用于结算平台直接添加的总代理</p>
       </div>
 
     </div>
@@ -173,7 +170,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
           </svg>
         </div>
         <div class="pc-value">¥{{ basePrice.toFixed(2) }}<span class="pc-unit"> / 小时</span></div>
-        <p class="pc-desc">所有代理的到手价 = 这个基准价 × 各自折扣；调整后立即影响新制卡成本，历史订单按当时价格结算</p>
+        <p class="pc-desc">总代理及下级代理按原有折扣和层级差价同比例重算；代理线、卡种现行报价同步调整，已生成卡和历史流水保留原价格</p>
 
         <!-- 内嵌三指标 -->
         <div class="pc-metrics">
@@ -192,7 +189,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
         </div>
 
         <div class="pc-foot">
-          <span class="pc-tip">共 {{ syncedAgents }} 个代理按此价计算</span>
+          <span class="pc-tip">共 {{ syncedAgents }} 个总代理按此价计算</span>
           <button class="pc-btn" @click="openAdjust">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
@@ -208,9 +205,9 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2 3 7v6c0 5 3.8 8.4 9 9 5.2-.6 9-4 9-9V7l-9-5z" />
           </svg>
-          <h2 class="tc-title">生效代理等级</h2>
+          <h2 class="tc-title">总代理生效等级</h2>
         </div>
-        <p class="tc-desc">代理的提卡价由所属等级决定：基准价 × 档位折扣</p>
+        <p class="tc-desc">总代理平台结算价 = 基准价 × 总代理等级折扣</p>
 
         <div v-if="!tiers.length" class="tc-empty">还没有配置代理等级</div>
         <ul v-else class="tc-list">
@@ -262,7 +259,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
     <!-- 调整弹窗 -->
     <Transition name="fade">
-      <div v-if="showAdjust" class="modal-mask" @click.self="showAdjust = false">
+      <div v-if="showAdjust" class="modal-mask">
         <div class="modal" role="dialog" aria-modal="true">
           <header class="modal-head">
             <h3 class="modal-title">调整基准单价</h3>
@@ -287,11 +284,6 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
             <label class="field">
               <span class="field-label">备注</span>
               <input v-model="note" class="input" placeholder="例如：季度调价" />
-            </label>
-
-            <label class="check-row">
-              <input v-model="syncAgents" type="checkbox" />
-              <span>同时按新基准价重算所有代理的专属单价</span>
             </label>
 
             <div class="modal-tip">

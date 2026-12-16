@@ -2,9 +2,10 @@
 import DialogHost from '../components/DialogHost.vue'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
-import { api, clearToken, type AgentInfo } from '../api'
+import { api, clearToken, setPasswordChangeRequiredHandler, type AgentInfo } from '../api'
 import SideNav from '../components/SideNav.vue'
 import Toast from '../components/Toast.vue'
+import { toastError, toastSuccess } from '../composables/useToast'
 
 const route = useRoute()
 const router = useRouter()
@@ -21,6 +22,13 @@ const showUserMenu = ref(false)
 const showThemePanel = ref(false)
 const userMenuRef = ref<HTMLElement | null>(null)
 const themePanelRef = ref<HTMLElement | null>(null)
+const showPasswordDialog = ref(false)
+const forcePasswordChange = ref(false)
+const passwordSubmitting = ref(false)
+const passwordError = ref('')
+const oldPassword = ref('')
+const newPassword = ref('')
+const confirmPassword = ref('')
 
 /** 明暗外观：system / light / dark */
 const themeMode = ref<'system' | 'light' | 'dark'>('light')
@@ -118,6 +126,10 @@ function onDocClick(e: MouseEvent) {
 /** Esc：先关弹出层，再关窄屏侧栏 */
 function onKeydown(e: KeyboardEvent) {
   if (e.key !== 'Escape') return
+  if (showPasswordDialog.value) {
+    if (!forcePasswordChange.value) showPasswordDialog.value = false
+    return
+  }
   if (showUserMenu.value) {
     showUserMenu.value = false
     return
@@ -155,7 +167,8 @@ const groups = [
     title: '资金与日志',
     items: [
       { name: 'recharge', label: '账户充值', icon: 'wallet' },
-      { name: 'ledger', label: '余额流水', icon: 'flow' },
+      { name: 'reconciliation', label: '代理对账', icon: 'calc' },
+      { name: 'ledger', label: '代理流水', icon: 'flow' },
       { name: 'logs', label: '操作日志', icon: 'file' },
     ],
   },
@@ -171,6 +184,7 @@ async function loadAgent() {
     agent.value = await api.get<AgentInfo>('/api/v1/agent/me')
     perms.value = agent.value?.perms ?? []
     permsDefault.value = agent.value?.perms_default !== false
+    if (agent.value?.must_change_password) requirePasswordChange()
   } catch {
     // 401 已由全局处理器跳转
   }
@@ -186,6 +200,7 @@ const PAGE_KEY: Record<string, string> = {
   batches: 'batches',
   redeemOrders: 'redeemOrders',
   recharge: 'recharge',
+  reconciliation: 'ledger',
   ledger: 'ledger',
   logs: 'logs',
 }
@@ -217,6 +232,59 @@ const canGenerate = computed(() => canPage('generate'))
 /** 总代理（无上级）才能充值 */
 const isRoot = computed(() => agent.value?.is_root !== false)
 
+function requirePasswordChange() {
+  if (!forcePasswordChange.value) {
+    oldPassword.value = ''
+    newPassword.value = ''
+    confirmPassword.value = ''
+    passwordError.value = ''
+  }
+  forcePasswordChange.value = true
+  showPasswordDialog.value = true
+}
+
+function openPasswordDialog() {
+  showUserMenu.value = false
+  forcePasswordChange.value = false
+  oldPassword.value = ''
+  newPassword.value = ''
+  confirmPassword.value = ''
+  passwordError.value = ''
+  showPasswordDialog.value = true
+}
+
+function closePasswordDialog() {
+  if (forcePasswordChange.value) return
+  showPasswordDialog.value = false
+}
+
+async function savePassword() {
+  passwordError.value = ''
+  if (!oldPassword.value) { passwordError.value = '请输入当前密码'; return }
+  if (newPassword.value.length < 6) { passwordError.value = '新密码至少 6 位'; return }
+  if (newPassword.value === oldPassword.value) { passwordError.value = '新密码需与当前密码不同'; return }
+  if (newPassword.value !== confirmPassword.value) { passwordError.value = '两次输入的新密码不一致'; return }
+  passwordSubmitting.value = true
+  try {
+    await api.post('/api/v1/agent/password', {
+      old_password: oldPassword.value,
+      new_password: newPassword.value,
+    })
+    if (agent.value) agent.value.must_change_password = false
+    showPasswordDialog.value = false
+    forcePasswordChange.value = false
+    oldPassword.value = ''
+    newPassword.value = ''
+    confirmPassword.value = ''
+    toastSuccess('登录密码已更新')
+  } catch (e: any) {
+    passwordError.value = e?.message || '密码修改失败'
+    toastError(passwordError.value)
+  } finally {
+    passwordSubmitting.value = false
+  }
+}
+
 function logout() {
   clearToken()
   router.push({ name: 'login' })
@@ -227,6 +295,7 @@ function go(name: string) {
   mobileOpen.value = false
 }
 
+setPasswordChangeRequiredHandler(requirePasswordChange)
 defineExpose({ loadAgent })
 onMounted(async () => {
   loadTheme()
@@ -237,6 +306,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  setPasswordChangeRequiredHandler(null)
   document.removeEventListener('click', onDocClick)
   document.removeEventListener('keydown', onKeydown)
 })
@@ -289,7 +359,7 @@ onBeforeUnmount(() => {
                   账户充值
                 </router-link>
 
-                <button class="user-menu-item" @click="showUserMenu = false">
+                <button class="user-menu-item" @click.stop="openPasswordDialog">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="8" cy="15" r="4" />
                     <path d="m10.8 12.2 7.2-7.2 2 2-2 2 2 2-2 2-2-2-1.5 1.5" />
@@ -428,6 +498,49 @@ onBeforeUnmount(() => {
     <Transition name="mask-fade">
       <div v-if="mobileOpen" class="sidebar-mask" @click="mobileOpen = false"></div>
     </Transition>
+
+    <Teleport to="body">
+      <Transition name="password-dialog">
+        <div
+          v-if="showPasswordDialog"
+          class="agent-password-mask"
+        >
+          <section class="agent-password-dialog" role="dialog" aria-modal="true" aria-labelledby="agent-password-title">
+            <header class="agent-password-head">
+              <div>
+                <span class="agent-password-eyebrow">ACCOUNT SECURITY</span>
+                <h2 id="agent-password-title">{{ forcePasswordChange ? '请先修改登录密码' : '修改登录密码' }}</h2>
+                <p>{{ forcePasswordChange ? '首次登录或管理员重置密码后，完成修改才能继续使用代理功能。' : '请先验证当前密码，再设置新密码。' }}</p>
+              </div>
+              <button v-if="!forcePasswordChange" class="agent-password-close" type="button" aria-label="关闭" @click="closePasswordDialog">×</button>
+            </header>
+            <form class="agent-password-form" @submit.prevent="savePassword">
+              <label class="agent-password-field">
+                <span>当前密码</span>
+                <input v-model="oldPassword" type="password" autocomplete="current-password" :disabled="passwordSubmitting" autofocus />
+              </label>
+              <label class="agent-password-field">
+                <span>新密码</span>
+                <input v-model="newPassword" type="password" autocomplete="new-password" :disabled="passwordSubmitting" />
+              </label>
+              <label class="agent-password-field">
+                <span>确认新密码</span>
+                <input v-model="confirmPassword" type="password" autocomplete="new-password" :disabled="passwordSubmitting" />
+              </label>
+              <p class="agent-password-hint">新密码至少 6 位，且必须与当前密码不同。</p>
+              <p v-if="passwordError" class="agent-password-error" role="alert">{{ passwordError }}</p>
+              <footer class="agent-password-actions">
+                <button v-if="forcePasswordChange" class="agent-password-secondary" type="button" :disabled="passwordSubmitting" @click="logout">退出登录</button>
+                <button v-else class="agent-password-secondary" type="button" :disabled="passwordSubmitting" @click="closePasswordDialog">取消</button>
+                <button class="agent-password-primary" type="submit" :disabled="passwordSubmitting">
+                  {{ passwordSubmitting ? '保存中…' : '确认修改' }}
+                </button>
+              </footer>
+            </form>
+          </section>
+        </div>
+      </Transition>
+    </Teleport>
 
     <Toast />
   </div>
@@ -1225,6 +1338,30 @@ onBeforeUnmount(() => {
   border-radius: 50%;
   border: 1px solid var(--border-card);
 }
+
+/* 代理账号自助与强制改密 */
+.agent-password-mask { position: fixed; inset: 0; z-index: 1500; display: grid; place-items: center; padding: 18px; background: rgba(15, 23, 42, .48); backdrop-filter: blur(5px); }
+.agent-password-dialog { width: min(440px, 100%); overflow: hidden; border: 1px solid var(--border-card); border-radius: 16px; background: var(--bg-container); box-shadow: 0 28px 90px rgba(15, 23, 42, .25); }
+.agent-password-head { display: flex; justify-content: space-between; gap: 16px; padding: 22px 24px 17px; border-bottom: 1px solid var(--border-subtle); }
+.agent-password-eyebrow { color: var(--text-tertiary); font: 650 9px/1.4 var(--font-mono, monospace); letter-spacing: .12em; }
+.agent-password-head h2 { margin: 5px 0 4px; color: var(--text-primary); font-size: 18px; font-weight: 650; }
+.agent-password-head p { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.5; }
+.agent-password-close { width: 30px; height: 30px; flex: none; border-radius: 8px; color: var(--text-tertiary); font-size: 22px; }
+.agent-password-close:hover { background: var(--bg-layout); color: var(--text-primary); }
+.agent-password-form { display: grid; gap: 13px; padding: 18px 24px 22px; }
+.agent-password-field { display: grid; gap: 6px; color: var(--text-secondary); font-size: 11px; font-weight: 600; }
+.agent-password-field input { width: 100%; height: 39px; padding: 0 11px; border: 1px solid var(--border); border-radius: 8px; outline: none; background: var(--bg-container); color: var(--text-primary); font-size: 13px; }
+.agent-password-field input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent); }
+.agent-password-hint { margin: -4px 0 0; color: var(--text-tertiary); font-size: 10px; }
+.agent-password-error { margin: 0; color: var(--danger-text-bright); font-size: 11px; }
+.agent-password-actions { display: flex; justify-content: flex-end; gap: 9px; padding-top: 5px; }
+.agent-password-secondary, .agent-password-primary { min-height: 36px; padding: 0 13px; border-radius: 8px; font-size: 11px; font-weight: 600; }
+.agent-password-secondary { border: 1px solid var(--border); color: var(--text-secondary); }
+.agent-password-primary { background: var(--primary); color: #fff; }
+.agent-password-secondary:disabled, .agent-password-primary:disabled { opacity: .55; cursor: wait; }
+.password-dialog-enter-active, .password-dialog-leave-active { transition: opacity .16s ease, transform .16s ease; }
+.password-dialog-enter-from, .password-dialog-leave-to { opacity: 0; transform: translateY(8px); }
+@media (max-width: 480px) { .agent-password-head, .agent-password-form { padding-left: 18px; padding-right: 18px; } }
 
 /* 弹出动画 */
 .pop-enter-active,

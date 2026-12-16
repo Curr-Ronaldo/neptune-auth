@@ -2,7 +2,8 @@
 import { copyWithToast } from '../utils/clipboard'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import type { AgentInfo, PageResult } from '../api'
+import type { AgentInfo, CardItem, PageResult } from '../api'
+import type { AdminInfo } from '../api/admin'
 import {
   useScope,
   normalizeCard,
@@ -28,8 +29,71 @@ const filterType = ref<number | ''>('')
 const filterStatus = ref('all')
 const keyword = ref('')
 const batchKeyword = ref('')
+const createdFrom = ref('')
+const createdTo = ref('')
+interface CardSummary {
+  unused_count: number
+  active_count: number
+  expiring_count: number
+  disabled_count: number
+  refundable_value: number
+}
+const summary = ref<CardSummary>({
+  unused_count: 0,
+  active_count: 0,
+  expiring_count: 0,
+  disabled_count: 0,
+  refundable_value: 0,
+})
 const route = useRoute()
 const router = useRouter()
+
+interface AgentTreeOptionNode {
+  id: number
+  username: string
+  parent_id: number | null
+  is_super_admin: boolean
+  is_top_agent: boolean
+  balance: number
+  unit_price: number
+  children?: AgentTreeOptionNode[]
+}
+interface AgentFilterOption extends Omit<AgentTreeOptionNode, 'children'> {
+  depth: number
+}
+const agentOptions = ref<AgentFilterOption[]>([])
+const filterAgentId = ref<number | 'all'>('all')
+const defaultAgentId = ref<number | 'all'>('all')
+const selectedAgent = computed(() => agentOptions.value.find((item) => item.id === filterAgentId.value) || null)
+const cardScope = ref<'self' | 'line'>('line')
+const ownerAgentId = ref('')
+const adminRole = ref<AdminInfo['role'] | ''>('')
+const lineOwners = ref<{ id: number; name: string }[]>([])
+const ownerLabel = computed(() => isAdmin.value
+  ? (filterAgentId.value === 'all' ? '全部代理' : selectedAgent.value?.username || '当前代理')
+  : ownerAgentId.value ? `代理 #${ownerAgentId.value}` : cardScope.value === 'self' ? '我的卡密' : '本人及各级下级')
+
+function isOwnCard(c: CardItem): boolean {
+  return isAdmin.value || (c.agent_id != null && c.agent_id === props.agent?.id)
+}
+function isLoginGuardLocked(c: CardItem): boolean {
+  return c.status === 'disabled' && (c.login_guard_locked === true || c.disabled_by === 'login-frequency')
+}
+function isLockedCard(c: CardItem): boolean {
+  return c.status === 'disabled' && (isLoginGuardLocked(c) || c.disabled_by === 'admin' || c.disabled_by === 'agent-ban')
+}
+function canUnlockCard(c: CardItem): boolean {
+  if (c.can_unlock !== true || (isAdmin.value && adminRole.value !== 'superadmin')) return false
+  if (isLoginGuardLocked(c)) return true
+  return isLockedCard(c)
+    && (c.disabled_by === 'agent-ban' || (isAdmin.value && c.disabled_by === 'admin'))
+}
+const selectedCards = computed(() => items.value.filter((c) => selectedIds.value.includes(c.id)))
+const financialSelectionAllowed = computed(() => selectedCards.value.length === selectedIds.value.length
+  && selectedCards.value.length > 0 && selectedCards.value.every((c) => isOwnCard(c) && !isLockedCard(c)))
+const unlockSelectionAllowed = computed(() => selectedCards.value.length === selectedIds.value.length
+  && selectedCards.value.length > 0 && selectedCards.value.every(canUnlockCard))
+
 /** 点批次号：跳到「生成批次」页并按该批次筛选 */
 function openBatch(batchId?: string) {
   if (!batchId) return
@@ -67,7 +131,25 @@ const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.v
 const allChecked = computed(
   () => items.value.length > 0 && items.value.every((c) => selectedIds.value.includes(c.id)),
 )
+function canDeleteCard(c: SharedCard): boolean {
+  return isOwnCard(c) && !isLockedCard(c) && !c.activated_at && (c.status === 'unused' || c.status === 'disabled')
+}
+const deleteSelectionAllowed = computed(() => {
+  if (!selectedIds.value.length) return false
+  const selected = items.value.filter((card) => selectedIds.value.includes(card.id))
+  return selected.length === selectedIds.value.length && selected.every(canDeleteCard)
+})
 const money = (v: number | undefined) => `¥${(Number(v) || 0).toFixed(2)}`
+const countText = (v: number) => Number(v || 0).toLocaleString('zh-CN')
+function normalizeSummary(raw?: Partial<CardSummary> | null): CardSummary {
+  return {
+    unused_count: Number(raw?.unused_count) || 0,
+    active_count: Number(raw?.active_count) || 0,
+    expiring_count: Number(raw?.expiring_count) || 0,
+    disabled_count: Number(raw?.disabled_count) || 0,
+    refundable_value: Number(raw?.refundable_value) || 0,
+  }
+}
 
 /** 状态标签组（对齐 Vento 的 7 个 tab） */
 const statusTabs = [
@@ -92,14 +174,21 @@ function rowStatus(c: CardItem): string {
   if (c.status === 'activated') {
     const exp = c.expire_at ? new Date(c.expire_at).getTime() : 0
     const days = exp ? Math.floor((exp - Date.now()) / 86400000) : 0
-    return days > 0 && days <= 3 ? 'expiring' : 'activated'
+    if (days <= 0) return 'expired'
+    return days <= 3 ? 'expiring' : 'activated'
   }
   return c.status
 }
 
-/** 已用天数 = 总量 - 剩余（未激活为 0） */
+function statusLabel(c: CardItem): string {
+  if (isLoginGuardLocked(c)) return '频繁登录封禁'
+  if (isLockedCard(c)) return '已封禁'
+  return statusMeta[rowStatus(c)]?.label || c.status
+}
+
+/** 已用天数 = 总量 - 剩余（从未激活始终为 0） */
 function usedDays(c: CardItem): number {
-  if (c.status === 'unused') return 0
+  if (!c.activated_at) return 0
   return Math.max(0, (c.duration_days || 0) - (c.remain_days ?? 0))
 }
 
@@ -128,6 +217,40 @@ async function loadTypes() {
   }
 }
 
+async function loadAdminRole() {
+  if (!isAdmin.value) return
+  try {
+    adminRole.value = (await api.get<AdminInfo>('/auth/me')).role
+  } catch {
+    adminRole.value = ''
+  }
+}
+
+async function loadAgentOptions() {
+  try {
+    const res = await api.get<{ roots: AgentTreeOptionNode[] }>('/agents/tree')
+    const options: AgentFilterOption[] = []
+    const visit = (nodes: AgentTreeOptionNode[], depth: number) => {
+      for (const node of nodes) {
+        if (!node.is_super_admin) {
+          options.push({ ...node, depth })
+        }
+        visit(node.children || [], depth + (node.is_super_admin ? 0 : 1))
+      }
+    }
+    visit(res.roots || [], 0)
+    agentOptions.value = options
+    const ownAgent = options.find((item) => item.username.toLowerCase() === 'admin' && item.parent_id === null)
+    defaultAgentId.value = ownAgent?.id ?? 'all'
+    filterAgentId.value = defaultAgentId.value
+  } catch (e: any) {
+    toastError(e?.message || '代理列表加载失败')
+    agentOptions.value = []
+    defaultAgentId.value = 'all'
+    filterAgentId.value = 'all'
+  }
+}
+
 async function load() {
   loading.value = true
   try {
@@ -136,14 +259,36 @@ async function load() {
       page_size: String(pageSize.value),
     })
     if (filterType.value !== '') qs.set('card_type_id', String(filterType.value))
-    // 后端只认 unused/activated/expired/disabled；expiring 由前端过滤
-    if (filterStatus.value !== 'all' && filterStatus.value !== 'expiring') {
-      qs.set('status', filterStatus.value)
-    }
+    if (filterStatus.value !== 'all') qs.set('status', filterStatus.value)
     if (keyword.value.trim()) qs.set('keyword', keyword.value.trim())
-    const res = await api.get<PageResult<any>>(`/cards?${qs}`)
+    if (batchKeyword.value.trim()) qs.set('batch_id', batchKeyword.value.trim())
+    if (createdFrom.value) qs.set('created_from', createdFrom.value)
+    if (createdTo.value) qs.set('created_to', createdTo.value)
+    if (!isAdmin.value) {
+      qs.set('scope', cardScope.value)
+      if (ownerAgentId.value) {
+        const ownerId = Number(ownerAgentId.value)
+        if (!Number.isInteger(ownerId) || ownerId < 1) {
+          toastError('代理 ID 需为正整数')
+          return
+        }
+        qs.set('agent_id', String(ownerId))
+      }
+    }
+    if (isAdmin.value && filterAgentId.value !== 'all') {
+      qs.set('agent_id', String(filterAgentId.value))
+    }
+    const res = await api.get<PageResult<any> & { summary?: Partial<CardSummary> }>(`/cards?${qs}`)
     items.value = (res.items || []).map(normalizeCard)
+    if (!isAdmin.value) {
+      const owners = new Map(lineOwners.value.map((owner) => [owner.id, owner]))
+      for (const card of items.value) {
+        if (card.agent_id != null) owners.set(card.agent_id, { id: card.agent_id, name: card.agent_name || `代理 #${card.agent_id}` })
+      }
+      lineOwners.value = [...owners.values()]
+    }
     total.value = res.total || 0
+    summary.value = normalizeSummary(res.summary)
     selectedIds.value = []
   } catch (e: any) {
     toastError(e?.message || '加载失败')
@@ -162,8 +307,39 @@ function reset() {
   filterStatus.value = 'all'
   keyword.value = ''
   batchKeyword.value = ''
+  createdFrom.value = ''
+  createdTo.value = ''
+  if (isAdmin.value) filterAgentId.value = defaultAgentId.value
+  cardScope.value = 'line'
+  ownerAgentId.value = ''
   page.value = 1
   load()
+}
+
+function changeAgent() {
+  selectedIds.value = []
+  page.value = 1
+  load()
+}
+
+function changeScope() {
+  ownerAgentId.value = ''
+  changeAgent()
+}
+
+function applyDateRange() {
+  if (createdFrom.value && createdTo.value && createdFrom.value > createdTo.value) {
+    toastError('开始日期不能晚于结束日期')
+    return
+  }
+  page.value = 1
+  load()
+}
+
+function clearDateRange() {
+  createdFrom.value = ''
+  createdTo.value = ''
+  applyDateRange()
 }
 
 function goPage(p: number) {
@@ -215,35 +391,96 @@ function copyCode(code: string) {
 const detailCard = ref<CardItem | null>(null)
 /** 抽屉内容折叠（头部 chevron 按钮） */
 const detailCollapsed = ref(false)
-const confirmAction = ref<{ label: string; action: 'disable' | 'enable' | 'delete' } | null>(null)
+const confirmAction = ref<{ label: string; action: 'disable' | 'enable' | 'delete' | 'void' } | null>(null)
 
 function showCardLog(c: CardItem) {
   detailCard.value = c
 }
 
-async function batchAction(action: 'disable' | 'enable' | 'delete') {
+async function batchAction(action: 'disable' | 'enable' | 'delete' | 'void') {
+  if (action === 'void' && !isAdmin.value) return
   if (!selectedIds.value.length) {
     toastError('请先勾选卡密')
     return
   }
-  const label = action === 'disable' ? '作废' : action === 'enable' ? '恢复' : '删除'
-  // 不用原生 confirm：浏览器「阻止更多对话框」后它会静默返回 false，表现就是点了没反应
+  if (!financialSelectionAllowed.value) {
+    toastError('锁定卡请使用专用解封；下级卡仅支持封禁与解封，请分开勾选')
+    return
+  }
+  if (action === 'delete' && !deleteSelectionAllowed.value) {
+    toastError('已激活卡密不可删除，请先取消勾选')
+    return
+  }
+  const label = action === 'disable' ? (isAdmin.value ? '封停' : '作废') : action === 'enable' ? '恢复' : action === 'void' ? '永久作废' : '删除'
   confirmAction.value = { label, action }
-  return
 }
 
-async function doBatchAction(action: 'disable' | 'enable' | 'delete') {
-  const label = action === 'disable' ? '作废' : action === 'enable' ? '恢复' : '删除'
+async function doBatchAction(action: 'disable' | 'enable' | 'delete' | 'void') {
+  if (!financialSelectionAllowed.value) {
+    toastError('选中卡密权限已变化，请重新选择后操作')
+    return
+  }
+  const label = action === 'disable' ? (isAdmin.value ? '封停' : '作废') : action === 'enable' ? '恢复' : action === 'void' ? '永久作废' : '删除'
+  const ids = [...selectedIds.value]
   try {
-    const res = await api.post<{ affected: number; refund: number; resume_cost?: number }>(
-      '/cards/batch-action',
-      { ids: selectedIds.value, action },
+    const res = await api.post<{ affected: number; refund?: number; resume_cost?: number }>(
+      isAdmin.value ? '/cards/batch' : '/cards/batch-action',
+      { ids, action },
     )
-    toastSuccess(`已${label} ${res.affected} 张${res.refund > 0 ? `，退回 ${money(res.refund)}` : ''}${res.resume_cost ? `，按当前价扣费 ${money(res.resume_cost)}` : ''}`)
+    toastSuccess(`已${label} ${res.affected} 张${res.refund && res.refund > 0 ? `，退回 ${money(res.refund)}` : ''}${res.resume_cost ? `，按当前价扣费 ${money(res.resume_cost)}` : ''}`)
+    if ((action === 'delete' || action === 'void') && detailCard.value && ids.includes(detailCard.value.id)) {
+      detailCard.value = null
+    }
     emit('refresh-agent')
     await load()
   } catch (e: any) {
     toastError(e?.message || `${label}失败`)
+  }
+}
+
+type LockAction = 'unlock' | 'ban'
+const lockAction = ref<{ action: LockAction; cards: SharedCard[] } | null>(null)
+const lockReason = ref('')
+const lockBusy = ref(false)
+
+function showLockAction(action: LockAction, cards: SharedCard[]) {
+  if (lockBusy.value || !cards.length) return
+  const allowed = cards.every((c) => action === 'unlock' ? canUnlockCard(c)
+    : !isAdmin.value && !isOwnCard(c) && c.status !== 'disabled' && c.can_disable === true)
+  if (!allowed) {
+    toastError('选中卡密包含无权操作的卡片，请逐条检查')
+    return
+  }
+  lockReason.value = ''
+  lockAction.value = { action, cards: [...cards] }
+}
+
+async function doLockAction() {
+  if (lockBusy.value || !lockAction.value) return
+  const { action, cards } = lockAction.value
+  if (!cards.every((c) => action === 'unlock' ? canUnlockCard(c)
+    : !isAdmin.value && !isOwnCard(c) && c.status !== 'disabled' && c.can_disable === true)) return
+  lockBusy.value = true
+  let affected = 0
+  let failure = ''
+  try {
+    for (const card of cards) {
+      const endpoint = action === 'ban' ? 'ban' : isLoginGuardLocked(card) ? 'unlock-login-guard' : 'unban'
+      try {
+        await api.post(`/cards/${card.id}/${endpoint}`, action === 'ban' ? { reason: lockReason.value.trim() || undefined } : undefined)
+        affected++
+      } catch (e: any) {
+        failure = e?.message || '操作失败'
+      }
+    }
+    if (affected) toastSuccess(`已${action === 'ban' ? '封禁' : '免费解封'} ${affected} 张卡密`)
+    if (failure) toastError(`${cards.length - affected} 张操作失败：${failure}`)
+    lockAction.value = null
+    detailCard.value = null
+    await load()
+    emit('refresh-agent')
+  } finally {
+    lockBusy.value = false
   }
 }
 
@@ -253,11 +490,12 @@ function exportCsv() {
     toastError('当前没有可导出的数据')
     return
   }
-  const head = ['卡密', '卡种', '状态', '有效期(天)', '剩余(天)', '单价', '批次号', '绑定机器', '到期时间', '创建时间']
+  const head = ['所属代理', '卡密', '卡种', '状态', '有效期(天)', '剩余(天)', '单价', '批次号', '绑定机器', '到期时间', '创建时间']
   const rows = items.value.map((c) => [
+    c.agent_name || (c.agent_id == null ? '—' : `代理 #${c.agent_id}`),
     c.code,
     c.type_name,
-    statusMeta[rowStatus(c)]?.label || c.status,
+    statusLabel(c),
     c.duration_days,
     c.remain_days ?? 0,
     c.unit_price,
@@ -302,6 +540,7 @@ onMounted(async () => {
   // 从「生成批次」跳回来：?batch=xxx 直接筛这个批次
   const fromQuery = String(route.query.batch || '').trim()
   if (fromQuery) batchKeyword.value = fromQuery
+  if (isAdmin.value) await Promise.all([loadAgentOptions(), loadAdminRole()])
   await loadTypes()
   await load()
 })
@@ -316,12 +555,16 @@ onBeforeUnmount(() => {
     <!-- ── 页头 ──────────────────────────────────────────────── -->
     <header class="page-head">
       <div>
-        <h1 class="page-title">我的卡密</h1>
+        <h1 class="page-title">{{ isAdmin ? '代理卡密' : '我的卡密' }}</h1>
         <p class="page-desc">
-          管理名下全部卡密库存与有效期使用进度，支持作废实时退回余额与按最新价格恢复
+          <template v-if="isAdmin">
+            {{ filterAgentId === 'all' ? '查看全体代理生成的卡密，可按代理、批次和状态追溯。' : `当前查看 ${selectedAgent?.username || '代理'} 的卡密，可切换归属筛选。` }}
+          </template>
+          <template v-else>查看本人及各级下级卡密；本人卡支持作废退款，下级卡按权限封禁或解封。</template>
           <span class="chip chip-plain">共 {{ total }} 张</span>
-          <span class="chip chip-success">可用余额 {{ money(agent?.balance) }}</span>
-          <span class="chip chip-plain">折后单价 {{ money(agent?.agent_unit_price) }}/小时</span>
+          <span v-if="isAdmin && selectedAgent" class="chip chip-success">代理余额 {{ money(selectedAgent.balance) }}</span>
+          <span v-if="!isAdmin" class="chip chip-success">可用余额 {{ money(agent?.balance) }}</span>
+          <span v-if="!isAdmin" class="chip chip-plain">折后单价 {{ money(agent?.agent_unit_price) }}/小时</span>
         </p>
       </div>
       <div class="head-actions">
@@ -346,6 +589,35 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </header>
+
+    <div class="summary-context">
+      <strong>库存概览</strong>
+      <span>{{ ownerLabel }}</span>
+      <span>{{ createdFrom || '不限开始日期' }} 至 {{ createdTo || '不限结束日期' }}</span>
+      <small>统计不受状态、卡种、批次和关键词筛选影响；临期卡包含在使用中数量内。</small>
+    </div>
+    <section class="card-summary-grid" aria-label="卡密状态汇总">
+      <article class="card-summary-card is-green">
+        <span class="summary-label">未使用</span>
+        <div class="summary-value">{{ countText(summary.unused_count) }}<small>张</small></div>
+      </article>
+      <article class="card-summary-card is-blue">
+        <span class="summary-label">使用中 <small>含临期</small></span>
+        <div class="summary-value">{{ countText(summary.active_count) }}<small>张</small></div>
+      </article>
+      <article class="card-summary-card is-amber">
+        <span class="summary-label">即将到期 <small>3 天内</small></span>
+        <div class="summary-value">{{ countText(summary.expiring_count) }}<small>张</small></div>
+      </article>
+      <article class="card-summary-card is-danger">
+        <span class="summary-label">已作废</span>
+        <div class="summary-value">{{ countText(summary.disabled_count) }}<small>张</small></div>
+      </article>
+      <article class="card-summary-card is-value">
+        <span class="summary-label">可退估值</span>
+        <div class="summary-value">{{ money(summary.refundable_value) }}</div>
+      </article>
+    </section>
 
     <!-- ── 筛选栏（搜索+批次+卡种 同一个容器，竖线分隔）── -->
     <div class="filter-bar">
@@ -437,19 +709,51 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <button class="btn btn-outline btn-sm more-btn">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-          <path d="M4 6h16M7 12h10M10 18h4" />
-        </svg>
-        更多筛选
-      </button>
+      <label v-if="!isAdmin" class="agent-filter">
+        <span class="agent-filter-label">查看范围</span>
+        <span class="agent-filter-control">
+          <select v-model="cardScope" aria-label="卡密范围" @change="changeScope">
+            <option value="line">本人及各级下级</option>
+            <option value="self">仅本人</option>
+          </select>
+        </span>
+      </label>
+      <label v-if="!isAdmin && cardScope === 'line'" class="agent-filter">
+        <span class="agent-filter-label">卡密归属</span>
+        <input v-model="ownerAgentId" class="filter-input" type="number" min="1" list="card-line-owners" placeholder="代理 ID（留空全部）" aria-label="按代理 ID 精确筛选卡密" @change="changeAgent" @keyup.enter="changeAgent" />
+        <datalist id="card-line-owners">
+          <option v-for="owner in lineOwners" :key="owner.id" :value="owner.id">{{ owner.name }}</option>
+        </datalist>
+      </label>
+      <label v-if="isAdmin" class="agent-filter">
+        <span class="agent-filter-label">卡密归属</span>
+        <span class="agent-filter-control">
+          <select v-model="filterAgentId" aria-label="按代理筛选卡密" @change="changeAgent">
+            <option value="all">全部代理</option>
+            <option v-for="item in agentOptions" :key="item.id" :value="item.id">
+              {{ '　'.repeat(item.depth) }}{{ item.username }}{{ item.is_top_agent ? ' · 总代理' : '' }}
+            </option>
+          </select>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </span>
+      </label>
 
+    </div>
+
+    <div class="date-range-filter">
+      <span class="date-range-title">创建时间</span>
+      <input v-model="createdFrom" :max="createdTo || undefined" type="date" aria-label="开始创建日期" @change="applyDateRange" />
+      <span class="date-range-separator">至</span>
+      <input v-model="createdTo" :min="createdFrom || undefined" type="date" aria-label="结束创建日期" @change="applyDateRange" />
+      <button v-if="createdFrom || createdTo" class="date-range-clear" @click="clearDateRange">清除</button>
     </div>
 
     <!-- ── 提示条（Vento 只有提示 + 全选，操作用底部浮动条）── -->
     <div class="hint-bar">
       <span class="hint-text">
-        勾选下方卡密可批量作废 / 恢复 / 删除；点击任意卡密行可查看明细与退款估算
+        {{ isAdmin ? '管理端可勾选卡密批量封停、永久作废或删除；未激活卡删除按快照单价退回所属代理余额。' : '本人卡支持作废 / 恢复 / 未激活删除退款；下级卡仅按权限封禁或解封。锁定卡请使用专用解封，与普通卡分开勾选。' }}
       </span>
       <div class="hint-actions">
         <span v-if="selectedIds.length" class="hint-count">已选 {{ selectedIds.length }} 张</span>
@@ -516,6 +820,7 @@ onBeforeUnmount(() => {
                 <button class="batch-link mono" :title="`点击筛选同批次 ${c.batch_id}`"
                         @click.stop.prevent="openBatch(c.batch_id)">{{ c.batch_id }}</button>
                 <span class="hash">#{{ c.id }}</span>
+                <span v-if="!isAdmin && c.agent_id != null" class="hash">{{ isOwnCard(c) ? '本人' : '下级' }} · {{ c.agent_name || `代理 #${c.agent_id}` }}</span>
               </div>
             </td>
 
@@ -531,9 +836,9 @@ onBeforeUnmount(() => {
 
             <!-- 状态 -->
             <td>
-              <span class="status-pill" :class="statusMeta[rowStatus(c)]?.cls">
+              <span class="status-pill" :class="statusMeta[rowStatus(c)]?.cls" :title="c.disabled_reason || c.disabled_by">
                 <i class="status-dot" :style="{ background: statusMeta[rowStatus(c)]?.dot }"></i>
-                {{ statusMeta[rowStatus(c)]?.label || c.status }}
+                {{ statusLabel(c) }}
               </span>
             </td>
 
@@ -547,22 +852,24 @@ onBeforeUnmount(() => {
                 </span>
                 <span class="quota-unit">天</span>
                 <span class="quota-hint" :class="{ 'is-idle': c.status === 'unused' }">
-                  {{ c.status === 'unused' ? '未激活' : `剩余 ${c.remain_days ?? 0} 天` }}
+                  {{ !c.activated_at ? '未激活' : `剩余 ${c.remain_days ?? 0} 天` }}
                 </span>
               </div>
-              <div class="quota-bar">
-                <div
-                  class="quota-fill"
-                  :class="{
-                    'is-done': remainPercent(c) >= 100,
-                    'is-warn': rowStatus(c) === 'expiring',
-                    'is-idle': c.status === 'unused',
-                  }"
-                  :style="{ width: remainPercent(c) + '%' }"
-                ></div>
-              </div>
-              <div v-if="c.redeemed_count > 0" class="quota-sub">
-                累计校验 {{ c.redeemed_count }} 次
+              <div class="quota-details">
+                <div class="quota-bar">
+                  <div
+                    class="quota-fill"
+                    :class="{
+                      'is-done': remainPercent(c) >= 100,
+                      'is-warn': rowStatus(c) === 'expiring',
+                      'is-idle': c.status === 'unused',
+                    }"
+                    :style="{ width: remainPercent(c) + '%' }"
+                  ></div>
+                </div>
+                <div v-if="c.redeemed_count > 0" class="quota-sub">
+                  累计校验 {{ c.redeemed_count }} 次
+                </div>
               </div>
             </td>
 
@@ -590,27 +897,31 @@ onBeforeUnmount(() => {
                     <path d="M9 12h6M9 16h4" />
                   </svg>
                 </button>
-                <button
-                  v-if="c.status !== 'disabled'"
-                  class="row-btn"
-                  @click="selectedIds = [c.id]; batchAction('disable')"
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="9" />
-                    <path d="m6 6 12 12" />
-                  </svg>
-                  作废退回
-                </button>
-                <button
-                  v-else
-                  class="row-btn is-success"
-                  @click="selectedIds = [c.id]; batchAction('enable')"
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M3 12a9 9 0 1 0 3-6.7M3 3v6h6" />
-                  </svg>
-                  恢复
-                </button>
+                <button v-if="canUnlockCard(c)" class="row-btn is-success" :disabled="lockBusy" @click="showLockAction('unlock', [c])">免费解封</button>
+                <button v-if="!isAdmin && !isOwnCard(c) && c.status !== 'disabled' && c.can_disable === true" class="row-btn" :disabled="lockBusy" @click="showLockAction('ban', [c])">封禁</button>
+                <template v-if="!isAdmin && isOwnCard(c) && !isLockedCard(c)">
+                  <button
+                    v-if="c.status !== 'disabled'"
+                    class="row-btn"
+                    @click="selectedIds = [c.id]; batchAction('disable')"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                      <circle cx="12" cy="12" r="9" />
+                      <path d="m6 6 12 12" />
+                    </svg>
+                    作废退回
+                  </button>
+                  <button
+                    v-else-if="c.status === 'disabled'"
+                    class="row-btn is-success"
+                    @click="selectedIds = [c.id]; batchAction('enable')"
+                  >
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="M3 12a9 9 0 1 0 3-6.7M3 3v6h6" />
+                    </svg>
+                    恢复
+                  </button>
+                </template>
               </div>
             </td>
           </tr>
@@ -688,7 +999,7 @@ onBeforeUnmount(() => {
 
         <span class="float-sep"></span>
 
-        <button class="float-btn" @click="batchAction('disable')">
+        <button v-if="!isAdmin && financialSelectionAllowed" class="float-btn" @click="batchAction('disable')">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="9" />
             <path d="m6 6 12 12" />
@@ -697,7 +1008,22 @@ onBeforeUnmount(() => {
           <i class="float-badge">{{ selectedIds.length }}</i>
         </button>
 
-        <button class="float-btn" @click="batchAction('enable')">
+        <button v-if="isAdmin && financialSelectionAllowed" class="float-btn" @click="batchAction('disable')">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="9" /><path d="m6 6 12 12" />
+          </svg>
+          批量封停
+          <i class="float-badge">{{ selectedIds.length }}</i>
+        </button>
+
+        <button v-if="isAdmin && financialSelectionAllowed" class="float-btn is-danger" @click="batchAction('void')">
+          永久作废
+          <i class="float-badge">{{ selectedIds.length }}</i>
+        </button>
+
+        <button v-if="unlockSelectionAllowed" class="float-btn" :disabled="lockBusy" @click="showLockAction('unlock', selectedCards)">批量免费解封</button>
+        <span v-if="!financialSelectionAllowed && !unlockSelectionAllowed" class="hint-count">请将锁定卡、普通卡及下级卡分开操作</span>
+        <button v-if="financialSelectionAllowed" class="float-btn" @click="batchAction('enable')">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 12a9 9 0 1 0 3-6.7M3 3v6h6" />
           </svg>
@@ -705,7 +1031,12 @@ onBeforeUnmount(() => {
           <i class="float-badge">{{ selectedIds.length }}</i>
         </button>
 
-        <button class="float-btn is-danger" @click="batchAction('delete')">
+        <button
+          class="float-btn is-danger"
+          :disabled="!deleteSelectionAllowed"
+          :title="deleteSelectionAllowed ? '删除未激活卡密并退回余额' : '选择内容包含已激活卡密，无法删除'"
+          @click="batchAction('delete')"
+        >
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
           </svg>
@@ -728,24 +1059,42 @@ onBeforeUnmount(() => {
     <!-- 卡密详情（右侧抽屉） -->
     <Teleport to="body">
       <Transition name="np-drawer-fade">
-        <div v-if="detailCard" class="np-drawer-mask" @click.self="detailCard = null">
-          <aside class="np-drawer">
+        <div v-if="detailCard" class="np-drawer-mask">
+          <aside
+            class="np-drawer"
+            :class="{ 'is-collapsed': detailCollapsed }"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="card-detail-title"
+          >
             <!-- 头部 -->
             <header class="np-drawer-head">
-              <div class="np-drawer-head-main">
-                <h3 class="np-drawer-title">卡密详情</h3>
+              <div class="np-head-mark" aria-hidden="true">
+                <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="5" width="18" height="14" rx="3" />
+                  <path d="M3 10h18M7 15h4" />
+                </svg>
+              </div>
+              <div class="np-head-main">
+                <span class="np-eyebrow">CARD RECORD · DETAIL</span>
+                <h3 id="card-detail-title" class="np-drawer-title">卡密详情</h3>
                 <p class="np-drawer-sub">#{{ detailCard.id }} · {{ detailCard.type_name || '—' }}</p>
               </div>
               <div class="np-drawer-actions">
-                <button class="np-icon-btn" :title="detailCollapsed ? '展开详情' : '收起详情'"
-                        @click="detailCollapsed = !detailCollapsed">
+                <button
+                  class="np-icon-btn"
+                  type="button"
+                  :title="detailCollapsed ? '展开详情' : '收起详情'"
+                  :aria-label="detailCollapsed ? '展开详情' : '收起详情'"
+                  @click="detailCollapsed = !detailCollapsed"
+                >
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                        stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
                        :style="{ transform: detailCollapsed ? 'rotate(180deg)' : 'none', transition: 'transform .15s ease' }">
                     <path d="m6 9 6 6 6-6" />
                   </svg>
                 </button>
-                <button class="np-icon-btn" title="关闭" @click="detailCard = null">
+                <button class="np-icon-btn" type="button" title="关闭" aria-label="关闭" @click="detailCard = null">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                        stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
                 </button>
@@ -755,36 +1104,71 @@ onBeforeUnmount(() => {
             <!-- 内容 -->
             <div v-show="!detailCollapsed" class="np-drawer-body">
               <!-- 卡密本体 -->
-              <section class="np-card is-plain">
-                <div class="np-code-row">
+              <section class="np-key-card">
+                <div class="np-key-head">
+                  <div class="np-key-heading">
+                    <span class="np-card-icon" aria-hidden="true">
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <circle cx="7.5" cy="15.5" r="4.5" />
+                        <path d="m10.7 12.3 8.8-8.8M17 6l2.5 2.5M14 9l2 2" />
+                      </svg>
+                    </span>
+                    <div>
+                      <h4>卡密本体</h4>
+                      <p>复制编码，用于制卡与领取核验</p>
+                    </div>
+                  </div>
+                  <span class="np-status" :class="statusMeta[rowStatus(detailCard)]?.cls">
+                    <i :style="{ background: statusMeta[rowStatus(detailCard)]?.dot }"></i>
+                    {{ statusLabel(detailCard) }}
+                  </span>
+                </div>
+                <div class="np-key-field">
                   <span class="np-code mono">{{ detailCard.code }}</span>
-                  <button class="np-soft-btn" @click="copyCode(detailCard!.code)">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  <button
+                    class="np-copy-btn"
+                    :class="{ 'is-copied': copiedCode === detailCard.code }"
+                    type="button"
+                    @click="copyCode(detailCard!.code)"
+                  >
+                    <svg v-if="copiedCode !== detailCard.code" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                          stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                       <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
                       <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
                     </svg>
-                    复制卡密
+                    <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                         stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                      <path d="m5 12 4.2 4.2L19 6.5" />
+                    </svg>
+                    {{ copiedCode === detailCard.code ? '已复制' : '复制卡密' }}
                   </button>
                 </div>
-                <span class="np-status" :class="statusMeta[rowStatus(detailCard)]?.cls">
-                  <i :style="{ background: statusMeta[rowStatus(detailCard)]?.dot }"></i>
-                  {{ statusMeta[rowStatus(detailCard)]?.label || detailCard.status }}
-                </span>
               </section>
 
-              <!-- 额度与有效期 -->
-              <section class="np-card">
-                <div class="np-card-head">
-                  <h4>额度与有效期</h4>
-                  <span class="np-card-extra">共 {{ detailCard.duration_days }} 天</span>
+              <!-- 01 额度与有效期 -->
+              <section class="np-section">
+                <div class="np-section-head">
+                  <span class="np-section-index">01</span>
+                  <div>
+                    <h4>额度与有效期</h4>
+                    <p>共 {{ detailCard.duration_days }} 天，按实际使用时长计费</p>
+                  </div>
                 </div>
-                <div class="np-quota">
-                  <b>{{ usedDays(detailCard) }} / {{ detailCard.duration_days }} 天</b>
-                  <span>{{ detailCard.status === 'unused' ? '未激活' : `剩余 ${detailCard.remain_days ?? 0} 天` }}</span>
-                </div>
-                <div class="np-bar">
-                  <div class="np-bar-fill" :style="{ width: remainPercent(detailCard) + '%' }"></div>
+                <div class="np-quota-card">
+                  <div class="np-quota-top">
+                    <div class="np-quota-main">
+                      <span>已用时长</span>
+                      <strong>{{ usedDays(detailCard) }}<small>/ {{ detailCard.duration_days }} 天</small></strong>
+                    </div>
+                    <span class="np-quota-state">{{ !detailCard.activated_at ? '未激活' : `剩余 ${detailCard.remain_days ?? 0} 天` }}</span>
+                  </div>
+                  <div class="np-bar">
+                    <div class="np-bar-fill" :style="{ width: remainPercent(detailCard) + '%' }"></div>
+                  </div>
+                  <div class="np-bar-foot">
+                    <span>已使用 {{ usedDays(detailCard) }} 天</span>
+                    <span>剩余 {{ detailCard.remain_days ?? 0 }} 天</span>
+                  </div>
                 </div>
                 <div class="np-tiles">
                   <div class="np-tile">
@@ -803,11 +1187,11 @@ onBeforeUnmount(() => {
                     <span>校验次数</span>
                     <b>{{ detailCard.redeemed_count }} 次</b>
                   </div>
-                  <div class="np-tile">
+                  <div class="np-tile is-wide">
                     <span>卡密类型</span>
                     <b>{{ detailCard.type_name || '—' }}</b>
                   </div>
-                  <div class="np-tile">
+                  <div class="np-tile is-wide">
                     <span>所属批次</span>
                     <button v-if="detailCard.batch_id" class="batch-link mono"
                             :title="`点击筛选同批次 ${detailCard.batch_id}`"
@@ -819,51 +1203,75 @@ onBeforeUnmount(() => {
                 </div>
               </section>
 
-              <!-- 时间记录与备注 -->
-              <section class="np-card">
-                <div class="np-card-head">
-                  <h4>时间记录与备注</h4>
+              <!-- 02 时间记录与备注 -->
+              <section class="np-section">
+                <div class="np-section-head">
+                  <span class="np-section-index">02</span>
+                  <div>
+                    <h4>时间记录与备注</h4>
+                    <p>激活、到期、归属及设备绑定信息</p>
+                  </div>
                 </div>
-                <div class="np-pairs">
-                  <div class="np-pair">
-                    <span>激活时间</span>
-                    <div>{{ detailCard.activated_at || '未激活' }}</div>
-                  </div>
-                  <div class="np-pair">
-                    <span>到期时间</span>
-                    <div>{{ detailCard.expire_at || '—' }}</div>
-                  </div>
-                  <div class="np-pair">
-                    <span>创建时间</span>
-                    <div>{{ detailCard.created_at || '—' }}</div>
-                  </div>
-                  <div class="np-pair">
-                    <span>绑定机器</span>
-                    <div class="mono">{{ detailCard.machine_code || '未绑定' }}</div>
+                <div class="np-info-card">
+                  <div class="np-pairs">
+                    <div class="np-pair">
+                      <span>激活时间</span>
+                      <div>{{ detailCard.activated_at || '未激活' }}</div>
+                    </div>
+                    <div class="np-pair">
+                      <span>到期时间</span>
+                      <div>{{ detailCard.expire_at || '—' }}</div>
+                    </div>
+                    <div class="np-pair">
+                      <span>创建时间</span>
+                      <div>{{ detailCard.created_at || '—' }}</div>
+                    </div>
+                    <div class="np-pair">
+                      <span>所属代理</span>
+                      <div>{{ detailCard.agent_name || '—' }}<template v-if="detailCard.agent_id != null">（#{{ detailCard.agent_id }}）</template></div>
+                    </div>
+                    <div v-if="isLockedCard(detailCard)" class="np-pair">
+                      <span>封禁原因</span>
+                      <div>{{ detailCard.disabled_reason || (isLoginGuardLocked(detailCard) ? '登录过于频繁' : '手动封禁') }}</div>
+                    </div>
+                    <div v-if="detailCard.disabled_by" class="np-pair">
+                      <span>封禁来源</span>
+                      <div>{{ detailCard.disabled_by }}<template v-if="detailCard.disabled_by_agent_id != null"> · 代理 #{{ detailCard.disabled_by_agent_id }}</template><template v-if="detailCard.disabled_by_admin_id != null"> · 管理员 #{{ detailCard.disabled_by_admin_id }}</template></div>
+                    </div>
+                    <div class="np-pair">
+                      <span>绑定机器</span>
+                      <div class="mono">{{ detailCard.machine_code || '未绑定' }}</div>
+                    </div>
                   </div>
                 </div>
               </section>
+
+              <div class="np-drawer-note">
+                <span class="np-note-icon" aria-hidden="true">i</span>
+                <p>剩余价值按卡密生成时的快照单价估算，实际退款以系统结算为准。</p>
+              </div>
             </div>
 
             <!-- 底部 -->
             <footer class="np-drawer-foot">
               <a class="np-foot-link" href="#" @click.prevent="goRedeem(detailCard.code)">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                     stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                   <rect width="8" height="4" x="8" y="2" rx="1" ry="1" />
                   <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2" />
                   <path d="M12 11h4M12 16h4M8 11h.01M8 16h.01" />
                 </svg>
-                查看领取记录
+                <span>查看领取记录</span>
                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                      stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                   <path d="M7 7h10v10" /><path d="M7 17 17 7" />
                 </svg>
               </a>
-              <button class="np-ghost-btn" :disabled="!(detailCard.residual_value > 0)">
+              <button class="np-refund-btn" type="button" :disabled="!(detailCard.residual_value > 0)">
                 <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="12" cy="12" r="10" /><path d="M4.929 4.929 19.07 19.071" />
+                     stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M8.5 9.5c.5-1 1.6-1.7 3.5-1.7 2.2 0 3.5 1 3.5 2.6 0 1.8-1.6 2.3-3.5 2.7-2 .4-3.6.9-3.6 2.7 0 1.7 1.5 2.7 3.6 2.7 1.9 0 3.1-.7 3.6-1.8M12 6.2v11.6" />
                 </svg>
                 {{ detailCard.residual_value > 0 ? `可退 ${money(detailCard.residual_value)}` : '无可退余款' }}
               </button>
@@ -873,15 +1281,31 @@ onBeforeUnmount(() => {
       </Transition>
     </Teleport>
 
+    <Teleport to="body">
+      <div v-if="lockAction" class="np-mask">
+        <div class="np-modal" role="dialog" aria-modal="true" aria-labelledby="lock-action-title">
+          <h3 id="lock-action-title" class="np-modal-title">确认{{ lockAction.action === 'ban' ? '封禁' : '免费解封' }}</h3>
+          <p class="np-modal-text">将{{ lockAction.action === 'ban' ? '封禁' : '解封' }}选中的 {{ lockAction.cards.length }} 张卡密。此操作不涉及余额退款或恢复扣费。</p>
+          <input v-if="lockAction.action === 'ban'" v-model="lockReason" class="filter-input" placeholder="封禁原因（可选）" aria-label="封禁原因" :disabled="lockBusy" />
+          <div class="np-modal-foot">
+            <button class="btn btn-ghost btn-sm" :disabled="lockBusy" @click="lockAction = null">取消</button>
+            <button class="btn btn-primary btn-sm" :disabled="lockBusy" @click="doLockAction">{{ lockBusy ? '处理中…' : '确认' }}</button>
+          </div>
+        </div>
+      </div>
+    </Teleport>
+
     <!-- 二次确认 -->
     <Teleport to="body">
-      <div v-if="confirmAction" class="np-mask" @click.self="confirmAction = null">
+      <div v-if="confirmAction" class="np-mask">
         <div class="np-modal">
           <h3 class="np-modal-title">确认{{ confirmAction.label }}</h3>
           <p class="np-modal-text">
             将{{ confirmAction.label }}选中的 {{ selectedIds.length }} 张卡密。
-            <template v-if="confirmAction.action === 'disable'">作废会按当前价格立即退回余额。</template>
+            <template v-if="confirmAction.action === 'disable'">{{ isAdmin ? '封停会暂时禁止卡密使用，之后可以恢复。' : '作废会按卡密生成时的快照单价退回剩余价值。' }}</template>
             <template v-else-if="confirmAction.action === 'enable'">恢复会按当前平台价重新计费。</template>
+            <template v-else-if="confirmAction.action === 'void'">永久作废后卡密不可恢复；此操作不会改变卡密归属代理的余额。</template>
+            <template v-else>仅未激活卡密可删除；未退款的卡按快照单价退回余额，已作废退款的卡不会重复退款。</template>
           </p>
           <div class="np-modal-foot">
             <button class="btn btn-ghost btn-sm" @click="confirmAction = null">取消</button>
@@ -938,6 +1362,36 @@ onBeforeUnmount(() => {
   flex: none;
 }
 
+.card-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+.summary-context { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 12px; color: var(--text-tertiary); font-size: var(--fs-small); }
+.summary-context strong { color: var(--text-secondary); font-size: var(--fs-caption); font-weight: 600; }
+.summary-context small { margin-left: auto; color: var(--text-tertiary); font-size: var(--fs-small); }
+.card-summary-card {
+  display: flex;
+  min-width: 0;
+  min-height: 78px;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 11px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--bg-container);
+}
+.summary-label { color: var(--text-tertiary); font-size: var(--fs-caption); }
+.summary-label small { margin-left: 4px; color: var(--text-tertiary); font-size: var(--fs-small); }
+.summary-value { margin-top: 9px; color: var(--text-primary); font-size: 22px; font-weight: 650; line-height: 1.1; letter-spacing: -.3px; }
+.summary-value small { margin-left: 4px; color: var(--text-tertiary); font-size: var(--fs-caption); font-weight: 400; letter-spacing: 0; }
+.card-summary-card.is-green .summary-value { color: var(--accent-green); }
+.card-summary-card.is-blue .summary-value { color: var(--accent-blue); }
+.card-summary-card.is-amber .summary-value { color: var(--accent-amber); }
+.card-summary-card.is-danger .summary-value { color: var(--danger); }
+.card-summary-card.is-value .summary-value { color: var(--text-primary); font-size: 20px; }
+.summary-note { margin-top: 6px; color: var(--text-tertiary); font-size: var(--fs-small); }
+
 .btn-icon {
   width: 32px;
   height: 32px;
@@ -951,6 +1405,35 @@ onBeforeUnmount(() => {
   gap: 10px;
   flex-wrap: wrap;
 }
+
+.date-range-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-container);
+}
+.date-range-title { color: var(--text-tertiary); font-size: var(--fs-caption); white-space: nowrap; }
+.date-range-filter input[type="date"] {
+  width: 142px;
+  height: 29px;
+  padding: 0 5px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-caption);
+}
+.date-range-separator { color: var(--text-tertiary); font-size: var(--fs-caption); }
+.date-range-clear { padding: 4px 6px; border-radius: var(--radius-small); color: var(--text-tertiary); font-size: var(--fs-small); }
+.date-range-clear:hover { background: var(--fill-hover); color: var(--text-primary); }
+.date-range-filter:focus-within { border-color: var(--border-strong); }
 
 /* 筛选容器：搜索 + 批次 + 卡种 全部收进同一个圆角框 */
 .filter-group {
@@ -1147,43 +1630,80 @@ onBeforeUnmount(() => {
 
 .status-tabs {
   display: flex;
+  align-items: center;
   gap: 1px;
+  height: 30px;
+  min-height: 30px;
   margin-left: auto;
   padding: 3px;
+  box-sizing: border-box;
   border-radius: var(--radius-control);
   background: var(--surface-subtle);
   flex: none;
 }
 
 .status-tab {
-  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  height: 22px;
+  min-height: 22px;
   padding: 0 11px;
   border-radius: var(--radius-small);
+  background: transparent;
   font-size: var(--fs-caption);
+  line-height: 1;
   color: var(--text-tertiary);
   white-space: nowrap;
+  flex: none;
   transition: background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .status-tab:hover:not(.active) {
+  background: var(--fill-hover);
   color: var(--text-secondary);
 }
 
 .status-tab.active {
-  /* 选中的页签用绿色高亮（对齐客户端 充值/注册 那种绿） */
-  background: #12b76a;
+  background: var(--accent-green);
   color: #fff;
   font-weight: 500;
-  box-shadow: 0 2px 8px rgba(18, 183, 106, 0.28);
+  box-shadow: 0 2px 8px rgba(22, 163, 74, 0.24);
 }
-.status-tab.active:hover { background: #0fa860; color: #fff; }
+.status-tab.active:hover { background: var(--success); color: #fff; }
 
-/* 更多筛选紧跟状态组，不再推到最右 */
-.more-btn {
+/* 代理归属筛选：与筛选栏保持同一层级 */
+.agent-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
   flex: none;
+  min-height: 38px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-container);
 }
+.agent-filter-label { color: var(--text-tertiary); font-size: var(--fs-caption); white-space: nowrap; }
+.agent-filter-control { position: relative; display: inline-flex; align-items: center; }
+.agent-filter-control select {
+  max-width: 210px;
+  height: 30px;
+  padding: 0 22px 0 7px;
+  appearance: none;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--fs-caption);
+  cursor: pointer;
+}
+.agent-filter-control svg { position: absolute; right: 4px; color: var(--text-tertiary); pointer-events: none; }
+.agent-filter:focus-within { border-color: var(--border-strong); }
 
-/* ── 提示条（比之前矮 10px）───────────────────────────────── */
+/* ── 提示条 ─────────────────────────────────────────────────── */
 .hint-bar {
   display: flex;
   align-items: center;
@@ -1280,6 +1800,13 @@ onBeforeUnmount(() => {
   background: var(--surface-tint-danger);
   color: var(--danger-text);
 }
+.float-btn:disabled,
+.float-btn:disabled:hover {
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: not-allowed;
+  opacity: .48;
+}
 
 /* 数量角标 */
 .float-badge {
@@ -1371,13 +1898,18 @@ onBeforeUnmount(() => {
 }
 
 .table tbody td {
-  /* 与「生成批次」一致：上下留白 10px，行高更舒展 */
-  padding: 10px 14px;
+  /* 所有状态列表统一使用紧凑行距 */
+  padding: 6px 14px;
   font-size: var(--fs-small);
   color: var(--text-secondary);
   border-bottom: 1px solid var(--a-line-faint);
   vertical-align: middle;
 }
+
+.table-wrap .quota-row { margin-bottom: 2px; }
+.table-wrap .quota-details { display: flex; align-items: center; gap: 8px; }
+.table-wrap .quota-bar { flex: 1; min-width: 0; height: 4px; }
+.table-wrap .quota-sub { margin-top: 0; white-space: nowrap; }
 
 .table tbody tr:last-child td {
   border-bottom: none;
@@ -1796,13 +2328,14 @@ tr:hover .copy-btn {
   .search-group {
     max-width: none;
   }
-  .more-btn {
-    margin-left: 0;
+  .agent-filter {
+    align-self: flex-start;
   }
 }
 
 /* ── 窄屏表格适配：列宽不再锁死，靠容器横滚保证可读 ─────────── */
 @media (max-width: 1024px) {
+  .card-summary-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .table {
     table-layout: auto;
     min-width: 860px;
@@ -1824,6 +2357,13 @@ tr:hover .copy-btn {
 
 /* ── 极窄屏：分页换行，不挤压 ─────────────────────────────── */
 @media (max-width: 640px) {
+  .summary-context small { margin-left: 0; }
+  .card-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .card-summary-card { min-height: 62px; padding: 8px 10px; }
+  .summary-value { font-size: 20px; }
+  .date-range-filter { width: 100%; flex-wrap: wrap; gap: 6px; }
+  .date-range-title { width: 100%; }
+  .date-range-filter input[type="date"] { flex: 1; width: auto; min-width: 0; }
   .pager {
     flex-wrap: wrap;
     gap: 8px;
@@ -1910,257 +2450,438 @@ tr:hover .copy-btn {
 .np-modal-links .batch-link { color: var(--text-secondary); }
 .np-modal-links .batch-link:hover { color: #111; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 1px; }
 
-/* ══ 卡密详情抽屉（右侧滑出，对齐 Lobe Drawer） ══════════════════ */
+/* ══ 卡密详情抽屉（浮层面板，与「发展下级代理」弹窗同一套视觉语言） ══ */
 .np-drawer-mask {
   position: fixed;
   inset: 0;
   z-index: 900;
-  background: rgba(0, 0, 0, 0.32);
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  padding: 14px;
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(5px);
 }
 .np-drawer {
-  width: min(660px, 94vw);
-  height: 100%;
+  width: min(580px, calc(100vw - 28px));
+  height: calc(100vh - 28px);
   display: flex;
   flex-direction: column;
-  background: var(--surface, #fff);
-  border-left: 1px solid var(--border-subtle, #eee);
-  box-shadow: -6px 0 24px rgba(0, 0, 0, 0.06);
+  overflow: hidden;
+  background: var(--bg-container);
+  border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  border-radius: 18px;
+  box-shadow: 0 28px 90px rgba(15, 23, 42, 0.25);
 }
+.np-drawer.is-collapsed { height: auto; }
 
-/* 头部：标题 15px 600，副标题 12px 灰 */
+/* 头部：图标 + eyebrow + 标题，与创建代理弹窗一致 */
 .np-drawer-head {
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 18px 24px;
-  border-bottom: 1px solid var(--border-subtle, #eee);
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  padding: 21px 25px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: linear-gradient(115deg, var(--bg-container), color-mix(in srgb, var(--primary) 5%, var(--bg-container)));
+}
+.np-head-mark {
+  display: grid;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--primary) 18%, var(--border));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--primary) 9%, var(--bg-container));
+  color: var(--primary);
+}
+.np-head-main { flex: 1; min-width: 0; }
+.np-eyebrow {
+  display: block;
+  color: var(--text-tertiary);
+  font: 650 9px/1.4 var(--font-mono, monospace);
+  letter-spacing: 0.12em;
 }
 .np-drawer-title {
-  margin: 0 0 3px;
-  font-size: 15px;
-  font-weight: 600;
-  color: #111;
-  letter-spacing: -0.1px;
+  margin: 3px 0 2px;
+  color: var(--text-primary);
+  font-size: 19px;
+  font-weight: 650;
+  letter-spacing: -0.25px;
 }
 .np-drawer-sub {
   margin: 0;
-  font-size: 12px;
-  color: var(--text-tertiary, #8a8a8a);
-}
-.np-drawer-actions { display: flex; align-items: center; gap: 4px; }
-.np-icon-btn {
-  border: 1px solid var(--border-subtle, #eee);
-  background: #fff;
-  color: var(--text-tertiary, #8a8a8a);
-  width: 26px;
-  height: 26px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 7px;
-  cursor: pointer;
-  padding: 0;
-  transition: background 0.12s ease, color 0.12s ease;
-}
-.np-icon-btn:hover { background: var(--surface-row-hover, #f5f5f5); color: #111; }
-
-/* 内容区：20/24 内边距，卡片间距 14 */
-.np-drawer-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 18px 24px;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-/* 卡片：白底细边框圆角；纯展示卡（卡密本体）用浅灰底无边框 */
-.np-card {
-  border: 1px solid var(--border-subtle, #eee);
-  border-radius: 12px;
-  padding: 16px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  background: #fff;
-}
-.np-card.is-plain {
-  background: var(--surface-row-hover, #fafafa);
-  border-color: transparent;
-  gap: 10px;
-}
-.np-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-.np-card-head h4 {
-  margin: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: #111;
-}
-.np-card-extra { font-size: 12px; color: var(--text-tertiary, #8a8a8a); }
-
-/* 卡密行 */
-.np-code-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-}
-.np-code {
-  font-size: 14px;
-  font-weight: 700;
-  color: #111;
-  letter-spacing: 0;
-  word-break: break-all;
-  line-height: 1.4;
-}
-.np-soft-btn {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 7px;
-  border: 1px solid var(--border-subtle, #e6e6e6);
-  background: #fff;
-  color: #111;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 0.12s ease, border-color 0.12s ease;
-}
-.np-soft-btn:hover { background: #fff; border-color: #d0d0d0; }
-
-/* 状态药丸 */
-.np-status {
-  align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 500;
-  background: #fff;
-  border: 1px solid var(--border-subtle, #eee);
-  color: var(--text-secondary, #666);
-}
-.np-status i { width: 5px; height: 5px; border-radius: 50%; }
-
-/* 额度行 + 进度条 */
-.np-quota { display: flex; align-items: baseline; gap: 10px; }
-.np-quota b { font-size: 13px; font-weight: 600; color: #111; }
-.np-quota span { font-size: 12px; color: var(--text-tertiary, #8a8a8a); }
-.np-bar {
-  height: 4px;
-  border-radius: 999px;
-  background: var(--surface-row-hover, #f0f0f0);
-  overflow: hidden;
-}
-.np-bar-fill {
-  height: 100%;
-  border-radius: 999px;
-  background: #111;
-  opacity: 0.75;
-  transition: width 0.2s ease;
-}
-
-/* 数值小卡：三列浅灰块 */
-.np-tiles {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
-}
-.np-tile {
-  background: var(--surface-row-hover, #fafafa);
-  border-radius: 9px;
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-}
-.np-tile > span {
+  color: var(--text-tertiary);
   font-size: 11.5px;
-  color: var(--text-tertiary, #8a8a8a);
-  line-height: 1.2;
-}
-.np-tile > b {
-  font-size: 13px;
-  font-weight: 600;
-  color: #111;
-  line-height: 1.3;
+  line-height: 1.4;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.np-drawer-actions { display: flex; flex: none; align-items: center; gap: 4px; margin-left: auto; }
+.np-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--bg-container);
+  color: var(--text-tertiary);
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+.np-icon-btn:hover { background: var(--bg-layout); border-color: var(--border); color: var(--text-primary); }
+.np-icon-btn:focus-visible,
+.np-copy-btn:focus-visible,
+.np-foot-link:focus-visible,
+.np-refund-btn:focus-visible,
+.np-tile .batch-link:focus-visible {
+  outline: 1.5px solid var(--focus-ring);
+  outline-offset: 1px;
+}
 
-/* 时间记录：两列，标签灰小字 + 值常规字重 */
-.np-pairs {
+/* 内容区 */
+.np-drawer-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  padding: 16px 25px;
+  background: var(--bg-container);
+}
+
+/* 卡密本体：主色浅底 + 内嵌编码条 */
+.np-key-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 15px;
+  border: 1px solid color-mix(in srgb, var(--primary) 17%, var(--border));
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--primary) 4%, var(--bg-container));
+}
+.np-key-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.np-key-heading { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.np-card-icon {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px 20px;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--primary) 15%, var(--border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--primary) 8%, var(--bg-container));
+  color: var(--primary);
 }
-.np-pair { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.np-pair > span { font-size: 11.5px; color: var(--text-tertiary, #8a8a8a); }
-.np-pair > div {
-  font-size: 12.5px;
-  font-weight: 500;
-  color: #111;
-  word-break: break-all;
-}
+.np-key-heading h4 { margin: 0; color: var(--text-primary); font-size: 12px; font-weight: 650; line-height: 1.3; }
+.np-key-heading p { margin: 2px 0 0; color: var(--text-tertiary); font-size: 10px; line-height: 1.4; }
 
-/* 底部 */
-.np-drawer-foot {
+/* 状态药丸：与表格状态色共用 tokens */
+.np-status {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.np-status i { flex: none; width: 5px; height: 5px; border-radius: 50%; }
+.np-status.is-success { border-color: var(--border-success); background: var(--surface-tint-success); color: var(--success-text); }
+.np-status.is-info { border-color: var(--border-info); background: var(--surface-tint-info); color: var(--info-text); }
+.np-status.is-warn { border-color: var(--border-warning); background: var(--surface-tint-warning); color: var(--warning-text); }
+.np-status.is-neutral { border-color: var(--border-subtle); background: var(--surface-soft); color: var(--neutral-text); }
+.np-status.is-danger { border-color: var(--border-danger); background: var(--surface-tint-danger); color: var(--danger-text); }
+
+.np-key-field {
   display: flex;
   align-items: center;
+  gap: 10px;
+  padding: 10px 11px 10px 13px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-container);
+}
+.np-code {
+  flex: 1;
+  min-width: 0;
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.45;
+  letter-spacing: 0;
+  word-break: break-all;
+  font-variant-numeric: tabular-nums;
+}
+.np-copy-btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid color-mix(in srgb, var(--primary) 22%, var(--border));
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--primary) 6%, var(--bg-container));
+  color: var(--primary);
+  font-size: 10.5px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.np-copy-btn:hover {
+  border-color: color-mix(in srgb, var(--primary) 32%, var(--border));
+  background: color-mix(in srgb, var(--primary) 10%, var(--bg-container));
+}
+.np-copy-btn.is-copied {
+  border-color: var(--border-success);
+  background: var(--surface-tint-success);
+  color: var(--success-text);
+}
+
+/* 分区标题：编号 + 标题 + 说明 */
+.np-section { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+.np-section-head { display: flex; align-items: center; gap: 10px; }
+.np-section-index {
+  display: grid;
+  flex: none;
+  width: 27px;
+  height: 27px;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--bg-layout);
+  color: var(--text-secondary);
+  font: 650 10px var(--font-mono, monospace);
+}
+.np-section-head h4 { margin: 0; color: var(--text-primary); font-size: 13px; font-weight: 650; letter-spacing: -0.05px; }
+.np-section-head p { margin: 3px 0 0; color: var(--text-tertiary); font-size: 10.5px; line-height: 1.35; }
+
+/* 额度卡 */
+.np-quota-card {
+  padding: 11px 14px 10px;
+  border: 1px solid color-mix(in srgb, var(--primary) 17%, var(--border));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--primary) 5%, var(--bg-container));
+}
+.np-quota-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 9px; }
+.np-quota-main { display: grid; gap: 4px; }
+.np-quota-main > span { color: var(--text-secondary); font-size: 10px; font-weight: 600; }
+.np-quota-main strong {
+  color: var(--primary);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.3px;
+  font-variant-numeric: tabular-nums;
+}
+.np-quota-main small { margin-left: 4px; color: var(--text-tertiary); font-size: 10.5px; font-weight: 450; letter-spacing: 0; }
+.np-quota-state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--bg-container);
+  color: var(--text-secondary);
+  font-size: 9.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.np-bar { height: 6px; overflow: hidden; border-radius: 999px; background: var(--surface-sunken); }
+.np-bar-fill { height: 100%; border-radius: 999px; background: var(--primary); opacity: 0.82; transition: width 0.3s ease; }
+.np-bar-foot {
+  display: flex;
   justify-content: space-between;
-  gap: 12px;
-  padding: 12px 24px;
-  border-top: 1px solid var(--border-subtle, #eee);
+  gap: 10px;
+  margin-top: 7px;
+  color: var(--text-tertiary);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 数值小卡：首行四项，次行类型 / 批次各占两格 */
+.np-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.np-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-layout);
+}
+.np-tile.is-wide { grid-column: span 2; }
+.np-tile > span { color: var(--text-tertiary); font-size: 9.5px; font-weight: 500; line-height: 1.2; white-space: nowrap; }
+.np-tile > b {
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.np-tile .batch-link {
+  align-self: flex-start;
+  max-width: 100%;
+  color: var(--text-primary);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color 0.15s ease;
+}
+.np-tile .batch-link:hover { color: var(--primary); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+
+/* 时间记录 */
+.np-info-card { padding: 12px 15px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-layout); }
+.np-pairs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px 22px; }
+.np-pair { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.np-pair > span { color: var(--text-tertiary); font-size: 9.5px; font-weight: 500; line-height: 1.2; }
+.np-pair > div {
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.45;
+  word-break: break-all;
+  font-variant-numeric: tabular-nums;
+}
+.np-pair > div.mono { font-size: 10.5px; font-weight: 500; }
+
+/* 底部提示条 */
+.np-drawer-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-layout);
+}
+.np-note-icon {
+  display: grid;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--text-tertiary);
+  font: 650 10px Georgia, serif;
+}
+.np-drawer-note p { margin: 0; color: var(--text-secondary); font-size: 10px; line-height: 1.55; }
+
+/* 底部操作 */
+.np-drawer-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 13px 25px 17px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--bg-container);
 }
 .np-foot-link {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  color: var(--text-secondary, #666);
+  gap: 7px;
+  min-height: 34px;
+  padding: 0 11px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--bg-container);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  font-weight: 600;
   text-decoration: none;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
-.np-foot-link:hover { color: #111; }
-.np-ghost-btn {
+.np-foot-link:hover { border-color: var(--border); background: var(--bg-layout); color: var(--text-primary); }
+.np-foot-link svg:last-child { margin-left: 1px; opacity: 0.75; }
+.np-refund-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 28px;
+  gap: 6px;
+  min-height: 34px;
   padding: 0 12px;
-  border-radius: 7px;
-  border: 1px solid var(--border-subtle, #eee);
-  background: #fff;
-  color: var(--text-tertiary, #8a8a8a);
-  font-size: 12px;
+  border: 1px solid color-mix(in srgb, var(--primary) 20%, var(--border));
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--primary) 6%, var(--bg-container));
+  color: var(--primary);
+  font-size: 10.5px;
+  font-weight: 650;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+.np-refund-btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--primary) 30%, var(--border));
+  background: color-mix(in srgb, var(--primary) 10%, var(--bg-container));
+}
+.np-refund-btn:disabled {
+  border-color: var(--border-subtle);
+  background: var(--bg-layout);
+  color: var(--text-tertiary);
   cursor: not-allowed;
 }
-.np-ghost-btn:not(:disabled) { color: #111; cursor: pointer; }
-.np-ghost-btn:not(:disabled):hover { border-color: #d0d0d0; }
 
 /* 进出场 */
 .np-drawer-fade-enter-active,
-.np-drawer-fade-leave-active { transition: opacity 0.18s ease; }
+.np-drawer-fade-leave-active { transition: opacity 0.2s ease; }
 .np-drawer-fade-enter-active .np-drawer,
-.np-drawer-fade-leave-active .np-drawer { transition: transform 0.18s ease; }
+.np-drawer-fade-leave-active .np-drawer { transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1); }
 .np-drawer-fade-enter-from,
 .np-drawer-fade-leave-to { opacity: 0; }
 .np-drawer-fade-enter-from .np-drawer,
-.np-drawer-fade-leave-to .np-drawer { transform: translateX(24px); }
+.np-drawer-fade-leave-to .np-drawer { transform: translateX(28px); }
+
+@media (max-width: 640px) {
+  .np-drawer-mask { padding: 0; }
+  .np-drawer { width: 100%; height: 100%; border: 0; border-radius: 0; box-shadow: none; }
+  .np-drawer.is-collapsed { border-radius: 0 0 18px 18px; }
+  .np-drawer-head { gap: 11px; padding: 17px; }
+  .np-head-mark { width: 38px; height: 38px; border-radius: 11px; }
+  .np-eyebrow { font-size: 8px; }
+  .np-drawer-title { font-size: 17px; }
+  .np-drawer-sub { font-size: 10.5px; }
+  .np-drawer-body { gap: 16px; padding: 17px; }
+  .np-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .np-pairs { gap: 12px 14px; }
+  .np-drawer-foot { padding: 12px 17px 15px; }
+}
+@media (max-width: 420px) {
+  .np-key-field { flex-direction: column; align-items: stretch; }
+  .np-copy-btn { justify-content: center; }
+  .np-quota-main strong { font-size: 20px; }
+  .np-drawer-foot { flex-direction: column-reverse; align-items: stretch; }
+  .np-foot-link, .np-refund-btn { justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .np-drawer-fade-enter-active,
+  .np-drawer-fade-leave-active,
+  .np-drawer-fade-enter-active .np-drawer,
+  .np-drawer-fade-leave-active .np-drawer { transition-duration: 0.01ms; }
+}
 
 </style>

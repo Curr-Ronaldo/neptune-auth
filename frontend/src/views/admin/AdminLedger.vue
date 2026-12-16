@@ -3,6 +3,7 @@ import { alertDialog } from '../../composables/useDialog'
 import { copyText } from '../../utils/clipboard'
 import { computed, onMounted, ref } from 'vue'
 import { adminApi } from '../../api/admin'
+import FilterSelect from '../../components/FilterSelect.vue'
 
 interface LedgerRow {
   id: number
@@ -108,6 +109,11 @@ const BIZ_OPTIONS = [
   { key: 'refund', label: '作废退回' },
   { key: 'adjust', label: '人工调账' },
 ]
+const bizFilterOptions = BIZ_OPTIONS.map(option => ({ label: option.label, value: option.key }))
+const agentFilterOptions = computed(() => [
+  { label: '全部代理', value: 0 },
+  ...agents.value.map(agent => ({ label: agent.username, value: agent.id })),
+])
 
 const DAY_OPTIONS = [
   { key: 0, label: '全部' },
@@ -837,16 +843,11 @@ onMounted(() => {
       <div v-if="showMore" class="more-panel a-rise">
         <label class="mp-field">
           <span>业务类型</span>
-          <select v-model="bizFilter" class="mp-select" @change="setBiz(bizFilter)">
-            <option v-for="o in BIZ_OPTIONS" :key="o.key" :value="o.key">{{ o.label }}</option>
-          </select>
+          <FilterSelect v-model="bizFilter" class="mp-filter-select" :options="bizFilterOptions" aria-label="业务类型" @change="setBiz" />
         </label>
         <label class="mp-field">
           <span>代理</span>
-          <select v-model.number="agentFilter" class="mp-select" @change="setAgent(agentFilter)">
-            <option :value="0">全部代理</option>
-            <option v-for="a in agents" :key="a.id" :value="a.id">{{ a.username }}</option>
-          </select>
+          <FilterSelect v-model="agentFilter" class="mp-filter-select" :options="agentFilterOptions" aria-label="代理筛选" @change="setAgent" />
         </label>
         <button
           v-if="agentFilter || bizFilter || daysFilter"
@@ -1549,18 +1550,7 @@ onMounted(() => {
   font-size: 12px;
   color: var(--lb-text-3);
 }
-.mp-select {
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--lb-border);
-  border-radius: 6px;
-  background: var(--lb-bg);
-  font-size: 12px;
-  color: var(--lb-text);
-  outline: none;
-  cursor: pointer;
-  max-width: 200px;
-}
+.mp-filter-select { flex: none; width: 180px; }
 
 /* ══ 图表卡片 ══ */
 .chart-card {

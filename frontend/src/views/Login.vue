@@ -9,9 +9,12 @@ const route = useRoute()
 
 const username = ref('')
 const password = ref('')
+const initialPassword = ref('')
+const newPassword = ref('')
+const confirmPassword = ref('')
 const loading = ref(false)
 const error = ref('')
-const step = ref<1 | 2>(1)
+const step = ref<1 | 2 | 3>(1)
 const usernameInput = ref<HTMLInputElement | null>(null)
 const passwordInput = ref<HTMLInputElement | null>(null)
 
@@ -49,12 +52,50 @@ async function submit() {
       password: password.value,
     })
     setToken(res.token)
+    if (res.must_change_password) {
+      initialPassword.value = password.value
+      newPassword.value = ''
+      confirmPassword.value = ''
+      password.value = ''
+      step.value = 3
+      return
+    }
     const redirect = (route.query.redirect as string) || '/dashboard'
     router.replace(redirect)
   } catch (e: any) {
     error.value = e?.message || '登录失败'
     password.value = ''
     passwordInput.value?.focus()
+  } finally {
+    loading.value = false
+  }
+}
+
+async function changeInitialPassword() {
+  error.value = ''
+  if (newPassword.value.length < 6) {
+    error.value = '新密码至少 6 位'
+    return
+  }
+  if (newPassword.value === initialPassword.value) {
+    error.value = '新密码需与初始密码不同'
+    return
+  }
+  if (newPassword.value !== confirmPassword.value) {
+    error.value = '两次输入的新密码不一致'
+    return
+  }
+  loading.value = true
+  try {
+    await api.post('/api/v1/agent/password', {
+      old_password: initialPassword.value,
+      new_password: newPassword.value,
+    })
+    initialPassword.value = ''
+    const redirect = (route.query.redirect as string) || '/dashboard'
+    router.replace(redirect)
+  } catch (e: any) {
+    error.value = e?.message || '密码修改失败'
   } finally {
     loading.value = false
   }
@@ -69,7 +110,7 @@ async function submit() {
         <BrandLogo :size="42" label="Neptune" />
       </div>
 
-      <h1 class="title">{{ step === 1 ? '登录 Neptune' : '请输入密码' }}</h1>
+      <h1 class="title">{{ step === 1 ? '登录 Neptune' : step === 2 ? '请输入密码' : '首次登录，请修改密码' }}</h1>
 
       <!-- 副标题：仅第一步显示 -->
       <p v-if="step === 1" class="subtitle">Neptune · 卡密代理门户</p>
@@ -83,7 +124,7 @@ async function submit() {
         <span>{{ username }}</span>
       </div>
 
-      <form class="form" @submit.prevent="step === 1 ? next() : submit()">
+      <form class="form" @submit.prevent="step === 1 ? next() : step === 2 ? submit() : changeInitialPassword()">
         <div class="field">
           <svg class="field-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
             <circle v-if="step === 1" cx="12" cy="8" r="4" />
@@ -104,7 +145,7 @@ async function submit() {
             @input="error = ''"
           />
           <input
-            v-else
+            v-else-if="step === 2"
             ref="passwordInput"
             v-model="password"
             class="field-input"
@@ -113,12 +154,36 @@ async function submit() {
             autocomplete="current-password"
             @input="error = ''"
           />
+          <input
+            v-else
+            v-model="newPassword"
+            class="field-input"
+            type="password"
+            placeholder="请输入新密码（至少 6 位）"
+            autocomplete="new-password"
+            @input="error = ''"
+          />
+        </div>
+
+        <div v-if="step === 3" class="field">
+          <svg class="field-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+            <rect x="4" y="10" width="16" height="11" rx="2" />
+            <path d="M8 10V7a4 4 0 1 1 8 0v3" />
+          </svg>
+          <input
+            v-model="confirmPassword"
+            class="field-input"
+            type="password"
+            placeholder="请再次输入新密码"
+            autocomplete="new-password"
+            @input="error = ''"
+          />
         </div>
 
         <p v-if="error" class="error" role="alert" aria-live="assertive">{{ error }}</p>
 
         <button class="submit" type="submit" :disabled="loading">
-          {{ loading ? '登录中…' : step === 1 ? '下一步' : '登录' }}
+          {{ loading ? (step === 3 ? '保存中…' : '登录中…') : step === 1 ? '下一步' : step === 2 ? '登录' : '确认并继续' }}
         </button>
 
         <div v-if="step === 2" class="back-row">

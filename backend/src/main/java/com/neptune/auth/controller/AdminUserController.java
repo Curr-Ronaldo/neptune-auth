@@ -98,6 +98,72 @@ public class AdminUserController {
         return res;
     }
 
+    /** 当前筛选条件下的全部用户 ID（全选筛选结果） */
+    @GetMapping("/ids")
+    public Map<String, Object> ids(@RequestParam(required = false) String keyword,
+                                   @RequestParam(required = false) String status,
+                                   @RequestParam(name = "user_id", required = false) Long userId,
+                                   @RequestParam(required = false) String name,
+                                   @RequestParam(required = false) String card,
+                                   @RequestParam(name = "bind_ip", required = false) String bindIp,
+                                   @RequestParam(required = false) String machine,
+                                   @RequestParam(name = "login_ip", required = false) String loginIp,
+                                   @RequestParam(name = "reg_from", required = false) String regFrom,
+                                   @RequestParam(name = "reg_to", required = false) String regTo,
+                                   HttpServletRequest request) {
+        requireAdmin(request);
+        return service.listIds(keyword, status, userId, name, card, bindIp,
+                machine, loginIp, regFrom, regTo);
+    }
+
+    /** 批量封卡预览 */
+    @PostMapping("/card-ban/preview")
+    public Map<String, Object> previewCardBan(@RequestBody Map<String, Object> body,
+                                              HttpServletRequest request) {
+        requireAdmin(request);
+        return service.previewCardBan(body);
+    }
+
+    /** 批量封卡 */
+    @PostMapping("/card-ban")
+    public Map<String, Object> banCards(@RequestBody Map<String, Object> body,
+                                        HttpServletRequest request) {
+        requireAdmin(request);
+        Long aid = adminId(request);
+        Map<String, Object> res = service.banCards(body, aid);
+        systemService.audit(aid, adminName(request), "user.card_ban",
+                "cards:" + res.get("affected_cards"),
+                "reason=" + str(body.get("reason")),
+                "matched=" + res.get("matched_cards") + ",affected=" + res.get("affected_cards")
+                        + ",skipped=" + res.get("skipped_cards"),
+                ip(request));
+        return res;
+    }
+
+    /** 批量加时预览 */
+    @PostMapping("/card-extend/preview")
+    public Map<String, Object> previewCardExtend(@RequestBody Map<String, Object> body,
+                                                 HttpServletRequest request) {
+        requireAdmin(request);
+        return service.previewCardExtend(body);
+    }
+
+    /** 批量加时 */
+    @PostMapping("/card-extend")
+    public Map<String, Object> extendCards(@RequestBody Map<String, Object> body,
+                                           HttpServletRequest request) {
+        requireAdmin(request);
+        Long aid = adminId(request);
+        Map<String, Object> res = service.extendCards(body, aid);
+        systemService.audit(aid, adminName(request), "user.card_extend",
+                "cards:" + res.get("affected_cards"),
+                "days=" + res.get("days") + ",reason=" + str(body.get("reason")),
+                "matched=" + res.get("matched_cards") + ",affected=" + res.get("affected_cards")
+                        + ",skipped=" + res.get("skipped_cards"),
+                ip(request));
+        return res;
+    }
+
     @GetMapping("/{id}")
     public Map<String, Object> detail(@PathVariable Long id, HttpServletRequest request) {
         requireAdmin(request);

@@ -160,6 +160,45 @@ public class ApiSignService {
         }
     }
 
+    /**
+     * 会话密钥派生：HMAC(client-secret, "neptune-session-v1|session|hwid")。
+     * 客户端在 VMP 保护的函数里用同一公式派生，再对完整性上报做 proof。
+     */
+    public String sessionKeyHex(String sessionId, String hwid) {
+        try {
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(hmacKey, "HmacSHA256"));
+            String data = "neptune-session-v1|" + (sessionId == null ? "" : sessionId) + "|"
+                    + (hwid == null ? "" : hwid);
+            return hex(mac.doFinal(data.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException("HMAC 不可用", e);
+        }
+    }
+
+    /**
+     * 校验完整性上报的会话 proof：HMAC(session_key, "integrity|session|sha256(items))。
+     * 证明客户端 VMP 保护的派生函数真的执行过；校验失败由调用方记风控。
+     */
+    public boolean verifySessionProof(String sessionId, String hwid, String itemsSha256Hex, String proof) {
+        if (sessionId == null || sessionId.isBlank() || hwid == null || hwid.isBlank()
+                || itemsSha256Hex == null || proof == null || proof.isBlank()) {
+            return false;
+        }
+        try {
+            String keyHex = sessionKeyHex(sessionId, hwid);
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(new SecretKeySpec(keyHex.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+            String data = "integrity|" + sessionId + "|" + itemsSha256Hex;
+            String expected = hex(mac.doFinal(data.getBytes(StandardCharsets.UTF_8)));
+            return MessageDigest.isEqual(
+                    expected.getBytes(StandardCharsets.UTF_8),
+                    proof.trim().toLowerCase(java.util.Locale.ROOT).getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public String hmacHex(String canonical) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");

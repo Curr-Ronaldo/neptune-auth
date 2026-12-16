@@ -127,7 +127,7 @@ export function useScope() {
   /** 代理端路径 → 当前作用域路径（带查询串也能处理） */
   const link = (path: string): string => {
     const [rawPath, query] = path.split('?')
-    const target = isAdmin.value ? ADMIN_LINK[rawPath] || rawPath : rawPath
+    const target = isAdmin.value ? ADMIN_LINK[rawPath] || rawPath : `/agent_panel${rawPath}`
     return query ? `${target}?${query}` : target
   }
 
@@ -173,6 +173,13 @@ export function normalizeCard(row: any): SharedCard {
     expire_at: expire,
     last_redeem_at: row.last_redeem_at ?? row.last_redeem_time ?? undefined,
     disabled_reason: row.disabled_reason ?? undefined,
+    disabled_by: row.disabled_by ?? undefined,
+    disabled_by_agent_id: row.disabled_by_agent_id ?? null,
+    disabled_by_admin_id: row.disabled_by_admin_id ?? null,
+    login_guard_locked: row.login_guard_locked === true || row.login_guard_locked === 1,
+    can_unlock: row.can_unlock === true,
+    can_disable: row.can_disable == null ? undefined : row.can_disable === true,
+    agent_id: row.agent_id == null ? undefined : Number(row.agent_id),
     created_at: row.created_at ?? row.create_time ?? '',
     agent_name: row.agent_name,
     user_id: row.user_id ?? null,

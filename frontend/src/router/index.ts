@@ -61,6 +61,8 @@ const adminChildren = [
     meta: { title: '版本发布', group: '资料与设置', admin: true } },
   { path: 'kernel-layouts', name: 'adminKernelLayouts', component: () => import('../views/admin/AdminKernelLayouts.vue'),
     meta: { title: '内核布局', group: '资料与设置', admin: true } },
+  { path: 'integrity', name: 'adminIntegrity', component: () => import('../views/admin/AdminIntegrity.vue'),
+    meta: { title: '完整性校验', group: '资料与设置', admin: true } },
   { path: 'config', name: 'adminConfig', component: () => import('../views/admin/AdminConfig.vue'),
     meta: { title: '配置', group: '资料与设置', admin: true } },
   { path: 'api-docs', name: 'adminApiDocs', component: () => import('../views/admin/AdminApiDocs.vue'),

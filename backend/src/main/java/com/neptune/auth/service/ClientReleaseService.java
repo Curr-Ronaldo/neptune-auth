@@ -183,29 +183,47 @@ public class ClientReleaseService {
         r.setCreateBy(operator);
         mapper.insert(r);
         retroOffline(r.getId(), ch);
+        // 登记时就带强制标记的，也要把同渠道旧版本的强制取消（互斥）
+        if (r.getForceUpdate() != null && r.getForceUpdate() == 1) {
+            clearForceOthers(r.getId(), ch);
+        }
         log.info("版本登记成功 version={} channel={} size={} sha={} url={}",
                 ver, ch, size, sha, url);
         return view(r);
     }
 
-    /** 把某个历史版本重新设为该渠道当前版本（渠道级回滚） */
-    /** 切换某个版本的「强制更新」开关（1=强制，0=可选） */
+    /**
+     * 切换某个版本的「强制更新」开关（1=强制，0=可选）。
+     *
+     * <p>强制更新是**互斥**的：同一渠道下只有一个版本能带这个标记。
+     * 1.0.4 是强制、上传 1.0.5 后再把 1.0.5 设为强制，1.0.4 的标记必须自动取消 ——
+     * 否则后台会同时挂两个「强制」，而且回滚到 1.0.4 时会毫无征兆地把用户强制降级。
+     */
     public void setForceUpdate(Long id, int forceUpdate) {
         ClientRelease r = mapper.selectById(id);
         if (r == null || (r.getDeleted() != null && r.getDeleted() == 1)) {
             throw new IllegalArgumentException("版本不存在");
         }
+        int value = forceUpdate == 1 ? 1 : 0;
         ClientRelease patch = new ClientRelease();
         patch.setId(id);
-        patch.setForceUpdate(forceUpdate == 1 ? 1 : 0);
+        patch.setForceUpdate(value);
         mapper.updateById(patch);
+        if (value == 1) {
+            clearForceOthers(id, r.getChannel());
+        }
     }
 
+    /** 把某个历史版本重新设为该渠道当前版本（渠道级回滚） */
     public void setCurrent(Long id) {
         ClientRelease r = mustGet(id);
         r.setStatus(1);
         mapper.updateById(r);
         retroOffline(id, r.getChannel());
+        // 回滚到的版本本身带强制标记时，同样要保证同渠道只有它一个
+        if (r.getForceUpdate() != null && r.getForceUpdate() == 1) {
+            clearForceOthers(id, r.getChannel());
+        }
     }
 
     public void offline(Long id) {
@@ -230,6 +248,22 @@ public class ClientReleaseService {
                 mapper.updateById(other);
             }
         }
+    }
+
+    /**
+     * 强制更新互斥：把同渠道里除 keepId 之外的「强制更新」全部清成可选。
+     * 一条 UPDATE 搞定，不做逐行读改写。
+     */
+    private void clearForceOthers(Long keepId, String channel) {
+        if (keepId == null || channel == null || channel.isBlank()) {
+            return;
+        }
+        ClientRelease patch = new ClientRelease();
+        patch.setForceUpdate(0);
+        mapper.update(patch, new LambdaQueryWrapper<ClientRelease>()
+                .eq(ClientRelease::getChannel, channel)
+                .eq(ClientRelease::getForceUpdate, 1)
+                .ne(ClientRelease::getId, keepId));
     }
 
     private ClientRelease mustGet(Long id) {

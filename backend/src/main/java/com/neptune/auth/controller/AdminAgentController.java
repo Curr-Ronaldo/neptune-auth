@@ -3,6 +3,7 @@ package com.neptune.auth.controller;
 import com.neptune.auth.common.BusinessException;
 import com.neptune.auth.config.AdminAuthInterceptor;
 import com.neptune.auth.service.AdminAgentService;
+import com.neptune.auth.service.AgentSubAgentService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -19,6 +20,7 @@ import java.util.Map;
  * 管理端代理管理。
  *
  * GET  /api/v1/admin/agents                        列表
+ * GET  /api/v1/admin/agents/{id}/detail            代理详情
  * POST /api/v1/admin/agents                        新增
  * POST /api/v1/admin/agents/{id}/discount          改折扣
  * POST /api/v1/admin/agents/{id}/unit-price        改专属单价
@@ -33,9 +35,11 @@ import java.util.Map;
 public class AdminAgentController {
 
     private final AdminAgentService service;
+    private final AgentSubAgentService detailService;
 
-    public AdminAgentController(AdminAgentService service) {
+    public AdminAgentController(AdminAgentService service, AgentSubAgentService detailService) {
         this.service = service;
+        this.detailService = detailService;
     }
 
     private static void requireAdmin(HttpServletRequest request) {
@@ -83,6 +87,12 @@ public class AdminAgentController {
                                          HttpServletRequest request) {
         requireAdmin(request);
         return service.setParent(id, longVal(body.get("parent_id")));
+    }
+
+    @GetMapping("/{id}/detail")
+    public Map<String, Object> detail(@PathVariable Long id, HttpServletRequest request) {
+        requireAdmin(request);
+        return detailService.detailForAdmin(id);
     }
 
     @PostMapping("/{id}/discount")

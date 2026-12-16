@@ -16,9 +16,20 @@ interface TreeNode {
   discount: number
   unit_price: number
   balance: number
+  total_recharge?: number
+  max_batch?: number
+  create_time?: string
+  last_login_time?: string
   manual_tier: number
   parent_id: number | null
+  is_super_admin: boolean
+  is_top_agent: boolean
   cards: number
+  cards_total?: number
+  cards_unused?: number
+  cards_activated?: number
+  cards_expired?: number
+  cards_disabled?: number
   children: TreeNode[]
 }
 
@@ -34,6 +45,12 @@ const loading = ref(false)
 const error = ref('')
 const selectedId = ref<number | null>(null)
 const collapsed = ref<Set<number>>(new Set())
+const detailCollapsed = ref(false)
+const resetTarget = ref<TreeNode | null>(null)
+const resetPassword = ref('')
+const resetPasswordBusy = ref(false)
+const resetPasswordDone = ref(false)
+const resetPasswordError = ref('')
 
 const viewport = ref<HTMLElement | null>(null)
 const layer = ref<HTMLElement | null>(null)
@@ -96,6 +113,11 @@ const layout = computed(() => {
 
 const flatNodes = computed(() => layout.value.nodes)
 const current = computed(() => flatNodes.value.find((x) => x.n.id === selectedId.value) || flatNodes.value[0] || null)
+const superAdmin = computed(() => roots.value.find((node) => node.is_super_admin) || null)
+const directAgentCount = computed(() => superAdmin.value?.children.length || 0)
+function roleLabel(node: TreeNode) {
+  return node.is_super_admin ? '超级管理员' : node.is_top_agent ? '总代理' : '下级代理'
+}
 
 const pathLabel = computed(() => {
   const cur = current.value
@@ -107,13 +129,20 @@ const pathLabel = computed(() => {
   while (id != null && guard++ < 16) {
     const node = byId.get(id)
     if (!node) break
-    chain.unshift(node.n.username)
+    chain.unshift(node.n.is_super_admin ? '超级管理员' : node.n.username)
     id = node.parentId
   }
-  return chain.slice(0, -1).join(' / ') || '超级管理员'
+  return chain.join(' / ') || '超级管理员'
 })
 
 const childrenOfCurrent = computed(() => current.value?.n.children || [])
+
+function formatDateTime(value?: string) {
+  if (!value) return '暂无记录'
+  const date = new Date(value.replace(' ', 'T'))
+  if (Number.isNaN(date.getTime())) return value
+  return date.toLocaleString('zh-CN', { hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })
+}
 
 function applyView(animate = true) {
   if (!layer.value) return
@@ -189,6 +218,11 @@ function onWheel(e: WheelEvent) {
   zoomAt(e.deltaY < 0 ? 1.12 : 1 / 1.12, px, py, false)
 }
 
+function selectNode(id: number) {
+  selectedId.value = id
+  detailCollapsed.value = false
+}
+
 function toggle(id: number) {
   const next = new Set(collapsed.value)
   if (next.has(id)) next.delete(id)
@@ -204,7 +238,9 @@ async function load() {
     roots.value = res.roots || []
     total.value = res.total || 0
     maxDepth.value = res.max_depth || 0
-    if (!selectedId.value && flatNodes.value.length) selectedId.value = flatNodes.value[0].n.id
+    if (!selectedId.value && flatNodes.value.length) {
+      selectedId.value = superAdmin.value?.children[0]?.id ?? flatNodes.value[0].n.id
+    }
     await nextTick()
     fit(false)
   } catch (e: any) {
@@ -227,6 +263,58 @@ function money(v: number | string): string {
   return `¥${Number(v || 0).toFixed(2)}`
 }
 
+function makeTemporaryPassword() {
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789'
+  const bytes = new Uint8Array(16)
+  crypto.getRandomValues(bytes)
+  return Array.from(bytes, (value) => chars[value % chars.length]).join('')
+}
+
+function openResetPassword() {
+  const node = current.value?.n
+  if (!node || node.is_super_admin) return
+  resetTarget.value = node
+  resetPassword.value = makeTemporaryPassword()
+  resetPasswordError.value = ''
+  resetPasswordDone.value = false
+}
+
+function closeResetPassword() {
+  if (resetPasswordBusy.value) return
+  resetTarget.value = null
+  resetPasswordError.value = ''
+}
+
+async function doResetPassword() {
+  if (!resetTarget.value || resetPasswordBusy.value) return
+  if (resetPassword.value.length < 6) {
+    resetPasswordError.value = '密码至少 6 位'
+    return
+  }
+  resetPasswordBusy.value = true
+  resetPasswordError.value = ''
+  try {
+    const result = await api.post<{ password?: string }>(`/agents/${resetTarget.value.id}/reset-pwd`, {
+      password: resetPassword.value,
+    })
+    if (result?.password) resetPassword.value = result.password
+    resetPasswordDone.value = true
+    await load()
+  } catch (e: any) {
+    resetPasswordError.value = e?.message || '重置失败'
+  } finally {
+    resetPasswordBusy.value = false
+  }
+}
+
+async function copyResetPassword() {
+  try {
+    await navigator.clipboard.writeText(resetPassword.value)
+  } catch {
+    resetPasswordError.value = '复制失败，请手动复制临时密码'
+  }
+}
+
 onMounted(load)
 onBeforeUnmount(() => {
   if (layer.value) layer.value.style.transition = ''
@@ -238,7 +326,7 @@ onBeforeUnmount(() => {
     <header class="a-head a-rise">
       <div>
         <h1 class="a-title">代理总览</h1>
-        <p class="a-sub">按上级关系展示代理层级 · 一眼看清谁在谁下面</p>
+        <p class="a-sub">超级管理员、总代理与下级代理关系 · 点击节点查看资料，展开或收起下级</p>
       </div>
       <div class="a-head-actions">
         <button class="a-btn is-ghost is-sm" :disabled="loading" @click="load()">刷新</button>
@@ -281,14 +369,15 @@ onBeforeUnmount(() => {
             { 'is-root': x.depth === 0, 'is-selected': x.n.id === selectedId, 'is-off': x.n.enabled === 0 },
           ]"
           :style="{ left: x.x + 'px', top: x.y + 'px', width: NODE_W + 'px', height: NODE_H + 'px' }"
-          @click="selectedId = x.n.id"
+          @click="selectNode(x.n.id)"
           @dblclick="focusNode(x.n.id)"
         >
           <span class="org-strip" aria-hidden="true" />
           <span class="org-name">{{ x.n.username }}</span>
           <span class="org-meta">
-            <span class="org-leader">{{ x.depth === 0 ? '超级管理员' : x.depth === 1 ? '总代理' : '分代理' }}</span>
-            <span class="org-count">{{ x.n.cards }} 张</span>
+            <span class="org-leader">{{ roleLabel(x.n) }}</span>
+            <span v-if="x.n.is_super_admin" class="org-count">{{ x.n.children.length }} 个总代理</span>
+            <span v-else class="org-count">余卡 {{ x.n.cards_unused ?? 0 }}</span>
           </span>
           <span
             v-if="x.hasChildren"
@@ -300,26 +389,58 @@ onBeforeUnmount(() => {
         </button>
       </div>
 
-      <!-- 左上：当前节点 -->
-      <div v-if="current" class="org-panel is-tl">
-        <section class="org-card glass">
+      <!-- 左上：当前节点详细资料 -->
+      <div v-if="current" class="org-panel is-tl org-detail-drawer" :class="{ 'is-collapsed': detailCollapsed }">
+        <button
+          class="detail-drawer-toggle"
+          type="button"
+          :aria-expanded="!detailCollapsed"
+          :aria-label="detailCollapsed ? '展开详情' : '收起详情'"
+          :title="detailCollapsed ? '展开详情' : '收起详情'"
+          @click.stop="detailCollapsed = !detailCollapsed"
+        >
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path :d="detailCollapsed ? 'm9 18 6-6-6-6' : 'm15 18-6-6 6-6'" />
+          </svg>
+          <span v-if="detailCollapsed" class="detail-drawer-caption">详情</span>
+        </button>
+        <section v-if="!detailCollapsed" class="org-card glass org-detail-card">
           <span class="eyebrow">{{ pathLabel }}</span>
-          <h2 class="org-card-title">{{ current.n.username }}</h2>
-          <dl class="org-card-rows">
-            <dt>类型</dt>
-            <dd>{{ current.depth === 0 ? '超级管理员' : current.depth === 1 ? '总代理' : '分代理' }}</dd>
-            <dt>提卡价</dt>
-            <dd>{{ money(current.n.unit_price) }}/小时</dd>
-            <dt>余额</dt>
-            <dd>{{ money(current.n.balance) }}</dd>
-            <dt>下级</dt>
-            <dd>{{ (current.n.children || []).length }} 个</dd>
-            <dt>状态</dt>
-            <dd>
-              <span class="chip" :class="current.n.enabled === 1 ? 'chip-success' : 'chip-neutral'">
-                {{ current.n.enabled === 1 ? '正常' : '已停用' }}
-              </span>
-            </dd>
+          <div class="detail-identity">
+            <div><h2 class="org-card-title">{{ current.n.username }}</h2><span class="detail-id">{{ current.n.is_super_admin ? '管理层级根节点' : `代理 ID · ${current.n.id}` }}</span></div>
+            <span class="detail-role">{{ roleLabel(current.n) }}</span>
+          </div>
+          <div v-if="!current.n.is_super_admin" class="detail-status-row">
+            <span class="chip" :class="current.n.enabled === 1 ? 'chip-success' : 'chip-neutral'">
+              {{ current.n.enabled === 1 ? '启用中' : '已停用' }}
+            </span>
+            <span class="detail-price">{{ current.n.is_top_agent ? '总代理提卡价' : '提卡价' }} {{ money(current.n.unit_price) }}/小时</span>
+          </div>
+          <div v-if="current.n.is_super_admin" class="detail-status-row">
+            <span class="detail-role">管理总览</span>
+            <span class="detail-price">管理全部总代理及下级代理</span>
+          </div>
+          <div v-if="!current.n.is_super_admin" class="detail-stat-grid">
+            <div class="detail-stat"><span>账户余额</span><strong>{{ money(current.n.balance) }}</strong></div>
+            <div class="detail-stat is-blue"><span>剩余卡密</span><strong>{{ current.n.cards_unused ?? 0 }}<small>张</small></strong></div>
+            <div class="detail-stat"><span>累计制卡</span><strong>{{ current.n.cards_total ?? current.n.cards }}<small>张</small></strong></div>
+            <div class="detail-stat"><span>已激活</span><strong>{{ current.n.cards_activated ?? 0 }}<small>张</small></strong></div>
+          </div>
+          <dl class="org-card-rows detail-meta-rows">
+            <template v-if="current.n.is_super_admin">
+              <dt>总代理数</dt><dd>{{ current.n.children.length }} 个</dd>
+              <dt>代理总数</dt><dd>{{ total }} 个</dd>
+              <dt>层级深度</dt><dd>{{ maxDepth + 1 }} 层</dd>
+            </template>
+            <template v-else>
+              <dt>档位折扣</dt><dd>{{ (Number(current.n.discount || 0) * 10).toFixed(1) }} 折</dd>
+              <dt>累计充值</dt><dd>{{ money(current.n.total_recharge || 0) }}</dd>
+              <dt>直属下级</dt><dd>{{ (current.n.children || []).length }} 个</dd>
+              <dt>单批上限</dt><dd>{{ current.n.max_batch ?? '—' }} 张</dd>
+              <dt>已过期 / 停用</dt><dd>{{ current.n.cards_expired ?? 0 }} / {{ current.n.cards_disabled ?? 0 }} 张</dd>
+              <dt>创建时间</dt><dd :title="formatDateTime(current.n.create_time)">{{ formatDateTime(current.n.create_time) }}</dd>
+              <dt>最近登录</dt><dd :title="formatDateTime(current.n.last_login_time)">{{ formatDateTime(current.n.last_login_time) }}</dd>
+            </template>
           </dl>
         </section>
       </div>
@@ -330,7 +451,7 @@ onBeforeUnmount(() => {
           <span class="eyebrow is-plate">层级读数</span>
           <dl class="org-card-rows is-plate">
             <dt>代理总数</dt><dd>{{ total }}</dd>
-            <dt>根代理</dt><dd>{{ roots.length }}</dd>
+            <dt>总代理数</dt><dd>{{ directAgentCount }}</dd>
             <dt>最深层级</dt><dd>{{ maxDepth + 1 }}</dd>
           </dl>
         </section>
@@ -339,12 +460,12 @@ onBeforeUnmount(() => {
       <!-- 左下：当前节点的下级 -->
       <div v-if="current" class="org-panel is-bl">
         <section class="org-card glass">
-          <span class="eyebrow">下级 · {{ childrenOfCurrent.length }} 个</span>
+          <span class="eyebrow">{{ current.n.is_super_admin ? '总代理' : '下级' }} · {{ childrenOfCurrent.length }} 个</span>
           <ul class="org-members">
             <li v-for="c in childrenOfCurrent.slice(0, 6)" :key="c.id">
               <span class="dot" />
               <span class="ellipsis">{{ c.username }}</span>
-              <span class="faint ellipsis">{{ money(c.unit_price) }}/h · {{ c.cards }} 张</span>
+              <span class="faint ellipsis">余卡 {{ c.cards_unused ?? 0 }} 张</span>
             </li>
             <li v-if="!childrenOfCurrent.length" class="faint">暂无下级</li>
           </ul>
@@ -354,6 +475,7 @@ onBeforeUnmount(() => {
       <!-- 右下：操作 -->
       <div class="org-panel is-br">
         <section class="org-card glass org-actions">
+          <button v-if="current && !current.n.is_super_admin" class="a-btn is-ghost is-sm" @click="openResetPassword">重置密码</button>
           <button class="a-btn is-ghost is-sm" @click="fit()">适应画布</button>
           <button class="a-btn is-ghost is-sm" :disabled="loading" @click="load()">刷新</button>
         </section>
@@ -369,12 +491,71 @@ onBeforeUnmount(() => {
       <div v-if="loading" class="org-loading">加载中…</div>
       <div v-else-if="!flatNodes.length" class="org-loading">还没有代理</div>
     </div>
+
+    <Teleport to="body">
+      <div v-if="resetTarget" class="tree-reset-mask">
+        <section class="tree-reset-dialog" role="dialog" aria-modal="true" aria-labelledby="tree-reset-title">
+          <header class="tree-reset-head">
+            <div>
+              <span class="tree-reset-eyebrow">AGENT ACCOUNT</span>
+              <h2 id="tree-reset-title">重置代理密码</h2>
+              <p>账号：{{ resetTarget.username }}</p>
+            </div>
+            <button type="button" class="tree-reset-close" :disabled="resetPasswordBusy" aria-label="关闭" @click="closeResetPassword">×</button>
+          </header>
+          <div class="tree-reset-body">
+            <p v-if="!resetPasswordDone" class="tree-reset-note">重置后该代理下次登录时必须设置新密码。</p>
+            <label class="tree-reset-label">{{ resetPasswordDone ? '临时密码' : '新临时密码' }}</label>
+            <div class="tree-reset-password-line">
+              <input v-model="resetPassword" :readonly="resetPasswordDone" autocomplete="new-password" />
+              <button v-if="!resetPasswordDone" type="button" @click="resetPassword = makeTemporaryPassword()">随机</button>
+              <button v-else type="button" @click="copyResetPassword">复制</button>
+            </div>
+            <p v-if="resetPasswordError" class="tree-reset-error" role="alert">{{ resetPasswordError }}</p>
+            <p v-if="resetPasswordDone" class="tree-reset-success">密码已重置，临时密码仅在此处显示，请复制并交给代理。</p>
+          </div>
+          <footer class="tree-reset-actions">
+            <button v-if="!resetPasswordDone" type="button" class="a-btn is-ghost is-sm" :disabled="resetPasswordBusy" @click="closeResetPassword">取消</button>
+            <button v-if="!resetPasswordDone" type="button" class="a-btn is-primary is-sm" :disabled="resetPasswordBusy" @click="doResetPassword">
+              {{ resetPasswordBusy ? '重置中…' : '确认重置' }}
+            </button>
+            <button v-else type="button" class="a-btn is-primary is-sm" @click="closeResetPassword">完成</button>
+          </footer>
+        </section>
+      </div>
+    </Teleport>
   </div>
 </template>
 
 <style scoped>
 .org-page { padding-bottom: 16px; }
 .err-note { margin: 8px 0; padding: 8px 12px; border-radius: var(--radius-control); background: #fdecea; color: #b3261e; font-size: var(--fs-caption); }
+
+.org-detail-drawer { left: 8px; top: 8px; width: 360px; max-width: none; transition: transform .26s cubic-bezier(.22,.61,.36,1); }
+.org-detail-drawer.is-collapsed { transform: translateX(calc(-100% + 34px)); }
+.detail-drawer-toggle { position: absolute; z-index: 2; top: 14px; right: -40px; display: grid; width: 40px; height: 56px; align-content: center; justify-items: center; gap: 3px; border: 1px solid var(--border); border-left: 0; border-radius: 0 12px 12px 0; background: color-mix(in srgb, var(--bg-container) 96%, transparent); color: var(--text-secondary); box-shadow: 5px 4px 14px rgba(24,24,27,.10); cursor: pointer; backdrop-filter: blur(10px); transition: color .16s ease, background .16s ease, box-shadow .16s ease; }
+.detail-drawer-caption { color: var(--text-tertiary); font-size: 9px; line-height: 1; letter-spacing: .06em; writing-mode: vertical-rl; }
+.detail-drawer-toggle:hover { color: var(--primary); background: var(--bg-container); box-shadow: 7px 5px 16px rgba(24,24,27,.14); }
+.detail-drawer-toggle:hover .detail-drawer-caption { color: var(--primary); }
+
+.tree-reset-mask { position: fixed; inset: 0; z-index: 1500; display: grid; place-items: center; padding: 18px; background: rgba(15,23,42,.48); backdrop-filter: blur(5px); }
+.tree-reset-dialog { width: min(440px,100%); overflow: hidden; border: 1px solid var(--border-card); border-radius: 16px; background: var(--bg-container); box-shadow: 0 28px 90px rgba(15,23,42,.25); }
+.tree-reset-head { display: flex; justify-content: space-between; gap: 16px; padding: 20px 22px 16px; border-bottom: 1px solid var(--border-subtle); }
+.tree-reset-eyebrow { color: var(--text-tertiary); font: 650 9px/1.4 var(--font-mono,monospace); letter-spacing: .12em; }
+.tree-reset-head h2 { margin: 5px 0 3px; color: var(--text-primary); font-size: 18px; font-weight: 650; }
+.tree-reset-head p { margin: 0; color: var(--text-secondary); font-size: 12px; }
+.tree-reset-close { width: 30px; height: 30px; flex: none; border-radius: 8px; color: var(--text-tertiary); font-size: 22px; }
+.tree-reset-close:hover { background: var(--bg-layout); color: var(--text-primary); }
+.tree-reset-body { display: grid; gap: 8px; padding: 18px 22px; }
+.tree-reset-note, .tree-reset-success { margin: 0 0 3px; color: var(--text-secondary); font-size: 11px; line-height: 1.5; }
+.tree-reset-success { color: #16845b; }
+.tree-reset-label { color: var(--text-secondary); font-size: 11px; font-weight: 600; }
+.tree-reset-password-line { display: flex; gap: 8px; }
+.tree-reset-password-line input { flex: 1; min-width: 0; height: 38px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-container); color: var(--text-primary); font: 12px var(--font-mono,monospace); }
+.tree-reset-password-line button { flex: none; min-width: 56px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; color: var(--text-secondary); font-size: 11px; }
+.tree-reset-password-line button:hover { background: var(--bg-layout); color: var(--text-primary); }
+.tree-reset-error { margin: 0; color: #b54747; font-size: 11px; }
+.tree-reset-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 0 22px 20px; }
 
 /* ── 画布 ── */
 .org-canvas {
@@ -491,7 +672,7 @@ onBeforeUnmount(() => {
 .org-toggle:hover { color: #1d4ed8; border-color: rgba(29, 78, 216, 0.4); }
 
 /* ── 四角面板 ── */
-.org-panel { position: absolute; z-index: 4; max-width: min(320px, calc(50% - 32px)); cursor: default; }
+.org-panel { position: absolute; z-index: 4; max-width: min(390px, calc(50% - 32px)); cursor: default; }
 .org-panel.is-tl { left: 16px; top: 16px; }
 .org-panel.is-tr { right: 16px; top: 16px; }
 .org-panel.is-bl { left: 16px; bottom: 16px; }
@@ -575,5 +756,30 @@ onBeforeUnmount(() => {
   color: var(--text-tertiary);
   font-size: var(--fs-caption);
   pointer-events: none;
+}
+
+
+/* ── 节点详情：账户与卡密库存 ── */
+.org-detail-card { width: 360px; max-height: min(62vh, 520px); overflow-y: auto; overscroll-behavior: contain; gap: 8px; }
+.detail-identity { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.detail-identity > div { min-width: 0; }
+.detail-identity .org-card-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.detail-id { display: block; margin-top: 3px; color: var(--text-tertiary); font: 9px var(--font-mono, monospace); }
+.detail-role { flex: none; padding: 4px 8px; border: 1px solid var(--border-subtle); border-radius: 999px; background: var(--bg-layout); color: var(--text-secondary); font-size: 9px; font-weight: 600; }
+.detail-status-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 22px; }
+.detail-price { overflow: hidden; color: var(--text-secondary); font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.detail-stat-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 7px; margin: 3px 0; }
+.detail-stat { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; padding: 8px 9px; border: 1px solid var(--border-subtle); border-radius: 9px; background: var(--bg-layout); }
+.detail-stat > span { color: var(--text-tertiary); font-size: 9px; white-space: nowrap; }
+.detail-stat > strong { color: var(--text-primary); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.detail-stat > strong small { margin-left: 3px; color: var(--text-tertiary); font-size: 9px; font-weight: 450; }
+.detail-stat.is-blue { border-color: color-mix(in srgb, var(--primary) 18%, var(--border)); background: color-mix(in srgb, var(--primary) 5%, var(--bg-container)); }
+.detail-stat.is-blue > strong { color: var(--primary); }
+.detail-meta-rows { grid-template-columns: minmax(85px,auto) minmax(0,1fr); gap: 6px 10px; padding-top: 8px; border-top: 1px solid var(--border-subtle); font-size: 10px; }
+.detail-meta-rows dt { color: var(--text-tertiary); white-space: nowrap; }
+.detail-meta-rows dd { color: var(--text-primary); text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 760px) {
+  .org-panel { max-width: calc(100% - 32px); }
+  .org-panel.is-tl .org-detail-card { width: min(360px, calc(100vw - 64px)); max-height: 48vh; }
 }
 </style>

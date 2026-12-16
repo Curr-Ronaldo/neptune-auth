@@ -12,9 +12,14 @@ export class ApiError extends Error {
 }
 
 let onUnauthorized: (() => void) | null = null
+let onPasswordChangeRequired: (() => void) | null = null
 
 export function setUnauthorizedHandler(fn: () => void) {
   onUnauthorized = fn
+}
+
+export function setPasswordChangeRequiredHandler(fn: (() => void) | null) {
+  onPasswordChangeRequired = fn
 }
 
 export function getToken(): string {
@@ -59,6 +64,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     const message = (data && data.error) || `请求失败（${res.status}）`
     if (res.status === 401 && onUnauthorized) {
       onUnauthorized()
+    }
+    if (data?.code === 'must_change_password') {
+      onPasswordChangeRequired?.()
     }
     throw new ApiError(message, res.status)
   }
@@ -122,6 +130,9 @@ export interface CardItem {
   type_name: string
   status: 'unused' | 'activated' | 'expired' | 'disabled'
   batch_id: string
+  /** 卡片所属代理；代理端 scope=line 时用于识别下级卡片 */
+  agent_id?: number | null
+  agent_name?: string
   duration_days: number
   unit_price: number
   points_cost: number
@@ -135,6 +146,12 @@ export interface CardItem {
   expire_at?: string
   last_redeem_at?: string
   disabled_reason?: string
+  disabled_by?: string
+  disabled_by_agent_id?: number | null
+  disabled_by_admin_id?: number | null
+  login_guard_locked?: boolean
+  can_unlock?: boolean
+  can_disable?: boolean
   created_at: string
 }
 
@@ -159,6 +176,12 @@ export interface BatchItem {
 
 export interface LedgerItem {
   id: number
+  agent_id?: number
+  agent_name?: string
+  agent_depth?: number
+  agent_is_self?: boolean
+  agent_is_top?: boolean
+  agent_is_leader?: boolean
   amount: number
   balance_after: number
   biz_type: string
@@ -167,6 +190,68 @@ export interface LedgerItem {
   remark?: string
   operator: string
   created_at: string
+}
+
+export interface LedgerScopeAgent {
+  id: number
+  username: string
+  parent_id?: number | null
+  depth: number
+  is_self: boolean
+  is_top: boolean
+  is_leader: boolean
+  children_count: number
+  balance: number
+  enabled?: number
+}
+
+export interface LedgerSummary {
+  opening: number
+  increase: number
+  decrease: number
+  net: number
+  closing: number
+  balance: number
+  difference: number
+  residual: number
+  count: number
+  agent_count?: number
+  recharge: number
+  generate: number
+  refund: number
+  resume: number
+  share: number
+  transfer_in: number
+  transfer_out: number
+  adjust: number
+  charged?: number
+  spent?: number
+  refunded?: number
+}
+
+export interface LedgerReconciliationRow extends LedgerSummary {
+  agent_id: number
+  username: string
+  parent_id?: number | null
+  depth: number
+  is_self: boolean
+  is_top: boolean
+  is_leader: boolean
+  children_count: number
+  last_time?: string | null
+}
+
+export interface LedgerReconciliation {
+  scope: 'line' | 'self'
+  period: string | null
+  from: string | null
+  to: string | null
+  label: string
+  self: { id: number; username: string }
+  summary: LedgerSummary & { agent_count: number }
+  items: LedgerReconciliationRow[]
+  trend: Array<LedgerSummary & { month: string; label: string; agent_count: number }>
+  months: number
 }
 
 export interface RedeemOrder {

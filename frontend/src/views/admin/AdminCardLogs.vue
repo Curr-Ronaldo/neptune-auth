@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { adminApi } from '../../api/admin'
 import { copyWithToast } from '../../utils/clipboard'
+import FilterSelect from '../../components/FilterSelect.vue'
 
 /** 机器码太长：前 12 + … + 后 6，完整值放 title / 复制 */
 function hwidShort(v?: string) {
@@ -50,8 +51,33 @@ const cardCode = ref('')
 const action = ref('')
 const source = ref('')
 const result = ref('')
+const actionOptions = [
+  { label: '全部类型', value: '' },
+  { label: '登录', value: 'login' },
+  { label: '退出', value: 'logout' },
+  { label: '充值', value: 'redeem' },
+  { label: '激活', value: 'activate' },
+  { label: '解绑', value: 'unbind' },
+  { label: '封禁', value: 'ban' },
+  { label: '解封', value: 'unban' },
+]
+const sourceOptions = [
+  { label: '全部来源', value: '' },
+  { label: '客户端', value: 'client' },
+  { label: '内部系统', value: 'admin' },
+  { label: '系统', value: 'system' },
+]
+const resultOptions = [
+  { label: '全部结果', value: '' },
+  { label: '成功', value: 'ok' },
+  { label: '失败', value: 'fail' },
+]
+const pageSizeOptions = [20, 50, 100].map(value => ({ label: `${value} / page`, value }))
 const from = ref('')
 const to = ref('')
+const pageSuccess = computed(() => items.value.filter((row) => row.result === 'ok').length)
+const pageFailure = computed(() => items.value.filter((row) => row.result !== 'ok').length)
+const pageCardCount = computed(() => new Set(items.value.map((row) => row.card_code).filter(Boolean)).size)
 
 const ACTION_LABEL: Record<string, string> = {
   login: '登录',
@@ -145,32 +171,63 @@ onMounted(() => load())
 </script>
 
 <template>
-  <div class="admin-page">
-    <!-- 页头 -->
-    <header class="a-head a-rise">
-      <div class="a-head-main" style="display:flex;align-items:flex-start;gap:14px">
-        <button v-if="userId" class="back-btn" @click="back">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m15 18-6-6 6-6" />
-          </svg>
-          返回
-        </button>
+  <div class="admin-page ax-page card-logs-page">
+    <header class="ax-hero a-rise">
+      <div class="ax-hero-main">
         <div>
-          <h1 class="a-title">{{ userId ? (userName || `账号 #${userId}`) : '卡密日志' }}</h1>
-          <p class="a-sub">{{ userId ? '该账号的卡密操作记录' : '全平台卡密操作记录' }}</p>
+          <div class="ax-eyebrow">SUPER ADMIN · CARD AUDIT</div>
+          <h1 class="ax-title">{{ userId ? (userName || `账号 #${userId}`) : '卡密日志' }}</h1>
+          <p class="ax-desc">{{ userId ? '该账号的登录、充值、解绑与状态变更记录' : '全平台卡密操作记录，可按卡号、账号、IP 与时间范围组合筛选' }}</p>
+          <div class="ax-hero-meta">
+            <span class="ax-chip"><i class="is-green"></i>共 {{ total }} 条记录</span>
+            <span class="ax-chip"><i class="is-blue"></i>本页 {{ pageCardCount }} 张卡</span>
+            <span class="ax-chip"><i class="is-amber"></i>每页 {{ pageSize }} 条</span>
+          </div>
         </div>
       </div>
-      <div class="a-head-actions">
+      <div class="ax-hero-actions">
+        <button v-if="userId" class="a-btn is-ghost is-sm" @click="back">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6" /></svg>
+          返回账号
+        </button>
         <button class="a-btn is-ghost is-sm" :disabled="loading" @click="load()">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 12a9 9 0 1 1-3-6.7L21 8" /><path d="M21 3v5h-5" />
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-3-6.7M21 3v6h-6" />
           </svg>
           刷新
         </button>
       </div>
     </header>
+
+    <nav v-if="!userId" class="audit-nav a-rise" aria-label="日志分类">
+      <button @click="$router.push({ name: 'adminLogsSystem' })">系统日志</button>
+      <button @click="$router.push({ name: 'adminLogsAgent' })">代理日志</button>
+      <button class="active">卡密日志</button>
+      <button @click="$router.push({ name: 'adminLogsBackup' })">备份日志</button>
+    </nav>
+
+    <div class="ax-stats a-rise">
+      <div class="ax-stat">
+        <div class="ax-stat-label"><span class="ax-stat-dot is-blue"></span>筛选结果</div>
+        <div class="ax-stat-value">{{ total }}<small>条</small></div>
+        <div class="ax-stat-foot">符合当前筛选条件的记录数</div>
+      </div>
+      <div class="ax-stat">
+        <div class="ax-stat-label"><span class="ax-stat-dot is-green"></span>本页成功</div>
+        <div class="ax-stat-value">{{ pageSuccess }}<small>条</small></div>
+        <div class="ax-stat-foot">操作成功记录</div>
+      </div>
+      <div class="ax-stat">
+        <div class="ax-stat-label"><span class="ax-stat-dot is-red"></span>本页失败</div>
+        <div class="ax-stat-value">{{ pageFailure }}<small>条</small></div>
+        <div class="ax-stat-foot">操作失败记录</div>
+      </div>
+      <div class="ax-stat">
+        <div class="ax-stat-label"><span class="ax-stat-dot is-amber"></span>本页涉及卡片</div>
+        <div class="ax-stat-value">{{ pageCardCount }}<small>张</small></div>
+        <div class="ax-stat-foot">按卡密编码去重</div>
+      </div>
+    </div>
 
     <!-- 筛选区 -->
     <section class="filter-card a-rise">
@@ -186,48 +243,12 @@ onMounted(() => load())
         <div class="fc-field is-mid">
           <input v-model="cardCode" class="fc-input" placeholder="精确卡号" @keyup.enter="search" />
         </div>
-        <div class="fc-field is-sel">
-          <select v-model="action" class="fc-select" @change="search">
-            <option value="">全部类型</option>
-            <option value="login">登录</option>
-            <option value="logout">退出</option>
-            <option value="redeem">充值</option>
-            <option value="activate">激活</option>
-            <option value="unbind">解绑</option>
-            <option value="ban">封禁</option>
-            <option value="unban">解封</option>
-          </select>
-          <svg class="fc-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none"
-               stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-        </div>
+        <FilterSelect v-model="action" class="fc-filter-select" :options="actionOptions" aria-label="卡密日志类型" @change="search" />
       </div>
 
       <div class="fc-row">
-        <div class="fc-field is-sel">
-          <select v-model="source" class="fc-select" @change="search">
-            <option value="">全部来源</option>
-            <option value="client">客户端</option>
-            <option value="admin">内部系统</option>
-            <option value="system">系统</option>
-          </select>
-          <svg class="fc-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none"
-               stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-        </div>
-        <div class="fc-field is-sel">
-          <select v-model="result" class="fc-select" @change="search">
-            <option value="">全部结果</option>
-            <option value="ok">成功</option>
-            <option value="fail">失败</option>
-          </select>
-          <svg class="fc-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none"
-               stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="m6 9 6 6 6-6" />
-          </svg>
-        </div>
+        <FilterSelect v-model="source" class="fc-filter-select" :options="sourceOptions" aria-label="日志来源" @change="search" />
+        <FilterSelect v-model="result" class="fc-filter-select" :options="resultOptions" aria-label="日志结果" @change="search" />
       </div>
 
       <div class="fc-row">
@@ -263,7 +284,14 @@ onMounted(() => load())
     </section>
 
     <!-- 表格 -->
-    <div class="a-table-wrap a-rise">
+    <div class="a-table-wrap a-rise card-logs-table">
+      <header class="card-logs-table-head">
+        <div>
+          <h2>卡密操作明细</h2>
+          <p>登录、退出、充值、激活、解绑及管理动作</p>
+        </div>
+        <span class="ax-pill">{{ page }}/{{ pages }} 页 · {{ total }} 条</span>
+      </header>
       <table class="a-table">
         <thead>
           <tr>
@@ -340,11 +368,7 @@ onMounted(() => load())
       <!-- 底部 -->
       <div class="table-foot">
         <div class="tf-left">
-          <select v-model.number="pageSize" class="tf-page-size" @change="page = 1; load()">
-            <option :value="20">20 / page</option>
-            <option :value="50">50 / page</option>
-            <option :value="100">100 / page</option>
-          </select>
+          <FilterSelect v-model="pageSize" class="tf-size-select" :options="pageSizeOptions" aria-label="每页条数" @change="page = 1; load()" />
           <span class="tf-info">共 {{ total }} 条，第 {{ page }}/{{ pages }} 页</span>
         </div>
         <div class="tf-pager">
@@ -380,6 +404,10 @@ onMounted(() => load())
 </template>
 
 <style scoped>
+/* ══ 自绘筛选菜单 ══ */
+.fc-filter-select { flex: 0 0 auto; width: 148px; }
+.tf-size-select { flex: none; width: 118px; }
+
 /* ══ 返回按钮 ══ */
 .back-btn {
   flex: none;
@@ -594,8 +622,6 @@ onMounted(() => load())
   color: var(--text-tertiary);
   letter-spacing: 0;
 }
-</style>
-
 /* 机器码：截断显示 + 复制按钮 */
 .hwid-cell { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
 .hwid-cell .a-code-sm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -606,10 +632,34 @@ onMounted(() => load())
   justify-content: center;
   width: 18px;
   height: 18px;
-  border: 1px solid var(--border-subtle, #e3e3e3);
+  border: 1px solid var(--border-subtle);
   border-radius: 4px;
   background: transparent;
-  color: var(--text-tertiary, #999);
+  color: var(--text-tertiary);
   cursor: pointer;
 }
-.hwid-copy:hover { border-color: var(--accent, #d71345); color: var(--accent, #d71345); }
+.hwid-copy:hover { border-color: var(--accent-blue); color: var(--accent-blue); }
+
+.card-logs-page { gap: 14px; }
+.card-logs-table { padding: 0; overflow: hidden; }
+.card-logs-table-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.card-logs-table-head h2 { margin: 0; color: var(--text-primary); font-size: var(--fs-md); font-weight: 600; }
+.card-logs-table-head p { margin: 3px 0 0; color: var(--text-tertiary); font-size: var(--fs-caption); }
+.card-logs-table > .a-table { min-width: 1060px; }
+.card-logs-table .a-table thead th { height: 40px; }
+.card-logs-table .a-table tbody td { height: 48px; }
+.card-logs-page .filter-card { margin-bottom: 0; }
+
+@media (max-width: 720px) {
+  .card-logs-table-head { padding: 12px 14px; }
+  .card-logs-table-head .ax-pill { display: none; }
+  .card-logs-page .filter-card { padding: 12px; }
+}
+</style>

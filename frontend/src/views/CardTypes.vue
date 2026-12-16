@@ -624,7 +624,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
     <!-- ── 右侧抽屉：新建 ────────────────────────────────────── -->
     <Transition name="drawer">
-      <div v-if="showDrawer" class="drawer-mask" @click.self="showDrawer = false">
+      <div v-if="showDrawer" class="drawer-mask">
         <aside class="drawer" role="dialog" aria-modal="true">
           <header class="drawer-head">
             <h2 class="drawer-title">

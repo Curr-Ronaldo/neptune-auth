@@ -89,10 +89,14 @@ public class RedeemService {
         String normalized = code.trim().toUpperCase(Locale.ROOT);
 
         AgentCard card = cardMapper.selectOne(
-                new LambdaQueryWrapper<AgentCard>().eq(AgentCard::getCode, normalized));
+                new LambdaQueryWrapper<AgentCard>().eq(AgentCard::getCode, normalized).last("FOR UPDATE"));
         if (card == null) {
             writeOrder(null, normalized, "", 0L, 0L, machineCode, clientIp, "fail", "卡密不存在");
             throw new BusinessException("卡密不存在");
+        }
+
+        if (Integer.valueOf(1).equals(card.getLoginGuardLocked())) {
+            throw new BusinessException("请通过所属代理登录频率解封接口恢复");
         }
 
         AgentCardType type = cardTypeMapper.selectById(card.getCardTypeId());

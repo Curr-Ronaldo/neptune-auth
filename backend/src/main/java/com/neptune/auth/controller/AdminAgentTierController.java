@@ -51,11 +51,12 @@ public class AdminAgentTierController {
         base.put("is_platform", true);
         out.add(base);
 
-        java.util.List<com.neptune.auth.domain.entity.Agent> agents = agentMapper.selectList(
+        com.neptune.auth.domain.entity.Agent superAdmin = agentMapper.selectOne(
                 new LambdaQueryWrapper<com.neptune.auth.domain.entity.Agent>()
-                        .and(w -> w.isNull(com.neptune.auth.domain.entity.Agent::getParentId)
-                                .or().eq(com.neptune.auth.domain.entity.Agent::getParentId, 1L))
-                        .ne(com.neptune.auth.domain.entity.Agent::getId, 1L)
+                        .eq(com.neptune.auth.domain.entity.Agent::getUsername, "admin").last("LIMIT 1"));
+        java.util.List<com.neptune.auth.domain.entity.Agent> agents = superAdmin == null ? List.of()
+                : agentMapper.selectList(new LambdaQueryWrapper<com.neptune.auth.domain.entity.Agent>()
+                        .eq(com.neptune.auth.domain.entity.Agent::getParentId, superAdmin.getId())
                         .orderByAsc(com.neptune.auth.domain.entity.Agent::getId));
         for (com.neptune.auth.domain.entity.Agent a : agents) {
             Map<String, Object> m = new LinkedHashMap<>();

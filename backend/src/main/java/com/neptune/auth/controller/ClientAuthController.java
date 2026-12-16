@@ -1,5 +1,6 @@
 package com.neptune.auth.controller;
 
+import com.neptune.auth.common.ClientIpUtils;
 import com.neptune.auth.domain.entity.ClientSession;
 import com.neptune.auth.domain.entity.ClientUser;
 import com.neptune.auth.service.ClientAuthService;
@@ -74,14 +75,7 @@ public class ClientAuthController {
     }
 
     private static String clientIp(HttpServletRequest request) {
-        String ip = request.getHeader("X-Forwarded-For");
-        if (ip != null && !ip.isBlank()) {
-            int comma = ip.indexOf(',');
-            return comma > 0 ? ip.substring(0, comma).trim() : ip.trim();
-        }
-        ip = request.getHeader("X-Real-IP");
-        if (ip != null && !ip.isBlank()) return ip.trim();
-        return request.getRemoteAddr();
+        return ClientIpUtils.ipv4(request);
     }
 
     private static String str(Object o) {
@@ -89,7 +83,12 @@ public class ClientAuthController {
     }
 
     private static String ip(Map<String, Object> body, HttpServletRequest request) {
-        return body.get("client_ip") == null ? clientIp(request) : str(body.get("client_ip"));
+        Object raw = body.get("client_ip");
+        if (raw != null) {
+            String value = String.valueOf(raw).trim();
+            if (!value.isEmpty()) return ClientIpUtils.toIpv4(value);
+        }
+        return clientIp(request);
     }
 
     /** 客户端上报的 5 项设备采集值；不带就返回空表（老客户端兼容） */
@@ -182,6 +181,13 @@ public class ClientAuthController {
                 str(body.get("card")),
                 ip(body, request),
                 request.getHeader("User-Agent"));
+    }
+
+    @PostMapping("/trial")
+    public Map<String, Object> trial(@RequestBody Map<String, Object> body,
+                                    HttpServletRequest request) {
+        return authService.trial(str(body.get("username")), str(body.get("password")),
+                str(body.get("hwid")), ip(body, request), components(body));
     }
 
     @PostMapping("/login")

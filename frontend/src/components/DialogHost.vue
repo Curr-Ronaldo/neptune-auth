@@ -34,7 +34,6 @@ function onKey(e: KeyboardEvent) {
         class="dlg-mask"
         role="dialog"
         aria-modal="true"
-        @click.self="settle(false)"
         @keydown="onKey"
       >
         <div class="dlg" :class="{ 'is-danger': dialogState.danger }">

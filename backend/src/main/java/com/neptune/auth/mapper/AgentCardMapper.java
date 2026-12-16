@@ -16,6 +16,31 @@ import java.util.Map;
 @Mapper
 public interface AgentCardMapper extends BaseMapper<AgentCard> {
 
+    @Select("""
+            <script>
+            SELECT
+              COALESCE(SUM(CASE WHEN c.status = 'unused' THEN 1 ELSE 0 END), 0) AS unused_count,
+              COALESCE(SUM(CASE WHEN c.status = 'activated' AND c.expire_time &gt; #{now} THEN 1 ELSE 0 END), 0) AS active_count,
+              COALESCE(SUM(CASE WHEN c.status = 'activated' AND c.expire_time &gt; #{now}
+                                AND c.expire_time &lt;= DATE_ADD(#{now}, INTERVAL 3 DAY) THEN 1 ELSE 0 END), 0) AS expiring_count,
+              COALESCE(SUM(CASE WHEN c.status IN ('disabled', 'void') THEN 1 ELSE 0 END), 0) AS disabled_count,
+              COALESCE(SUM(CASE
+                WHEN c.status = 'unused' THEN ROUND(COALESCE(c.unit_price, 0) * COALESCE(c.duration_days, 0) * 24, 2)
+                WHEN c.status = 'activated' AND c.expire_time &gt; #{now}
+                  THEN ROUND(COALESCE(c.unit_price, 0) * ROUND(TIMESTAMPDIFF(MINUTE, #{now}, c.expire_time) / 60, 2), 2)
+                ELSE 0 END), 0) AS refundable_value
+            FROM agent_card c
+            WHERE c.deleted = 0
+              <if test="agentId != null">AND c.agent_id = #{agentId}</if>
+              <if test="createdFrom != null">AND c.create_time &gt;= #{createdFrom}</if>
+              <if test="createdUntil != null">AND c.create_time &lt; #{createdUntil}</if>
+            </script>
+            """)
+    Map<String, Object> cardStatusSummary(@Param("agentId") Long agentId,
+                                          @Param("createdFrom") LocalDateTime createdFrom,
+                                          @Param("createdUntil") LocalDateTime createdUntil,
+                                          @Param("now") LocalDateTime now);
+
     /**
      * 按机器码聚合的终端列表（管理端 /admin/users 数据源）。
      *

@@ -1,12 +1,13 @@
 package com.neptune.auth.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.neptune.auth.common.BusinessException;
 import com.neptune.auth.domain.entity.Agent;
 import com.neptune.auth.domain.entity.AgentCard;
+import com.neptune.auth.domain.entity.AgentGenerateBatch;
 import com.neptune.auth.domain.entity.AgentLedger;
 import com.neptune.auth.mapper.AgentCardMapper;
+import com.neptune.auth.mapper.AgentGenerateBatchMapper;
 import com.neptune.auth.mapper.AgentLedgerMapper;
 import com.neptune.auth.mapper.AgentMapper;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -24,10 +25,7 @@ import java.util.Map;
 /**
  * 代理发展代理（下级）+ 给下级划拨额度。
  *
- * 规则：
- *   · 作者端创建的代理 = 总代理（parent_id 为空）；总代理创建的是分代理，逐级往下
- *   · 下级提卡价必须高于自己的提卡价（否则上级不赚钱）
- *   · 只有总代理能充值（充值码兑换），分代理只能由上级划拨
+ * 规则：总代理只由超级管理员管理端创建；代理端创建的账号始终挂在当前代理名下，逐级向下。
  */
 @Service
 public class AgentSubAgentService {
@@ -35,16 +33,21 @@ public class AgentSubAgentService {
     private final AgentMapper agentMapper;
     private final AgentCardMapper cardMapper;
     private final AgentLedgerMapper ledgerMapper;
+    private final AgentGenerateBatchMapper batchMapper;
+    private final AgentLoginGuardService loginGuard;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     public AgentSubAgentService(AgentMapper agentMapper, AgentCardMapper cardMapper,
-                                AgentLedgerMapper ledgerMapper) {
+                                AgentLedgerMapper ledgerMapper, AgentGenerateBatchMapper batchMapper,
+                                AgentLoginGuardService loginGuard) {
         this.agentMapper = agentMapper;
         this.cardMapper = cardMapper;
         this.ledgerMapper = ledgerMapper;
+        this.batchMapper = batchMapper;
+        this.loginGuard = loginGuard;
     }
 
-    /** 是否总代理（无上级） */
+    /** 是否总代理（parent_id 为空） */
     public boolean isRoot(Agent a) {
         return a != null && a.getParentId() == null;
     }
@@ -56,16 +59,40 @@ public class AgentSubAgentService {
                 .eq(Agent::getDeleted, 0)
                 .orderByAsc(Agent::getId));
 
+        Map<Long, List<Agent>> grandChildren = new LinkedHashMap<>();
+        if (!kids.isEmpty()) {
+            List<Long> kidIds = new ArrayList<>();
+            for (Agent kid : kids) kidIds.add(kid.getId());
+            List<Agent> grandchildren = agentMapper.selectList(new LambdaQueryWrapper<Agent>()
+                    .in(Agent::getParentId, kidIds)
+                    .eq(Agent::getDeleted, 0));
+            for (Agent child : grandchildren) {
+                grandChildren.computeIfAbsent(child.getParentId(), id -> new ArrayList<>()).add(child);
+            }
+        }
+
         List<Map<String, Object>> items = new ArrayList<>();
         for (Agent k : kids) {
+            List<Agent> children = grandChildren.getOrDefault(k.getId(), List.of());
+            BigDecimal minChildPrice = null;
+            for (Agent child : children) {
+                if (child.getUnitPrice() != null
+                        && (minChildPrice == null || child.getUnitPrice().compareTo(minChildPrice) < 0)) {
+                    minChildPrice = child.getUnitPrice();
+                }
+            }
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", k.getId());
             m.put("username", k.getUsername());
             m.put("unit_price", k.getUnitPrice());
             m.put("balance", k.getBalance());
             m.put("enabled", k.getEnabled());
+            m.put("login_frozen", loginGuard.isFrozen(k.getId()));
+            m.put("must_change_pwd", k.getMustChangePwd() != null && k.getMustChangePwd() == 1);
             m.put("max_batch", k.getMaxBatch());
             m.put("create_time", k.getCreateTime());
+            m.put("children", children.size());
+            m.put("min_child_price", minChildPrice);
             m.put("cards", cardMapper.selectCount(new LambdaQueryWrapper<AgentCard>()
                     .eq(AgentCard::getAgentId, k.getId())));
             items.add(m);
@@ -74,6 +101,200 @@ public class AgentSubAgentService {
         out.put("items", items);
         out.put("total", items.size());
         return out;
+    }
+
+    private Agent requireEnabledActor(Long actorId) {
+        Agent actor = agentMapper.selectById(actorId);
+        if (actor == null || actor.getDeleted() != null && actor.getDeleted() == 1
+                || actor.getEnabled() == null || actor.getEnabled() != 1) {
+            throw new BusinessException("上级代理不存在或已停用", 403);
+        }
+        return actor;
+    }
+
+    private Agent requireDirectChild(Long actorId, Long targetId) {
+        Agent target = agentMapper.selectById(targetId);
+        if (target == null || target.getDeleted() != null && target.getDeleted() == 1) {
+            throw new BusinessException("下级代理不存在", 404);
+        }
+        if (target.getParentId() == null || !target.getParentId().equals(actorId)) {
+            throw new BusinessException("只能操作自己的直接下级", 403);
+        }
+        return target;
+    }
+
+    /** 仅允许已启用的上级代理启停自己的直接下级。 */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> toggleEnabled(Long actorId, Long targetId, boolean enabled) {
+        Agent actor = requireEnabledActor(actorId);
+        Agent target = requireDirectChild(actorId, targetId);
+        target.setEnabled(enabled ? 1 : 0);
+        target.setUpdateBy("agent:" + actor.getUsername());
+        agentMapper.updateById(target);
+        return Map.of("ok", true, "enabled", target.getEnabled());
+    }
+
+    /** 重置直接下级密码，并强制其下次登录修改密码。 */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> resetPassword(Long actorId, Long targetId, String password) {
+        Agent actor = requireEnabledActor(actorId);
+        Agent target = requireDirectChild(actorId, targetId);
+        if (password == null || password.length() < 6) {
+            throw new BusinessException("临时密码至少 6 位");
+        }
+        target.setPassword(encoder.encode(password));
+        target.setMustChangePwd(1);
+        target.setUpdateBy("agent:" + actor.getUsername());
+        agentMapper.updateById(target);
+        return Map.of("ok", true, "must_change_password", true);
+    }
+
+    /** 调整直接下级的单批次制卡上限。 */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> updateMaxBatch(Long actorId, Long targetId, Integer maxBatch) {
+        Agent actor = requireEnabledActor(actorId);
+        Agent target = requireDirectChild(actorId, targetId);
+        if (maxBatch == null || maxBatch <= 0 || maxBatch > 100000) {
+            throw new BusinessException("单批制卡上限需在 1–100000 之间");
+        }
+        target.setMaxBatch(maxBatch);
+        target.setUpdateBy("agent:" + actor.getUsername());
+        agentMapper.updateById(target);
+        return Map.of("ok", true, "max_batch", maxBatch);
+    }
+
+    /** 直接下级详情：账号状态、卡密统计、最近批次与流水。 */
+    public Map<String, Object> detail(Long actorId, Long targetId) {
+        requireEnabledActor(actorId);
+        return buildDetail(requireDirectChild(actorId, targetId));
+    }
+
+    /** 超级管理员查看任意未删除代理的详情。 */
+    public Map<String, Object> detailForAdmin(Long targetId) {
+        Agent target = agentMapper.selectById(targetId);
+        if (target == null || target.getDeleted() != null && target.getDeleted() == 1) {
+            throw new BusinessException("代理不存在", 404);
+        }
+        return buildDetail(target);
+    }
+
+    private Map<String, Object> buildDetail(Agent target) {
+        Long targetId = target.getId();
+        List<Agent> children = agentMapper.selectList(new LambdaQueryWrapper<Agent>()
+                .eq(Agent::getParentId, targetId)
+                .eq(Agent::getDeleted, 0));
+        BigDecimal minChildPrice = null;
+        for (Agent child : children) {
+            if (child.getUnitPrice() != null
+                    && (minChildPrice == null || child.getUnitPrice().compareTo(minChildPrice) < 0)) {
+                minChildPrice = child.getUnitPrice();
+            }
+        }
+
+        Map<String, Object> account = new LinkedHashMap<>();
+        account.put("id", target.getId());
+        account.put("username", target.getUsername());
+        account.put("unit_price", target.getUnitPrice());
+        account.put("balance", target.getBalance());
+        account.put("enabled", target.getEnabled());
+        account.put("login_frozen", loginGuard.isFrozen(targetId));
+        account.put("must_change_pwd", target.getMustChangePwd() != null && target.getMustChangePwd() == 1);
+        account.put("max_batch", target.getMaxBatch());
+        account.put("create_time", target.getCreateTime());
+        account.put("last_login_time", target.getLastLoginTime());
+        account.put("last_login_ip", target.getLastLoginIp());
+        account.put("update_by", target.getUpdateBy());
+        account.put("update_time", target.getUpdateTime());
+        account.put("direct_children", children.size());
+        account.put("min_child_price", minChildPrice);
+
+        Map<String, Object> rawCards = cardMapper.cardStatusSummary(targetId, null, null, LocalDateTime.now());
+        Map<String, Object> cards = new LinkedHashMap<>();
+        cards.put("total", cardMapper.selectCount(new LambdaQueryWrapper<AgentCard>()
+                .eq(AgentCard::getAgentId, targetId)));
+        cards.put("unused", rawCards == null ? 0 : rawCards.get("unused_count"));
+        cards.put("active", rawCards == null ? 0 : rawCards.get("active_count"));
+        cards.put("expiring", rawCards == null ? 0 : rawCards.get("expiring_count"));
+        cards.put("disabled", rawCards == null ? 0 : rawCards.get("disabled_count"));
+        cards.put("refundable_value", rawCards == null ? 0 : rawCards.get("refundable_value"));
+
+        List<AgentGenerateBatch> batchRows = batchMapper.selectList(new LambdaQueryWrapper<AgentGenerateBatch>()
+                .eq(AgentGenerateBatch::getAgentId, targetId)
+                .orderByDesc(AgentGenerateBatch::getCreateTime)
+                .orderByDesc(AgentGenerateBatch::getId)
+                .last("LIMIT 10"));
+        List<Map<String, Object>> batches = new ArrayList<>();
+        for (AgentGenerateBatch b : batchRows) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("batch_id", b.getBatchId());
+            m.put("card_type_name", b.getTypeName());
+            m.put("cards", b.getCards());
+            m.put("days_each", b.getDaysEach());
+            m.put("unit_price", b.getUnitPrice());
+            m.put("amount", b.getAmount());
+            m.put("remark", b.getRemark());
+            m.put("created_at", b.getCreateTime());
+            batches.add(m);
+        }
+
+        List<AgentLedger> ledgerRows = ledgerMapper.selectList(new LambdaQueryWrapper<AgentLedger>()
+                .eq(AgentLedger::getAgentId, targetId)
+                .orderByDesc(AgentLedger::getCreateTime)
+                .orderByDesc(AgentLedger::getId)
+                .last("LIMIT 10"));
+        List<Map<String, Object>> ledgers = new ArrayList<>();
+        for (AgentLedger l : ledgerRows) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("created_at", l.getCreateTime());
+            m.put("biz_type", l.getBizType());
+            m.put("amount", l.getAmount());
+            m.put("balance_after", l.getBalanceAfter());
+            m.put("unit_price", l.getUnitPrice());
+            m.put("operator", l.getOperator());
+            m.put("remark", l.getRemark());
+            m.put("ref", l.getRef());
+            ledgers.add(m);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("account", account);
+        out.put("cards", cards);
+        out.put("batch_count", batchMapper.selectCount(new LambdaQueryWrapper<AgentGenerateBatch>()
+                .eq(AgentGenerateBatch::getAgentId, targetId)));
+        out.put("recent_batches", batches);
+        out.put("ledger_count", ledgerMapper.selectCount(new LambdaQueryWrapper<AgentLedger>()
+                .eq(AgentLedger::getAgentId, targetId)));
+        out.put("recent_ledgers", ledgers);
+        return out;
+    }
+
+    /** Only an ancestor in the target's parent chain may clear its permanent login freeze. */
+    public Map<String, Object> unlockLogin(Long actorId, Long targetId) {
+        Agent actor = agentMapper.selectById(actorId);
+        Agent target = agentMapper.selectById(targetId);
+        if (actor == null || actor.getEnabled() == null || actor.getEnabled() != 1) {
+            throw new BusinessException("上级代理不存在或已停用", 403);
+        }
+        if (target == null || target.getDeleted() != null && target.getDeleted() == 1) {
+            throw new BusinessException("下级代理不存在", 404);
+        }
+        Long parentId = target.getParentId();
+        boolean ancestor = false;
+        int depth = 0;
+        while (parentId != null && depth++ < 16) {
+            if (parentId.equals(actorId)) {
+                ancestor = true;
+                break;
+            }
+            Agent parent = agentMapper.selectById(parentId);
+            parentId = parent == null ? null : parent.getParentId();
+        }
+        if (!ancestor) {
+            throw new BusinessException("仅目标代理的上级可以解除登录冻结", 403);
+        }
+        loginGuard.unfreeze(targetId);
+        return Map.of("ok", true, "agent_id", targetId, "login_frozen", false);
     }
 
     /**
@@ -210,24 +431,36 @@ public class AgentSubAgentService {
         return cur;
     }
 
-    /** 调整下级提卡价 */
+    /** 调整下级提卡价，同时保护上下两级的价格层级。 */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> updatePrice(Long agentId, Long subId, BigDecimal unitPrice) {
-        Agent self = agentMapper.selectById(agentId);
-        Agent sub = agentMapper.selectById(subId);
-        if (self == null || sub == null) {
-            throw new BusinessException("代理不存在", 404);
+        Agent self = requireEnabledActor(agentId);
+        Agent sub = requireDirectChild(agentId, subId);
+        BigDecimal selfPrice = self.getUnitPrice() == null ? BigDecimal.ZERO : self.getUnitPrice();
+        if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("提卡价必须大于 0");
         }
-        if (sub.getParentId() == null || !sub.getParentId().equals(agentId)) {
-            throw new BusinessException("只能调整直接下级的价格", 403);
+        if (unitPrice.compareTo(selfPrice) <= 0) {
+            throw new BusinessException("下级提卡价必须高于你的提卡价 ¥" + selfPrice + "/小时");
         }
-        if (unitPrice == null || unitPrice.compareTo(self.getUnitPrice() == null ? BigDecimal.ZERO : self.getUnitPrice()) <= 0) {
-            throw new BusinessException("下级提卡价必须高于你的提卡价 ¥" + self.getUnitPrice() + "/小时");
+
+        List<Agent> children = agentMapper.selectList(new LambdaQueryWrapper<Agent>()
+                .eq(Agent::getParentId, subId)
+                .eq(Agent::getDeleted, 0));
+        BigDecimal minChildPrice = null;
+        for (Agent child : children) {
+            if (child.getUnitPrice() != null
+                    && (minChildPrice == null || child.getUnitPrice().compareTo(minChildPrice) < 0)) {
+                minChildPrice = child.getUnitPrice();
+            }
         }
-        agentMapper.update(null, new LambdaUpdateWrapper<Agent>()
-                .eq(Agent::getId, subId)
-                .set(Agent::getUnitPrice, unitPrice)
-                .set(Agent::getUpdateBy, "agent:" + self.getUsername()));
+        if (minChildPrice != null && unitPrice.compareTo(minChildPrice) >= 0) {
+            throw new BusinessException("新提卡价必须低于下级代理的最低提卡价 ¥" + minChildPrice + "/小时");
+        }
+
+        sub.setUnitPrice(unitPrice);
+        sub.setUpdateBy("agent:" + self.getUsername());
+        agentMapper.updateById(sub);
         return Map.of("ok", true, "unit_price", unitPrice);
     }
 }

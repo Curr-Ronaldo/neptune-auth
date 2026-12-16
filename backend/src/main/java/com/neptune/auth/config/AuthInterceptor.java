@@ -1,6 +1,10 @@
 package com.neptune.auth.config;
 
+import com.neptune.auth.common.ApiCodeException;
 import com.neptune.auth.common.BusinessException;
+import com.neptune.auth.domain.entity.Agent;
+import com.neptune.auth.mapper.AgentMapper;
+import com.neptune.auth.service.AgentLoginGuardService;
 import com.neptune.auth.service.AgentPermissionService;
 import com.neptune.auth.service.TokenService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -22,10 +26,15 @@ public class AuthInterceptor implements HandlerInterceptor {
 
     private final TokenService tokenService;
     private final AgentPermissionService permService;
+    private final AgentMapper agentMapper;
+    private final AgentLoginGuardService loginGuard;
 
-    public AuthInterceptor(TokenService tokenService, AgentPermissionService permService) {
+    public AuthInterceptor(TokenService tokenService, AgentPermissionService permService, AgentMapper agentMapper,
+                          AgentLoginGuardService loginGuard) {
         this.tokenService = tokenService;
         this.permService = permService;
+        this.agentMapper = agentMapper;
+        this.loginGuard = loginGuard;
     }
 
     /**
@@ -42,6 +51,7 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (path.startsWith("/api/v1/agent/dashboard")) return "dashboard:view";
         if (path.startsWith("/api/v1/agent/generate")) return "generate:create";
         if (path.startsWith("/api/v1/agent/cards/batch-action")) return "cards:disable";
+        if (path.matches("/api/v1/agent/cards/[0-9]+/(unlock-login-guard|unban)")) return "cards:enable";
         if (path.startsWith("/api/v1/agent/cards")) {
             return "GET".equalsIgnoreCase(method) ? "cards:view" : "cards:disable";
         }
@@ -73,6 +83,24 @@ public class AuthInterceptor implements HandlerInterceptor {
         TokenService.Payload payload = tokenService.verify(token);
         if (payload == null) {
             throw new BusinessException("登录已过期，请重新登录", 401);
+        }
+
+        Agent agent = agentMapper.selectById(payload.agentId());
+        if (agent == null) {
+            throw new BusinessException("代理账号不存在或已删除", 401);
+        }
+        if (agent.getEnabled() == null || agent.getEnabled() != 1) {
+            throw new BusinessException("代理账号已停用", 403);
+        }
+        if (loginGuard.isFrozen(agent.getId())) {
+            throw new BusinessException("代理账号已冻结，请联系上级代理解除", 403);
+        }
+        boolean mustChangePassword = agent.getMustChangePwd() != null && agent.getMustChangePwd() == 1;
+        boolean passwordRoute = path.equals("/api/v1/agent/me")
+                || path.equals("/api/v1/agent/password")
+                || path.equals("/api/v1/agent/logout");
+        if (mustChangePassword && !passwordRoute) {
+            throw new ApiCodeException("must_change_password", "首次登录或密码重置后，请先修改登录密码", 403);
         }
 
         String perm = requiredPerm(request.getMethod(), path);

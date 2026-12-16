@@ -79,6 +79,10 @@ const rangeText = computed(() => {
   return r ? r.label : '全部'
 })
 
+const pageSuccess = computed(() => items.value.filter((o) => o.result === 'ok').length)
+const pageFailure = computed(() => items.value.filter((o) => o.result !== 'ok').length)
+const pageAgents = computed(() => new Set(items.value.map((o) => o.agent_name).filter(Boolean)).size)
+
 /** 订单类型：ok → 正常领取，其余 → 校验失败 */
 function orderType(o: RedeemOrder) {
   return o.result === 'ok'
@@ -203,9 +207,62 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 </script>
 
 <template>
-  <div class="page">
-    <!-- ── 页头 ──────────────────────────────────────────────── -->
-    <header class="page-head">
+  <div class="page" :class="{ 'admin-orders': isAdmin }">
+    <!-- 管理端页头 -->
+    <header v-if="isAdmin" class="ax-hero a-rise">
+      <div class="ax-hero-main">
+        <div>
+          <div class="ax-eyebrow">SUPER ADMIN · REDEMPTION AUDIT</div>
+          <h1 class="ax-title">领取记录</h1>
+          <p class="ax-desc">检索全平台卡密领取结果、归属代理与机器绑定信息；机器码默认脱敏，凭证按需查看。</p>
+          <div class="ax-hero-meta">
+            <span class="ax-chip"><i class="is-green"></i>共 {{ total }} 条记录</span>
+            <span class="ax-chip"><i></i>时间范围：{{ rangeText }}</span>
+            <span class="ax-chip"><i class="is-amber"></i>当前页 {{ items.length }} 条</span>
+          </div>
+        </div>
+      </div>
+      <div class="ax-hero-actions">
+        <button class="a-btn is-ghost is-sm" @click="exportCsv">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
+          </svg>
+          导出本页
+        </button>
+        <button class="a-btn is-ghost is-sm" :disabled="loading" @click="load">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-3-6.7M21 3v6h-6" />
+          </svg>
+          刷新
+        </button>
+      </div>
+    </header>
+
+    <div v-if="isAdmin" class="ax-stats a-rise">
+      <div class="ax-stat">
+        <div class="ax-stat-label"><span class="ax-stat-dot is-blue"></span>筛选结果</div>
+        <div class="ax-stat-value">{{ total }}<small>笔</small></div>
+        <div class="ax-stat-foot">符合当前查询条件的全部记录</div>
+      </div>
+      <div class="ax-stat">
+        <div class="ax-stat-label"><span class="ax-stat-dot is-green"></span>本页成功</div>
+        <div class="ax-stat-value">{{ pageSuccess }}<small>笔</small></div>
+        <div class="ax-stat-foot">当前页正常领取订单</div>
+      </div>
+      <div class="ax-stat">
+        <div class="ax-stat-label"><span class="ax-stat-dot is-red"></span>本页校验失败</div>
+        <div class="ax-stat-value">{{ pageFailure }}<small>笔</small></div>
+        <div class="ax-stat-foot">当前页校验未通过订单</div>
+      </div>
+      <div class="ax-stat">
+        <div class="ax-stat-label"><span class="ax-stat-dot is-amber"></span>涉及代理</div>
+        <div class="ax-stat-value">{{ pageAgents }}<small>个</small></div>
+        <div class="ax-stat-foot">当前页不同代理账号数</div>
+      </div>
+    </div>
+
+    <!-- 代理端页头 -->
+    <header v-else class="page-head">
       <div>
         <h1 class="page-title">领取记录</h1>
         <p class="page-desc">
@@ -230,7 +287,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
     </header>
 
     <!-- ── 筛选栏 ────────────────────────────────────────────── -->
-    <div class="filter-bar">
+    <div class="filter-bar" :class="{ 'admin-filter-bar': isAdmin }">
       <div class="filter-group">
         <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -288,8 +345,15 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
     </div>
 
     <!-- ── 表格 ──────────────────────────────────────────────── -->
-    <div class="table-wrap">
-      <table class="table">
+    <div class="table-wrap" :class="{ 'admin-orders-table': isAdmin }">
+      <header v-if="isAdmin" class="orders-table-head">
+        <div>
+          <h2>领取事件</h2>
+          <p>订单号、卡密归属、代理与设备凭证</p>
+        </div>
+        <span class="ax-pill">{{ rangeText }} · {{ total }} 条</span>
+      </header>
+      <table class="table" :class="{ 'admin-orders-grid': isAdmin }">
         <thead>
           <tr>
             <th style="width: 300px">订单号 / 领取时间</th>
@@ -427,7 +491,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
     <!-- ── 右侧抽屉：订单详情与凭证 ────────────────────────── -->
     <Transition name="drawer">
-      <div v-if="drawerOpen && activeOrder" class="drawer-mask" @click.self="closeDetail">
+      <div v-if="drawerOpen && activeOrder" class="drawer-mask">
         <aside class="drawer" role="dialog" aria-modal="true">
           <header class="drawer-head">
             <div>
@@ -1297,4 +1361,110 @@ tr:hover .jump-btn {
 .search-submit-btn:hover {
   background: var(--primary-hover);
 }
+
+/* ══ 管理端领取记录 ══ */
+.admin-orders {
+  gap: 14px;
+}
+
+.admin-orders .admin-filter-bar {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--bg-container);
+}
+
+.admin-orders .admin-filter-bar .filter-group {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  max-width: 520px;
+  box-sizing: border-box;
+  flex: none;
+  height: 36px;
+  border-color: var(--border-subtle);
+  background: var(--bg-layout);
+}
+
+.admin-orders .admin-filter-bar .status-tabs {
+  align-self: flex-start;
+  margin-left: 0;
+}
+
+.admin-orders .admin-filter-bar .more-btn {
+  align-self: flex-start;
+}
+
+.admin-orders .admin-orders-table {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  border-color: var(--border-subtle);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--text-primary) 3%, transparent);
+}
+
+.orders-table-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.orders-table-head h2 {
+  margin: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.orders-table-head p {
+  margin: 3px 0 0;
+  font-size: var(--fs-caption);
+  color: var(--text-tertiary);
+}
+
+.admin-orders-grid {
+  table-layout: auto;
+}
+
+.admin-orders-grid thead th {
+  height: 42px;
+  background: var(--bg-layout);
+  color: var(--text-secondary);
+}
+
+.admin-orders-grid tbody td {
+  height: 60px;
+}
+
+.admin-orders-grid tbody tr:hover {
+  background: var(--bg-layout);
+}
+
+@media (max-width: 1300px) {
+  .admin-orders .admin-filter-bar {
+    align-items: stretch;
+  }
+
+  .admin-orders .admin-filter-bar .filter-group {
+    max-width: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .orders-table-head {
+    align-items: flex-start;
+    padding: 12px 14px;
+  }
+
+  .orders-table-head .ax-pill {
+    display: none;
+  }
+}
+
 </style>

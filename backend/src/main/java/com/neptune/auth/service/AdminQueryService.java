@@ -18,6 +18,9 @@ import com.neptune.auth.mapper.AgentRechargeCodeMapper;
 import com.neptune.auth.mapper.AgentRedeemOrderMapper;
 import org.springframework.stereotype.Service;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -61,7 +64,14 @@ public class AdminQueryService {
     // ══ 全网卡密 ══════════════════════════════════════════════════
 
     public Map<String, Object> cards(int page, int pageSize, String keyword, String status,
-                                     Long agentId, Long typeId, String batchId) {
+                                     Long agentId, Long typeId, String batchId,
+                                     LocalDate createdFrom, LocalDate createdTo) {
+        if (createdFrom != null && createdTo != null && createdFrom.isAfter(createdTo)) {
+            throw new BusinessException("开始日期不能晚于结束日期");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime createdFromTime = createdFrom == null ? null : createdFrom.atStartOfDay();
+        LocalDateTime createdUntil = createdTo == null ? null : createdTo.plusDays(1).atStartOfDay();
         LambdaQueryWrapper<AgentCard> qw = new LambdaQueryWrapper<>();
         if (keyword != null && !keyword.isBlank()) {
             String k = keyword.trim();
@@ -71,8 +81,17 @@ public class AdminQueryService {
         if (status != null && !status.isBlank() && !"all".equals(status)) {
             if ("expiring".equals(status)) {
                 qw.eq(AgentCard::getStatus, "activated")
-                        .lt(AgentCard::getExpireTime, LocalDateTime.now().plusDays(3))
-                        .gt(AgentCard::getExpireTime, LocalDateTime.now());
+                        .gt(AgentCard::getExpireTime, now)
+                        .le(AgentCard::getExpireTime, now.plusDays(3));
+            } else if ("expired".equals(status)) {
+                qw.and(w -> w.eq(AgentCard::getStatus, "expired")
+                        .or().eq(AgentCard::getStatus, "activated")
+                        .le(AgentCard::getExpireTime, now));
+            } else if ("activated".equals(status)) {
+                qw.eq(AgentCard::getStatus, "activated")
+                        .gt(AgentCard::getExpireTime, now.plusDays(3));
+            } else if ("disabled".equals(status)) {
+                qw.in(AgentCard::getStatus, List.of("disabled", "void"));
             } else {
                 qw.eq(AgentCard::getStatus, status);
             }
@@ -80,20 +99,28 @@ public class AdminQueryService {
         if (agentId != null) qw.eq(AgentCard::getAgentId, agentId);
         if (typeId != null) qw.eq(AgentCard::getCardTypeId, typeId);
         if (batchId != null && !batchId.isBlank()) qw.eq(AgentCard::getBatchId, batchId);
+        if (createdFromTime != null) qw.ge(AgentCard::getCreateTime, createdFromTime);
+        if (createdUntil != null) qw.lt(AgentCard::getCreateTime, createdUntil);
         qw.orderByDesc(AgentCard::getCreateTime);
 
         IPage<AgentCard> p = cardMapper.selectPage(new Page<>(page, pageSize), qw);
         Map<Long, String> agents = agentNames();
         Map<Long, String> types = typeMapper.selectList(new LambdaQueryWrapper<>()).stream()
                 .collect(Collectors.toMap(AgentCardType::getId, AgentCardType::getName, (a, b) -> a, LinkedHashMap::new));
-        LocalDateTime now = LocalDateTime.now();
 
         List<Map<String, Object>> items = new ArrayList<>();
         for (AgentCard c : p.getRecords()) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", c.getId());
             m.put("code", c.getCode());
-            m.put("status", c.getStatus());
+            String cardStatus = Integer.valueOf(1).equals(c.getLoginGuardLocked()) ? "disabled" : c.getStatus();
+            if ("activated".equals(cardStatus) && c.getExpireTime() != null
+                    && !c.getExpireTime().isAfter(now)) {
+                cardStatus = "expired";
+            } else if ("void".equals(cardStatus)) {
+                cardStatus = "disabled";
+            }
+            m.put("status", cardStatus);
             m.put("agent_id", c.getAgentId());
             m.put("agent_name", agents.getOrDefault(c.getAgentId(), "#" + c.getAgentId()));
             m.put("type_name", types.getOrDefault(c.getCardTypeId(), "—"));
@@ -101,21 +128,41 @@ public class AdminQueryService {
             m.put("duration_days", c.getDurationDays());
             m.put("unit_price", c.getUnitPrice());
             m.put("machine_code", c.getMachineCode());
+            m.put("redeemed_count", c.getRedeemedCount());
             m.put("user_id", c.getUserId());
             m.put("activated_time", c.getActivatedTime());
             m.put("expire_time", c.getExpireTime());
+            long remainDays;
+            if (c.getActivatedTime() == null) {
+                remainDays = c.getDurationDays() == null ? 0 : Math.max(0, c.getDurationDays());
+            } else if (c.getExpireTime() != null) {
+                remainDays = Math.max(0, java.time.Duration.between(now, c.getExpireTime()).toDays());
+            } else {
+                remainDays = 0;
+            }
+            m.put("remain_days", remainDays);
+            BigDecimal unitPrice = c.getUnitPrice() == null ? BigDecimal.ZERO : c.getUnitPrice();
+            m.put("residual_value", unitPrice.multiply(BigDecimal.valueOf(remainDays))
+                    .multiply(BigDecimal.valueOf(24)).setScale(2, RoundingMode.HALF_UP));
             m.put("last_redeem_time", c.getLastRedeemTime());
             m.put("disabled_reason", c.getDisabledReason());
             m.put("disabled_by", c.getDisabledBy());
+            m.put("disabled_by_agent_id", c.getDisabledByAgentId());
+            m.put("disabled_by_admin_id", c.getDisabledByAdminId());
+            m.put("login_guard_locked", c.getLoginGuardLocked());
+            m.put("login_guard_reason", c.getLoginGuardReason());
+            m.put("login_guard_by", c.getLoginGuardBy());
             m.put("create_time", c.getCreateTime());
             m.put("alive", c.getExpireTime() != null && c.getExpireTime().isAfter(now)
-                    && "activated".equals(c.getStatus()));
+                    && "activated".equals(c.getStatus())
+                    && !Integer.valueOf(1).equals(c.getLoginGuardLocked()));
             items.add(m);
         }
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("items", items);
         out.put("total", p.getTotal());
+        out.put("summary", cardMapper.cardStatusSummary(agentId, createdFromTime, createdUntil, now));
         return out;
     }
 

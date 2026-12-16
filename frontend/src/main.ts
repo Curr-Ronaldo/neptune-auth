@@ -8,6 +8,7 @@ import './styles/components.css'
 import './styles/trend-chart.css'
 import './styles/admin-ui.css'
 import './styles/logs-ui.css'
+import './styles/admin-pro.css'
 
 const app = createApp(App)
 

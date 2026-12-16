@@ -49,10 +49,21 @@ const authKeys = [
   'auth_change_pwd_mode',
   'auth_heartbeat_interval',
   'auth_session_ttl',
+  'auth_trial_enabled',
+  'auth_trial_minutes',
+  'auth_login_guard_enabled',
+  'auth_login_guard_max_per_hour',
 ]
 const secKeys = ['security_login_rate', 'security_brute_check', 'security_fail_alert']
 const agentKeys = ['agent_auto_promote']
 const allKeys = [...unbindKeys, ...authKeys, ...secKeys, ...agentKeys]
+const booleanKeys = ['auth_trial_enabled', 'auth_login_guard_enabled']
+const settingDefaults: Record<string, string> = {
+  auth_trial_enabled: '0',
+  auth_trial_minutes: '30',
+  auth_login_guard_enabled: '0',
+  auth_login_guard_max_per_hour: '10',
+}
 
 const dirty = computed(() =>
   Object.keys(form.value).some((k) => String(form.value[k]) !== String(origin.value[k] ?? ''))
@@ -85,8 +96,10 @@ async function load() {
           onlineWindow: r._effective_online_window_seconds,
         }
     const map: Record<string, any> = r.values || r.settings || r || {}
-    origin.value = { ...map }
-    form.value = { ...map }
+    const values = { ...settingDefaults, ...map }
+    for (const key of booleanKeys) values[key] = toBool(values[key]) ? '1' : '0'
+    origin.value = { ...values }
+    form.value = { ...values }
   } catch (e: any) {
     error.value = e?.message || '读取配置失败'
   } finally {
@@ -96,12 +109,25 @@ async function load() {
 
 async function save() {
   if (saving.value) return
+  for (const [key, enabledKey, label, max] of [
+    ['auth_trial_minutes', 'auth_trial_enabled', '试用时长', 1440],
+    ['auth_login_guard_max_per_hour', 'auth_login_guard_enabled', '单卡滚动登录次数上限', 10000],
+  ] as const) {
+    if (!toBool(form.value[enabledKey])) continue
+    const value = Number(form.value[key])
+    if (!Number.isInteger(value) || value < 1 || value > max) {
+      error.value = `${label}需为 1–${max} 的整数`
+      return
+    }
+  }
   saving.value = true
   error.value = ''
   try {
     const payload: Record<string, any> = {}
     for (const k of allKeys) {
-      if (form.value[k] !== undefined) payload[k] = String(form.value[k])
+      if (form.value[k] !== undefined) {
+        payload[k] = booleanKeys.includes(k) ? (toBool(form.value[k]) ? '1' : '0') : String(form.value[k])
+      }
     }
     await adminApi.post('/settings', payload)
     origin.value = { ...form.value }
@@ -278,6 +304,30 @@ onMounted(async () => {
           </div>
 
           <div class="field">
+            <div class="field-row">
+              <div class="field-main">
+                <label class="field-label">开放账号试用</label>
+                <p class="field-hint">开启后，账号可为每台设备领取一次固定期限试用；试用期限从首次领取时开始计算。</p>
+              </div>
+              <label class="sw">
+                <input v-model="form.auth_trial_enabled" type="checkbox" true-value="1" false-value="0" />
+                <span class="sw-track"><span class="sw-thumb"></span></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="field" :class="{ 'is-disabled': !toBool(form.auth_trial_enabled) }">
+            <div class="field-col">
+              <label class="field-label">试用时长</label>
+              <p class="field-hint">试用有效分钟数，范围 1–1440 分钟。关闭试用时保留此数值。</p>
+              <div class="input-line">
+                <input v-model="form.auth_trial_minutes" class="input" type="number" min="1" max="1440" :disabled="!toBool(form.auth_trial_enabled)" />
+                <span class="input-suffix">分钟</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
             <div class="field-col">
               <label class="field-label">改密验证方式</label>
               <p class="field-hint">用户修改密码时的校验方式。建议保持校验旧密码。</p>
@@ -336,6 +386,31 @@ onMounted(async () => {
               <div class="input-line">
                 <input v-model="form.security_login_rate" class="input" type="number" min="0" />
                 <span class="input-suffix">次/分</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <div class="field-main">
+                <label class="field-label">登录频繁封卡</label>
+                <p class="field-hint">默认关闭。启用后，按每张关联活卡分别统计滚动 60 分钟内的成功登录次数，失败登录与心跳不计数。关闭开关不会自动解除已有封禁。</p>
+                <p class="field-hint">自动封卡由所属代理、其各级上级或超级管理员解封；兄弟代理与跨线代理无权操作。上级手动封卡仅封卡者本人、其上级或超级管理员可解，卡片所属下级无权解封。</p>
+              </div>
+              <label class="sw">
+                <input v-model="form.auth_login_guard_enabled" type="checkbox" true-value="1" false-value="0" />
+                <span class="sw-track"><span class="sw-thumb"></span></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="field" :class="{ 'is-disabled': !toBool(form.auth_login_guard_enabled) }">
+            <div class="field-col">
+              <label class="field-label">单卡滚动登录次数上限</label>
+              <p class="field-hint">滚动 60 分钟内，前 N 次成功登录允许，第 N+1 次触发封卡。范围 1–10000；关闭开关时保留此数值。</p>
+              <div class="input-line">
+                <input v-model="form.auth_login_guard_max_per_hour" class="input" type="number" min="1" max="10000" :disabled="!toBool(form.auth_login_guard_enabled)" />
+                <span class="input-suffix">次/滚动 60 分钟</span>
               </div>
             </div>
           </div>

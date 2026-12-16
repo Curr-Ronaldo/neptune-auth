@@ -21,14 +21,17 @@ public class AgentAuthService {
     private final TokenService tokenService;
     private final com.neptune.auth.service.AgentPermissionService permService;
     private final LogService logService;
+    private final AgentLoginGuardService loginGuard;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     public AgentAuthService(AgentMapper agentMapper, TokenService tokenService, LogService logService,
-                            com.neptune.auth.service.AgentPermissionService permService) {
+                            com.neptune.auth.service.AgentPermissionService permService,
+                            AgentLoginGuardService loginGuard) {
         this.agentMapper = agentMapper;
         this.tokenService = tokenService;
         this.logService = logService;
         this.permService = permService;
+        this.loginGuard = loginGuard;
     }
 
     /** 登录，返回 {ok, token, must_change_password, ...} */
@@ -38,9 +41,18 @@ public class AgentAuthService {
         }
         Agent agent = agentMapper.selectOne(
                 new LambdaQueryWrapper<Agent>().eq(Agent::getUsername, username.trim()));
+        if (agent != null && loginGuard.isFrozen(agent.getId())) {
+            logService.write("agent", "login", "warn",
+                    "账号因密码错误次数过多而冻结：" + username, "agent:" + username, clientIp);
+            throw new BusinessException("代理账号已冻结，请联系上级代理解除", 423);
+        }
         if (agent == null || !encoder.matches(password, agent.getPassword())) {
+            boolean frozen = agent != null && loginGuard.recordFailure(agent.getId());
             logService.write("agent", "login", "warn",
                     "登录失败：" + username, "agent:" + username, clientIp);
+            if (frozen) {
+                throw new BusinessException("代理账号已冻结，请联系上级代理解除", 423);
+            }
             throw new BusinessException("用户名或密码错误", 401);
         }
         if (agent.getEnabled() == null || agent.getEnabled() != 1) {
@@ -102,6 +114,9 @@ public class AgentAuthService {
         }
         if (!encoder.matches(oldPassword == null ? "" : oldPassword, agent.getPassword())) {
             throw new BusinessException("原密码错误");
+        }
+        if (encoder.matches(newPassword, agent.getPassword())) {
+            throw new BusinessException("新密码需与当前密码不同");
         }
         agent.setPassword(encoder.encode(newPassword));
         agent.setMustChangePwd(0);

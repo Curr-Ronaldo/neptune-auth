@@ -21,9 +21,12 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.security.SecureRandom;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -50,6 +53,8 @@ public class CardService {
     private final LogService logService;
     private final PlatformPricingLogMapper pricingLogMapper;
     private final PricingScopeService pricingScope;
+    private final ClientLoginGuardService loginGuard;
+    private final AgentPermissionService permissions;
 
     public CardService(AgentMapper agentMapper,
                        AgentCardTypeMapper cardTypeMapper,
@@ -58,7 +63,7 @@ public class CardService {
                        AgentLedgerMapper ledgerMapper,
                        LogService logService,
                        PlatformPricingLogMapper pricingLogMapper,
-                       PricingScopeService pricingScope) {
+                       PricingScopeService pricingScope, ClientLoginGuardService loginGuard, AgentPermissionService permissions) {
         this.agentMapper = agentMapper;
         this.cardTypeMapper = cardTypeMapper;
         this.cardMapper = cardMapper;
@@ -67,6 +72,8 @@ public class CardService {
         this.logService = logService;
         this.pricingLogMapper = pricingLogMapper;
         this.pricingScope = pricingScope;
+        this.loginGuard = loginGuard;
+        this.permissions = permissions;
     }
 
     /** 该代理所属线的基准单价（总代理线优先，否则平台价） */
@@ -111,6 +118,20 @@ public class CardService {
 
     // ── 工具 ────────────────────────────────────────────────────────────────
 
+    /** 解析代理当前实际计费单价：总代理按折扣结算，下级使用上级设定的单价。 */
+    private static BigDecimal billingUnitPrice(Agent agent) {
+        BigDecimal unitPrice = agent.getUnitPrice() == null ? BigDecimal.ZERO : agent.getUnitPrice();
+        if (agent.getUsername() != null && "admin".equalsIgnoreCase(agent.getUsername())) {
+            return unitPrice;
+        }
+        Long parentId = agent.getParentId();
+        if (parentId == null || parentId <= 1L) {
+            BigDecimal discount = agent.getDiscount() == null ? BigDecimal.ONE : agent.getDiscount();
+            return unitPrice.multiply(discount).setScale(4, RoundingMode.HALF_UP);
+        }
+        return unitPrice;
+    }
+
     /**
      * 层级分账：下级生成卡密时，逐级把差价回流给上级。
      *
@@ -127,7 +148,7 @@ public class CardService {
             if (parent == null) {
                 break;
             }
-            BigDecimal parentPrice = parent.getUnitPrice() == null ? BigDecimal.ZERO : parent.getUnitPrice();
+            BigDecimal parentPrice = billingUnitPrice(parent);
             BigDecimal margin = lower.subtract(parentPrice);
             if (margin.compareTo(BigDecimal.ZERO) > 0) {
                 BigDecimal amount = margin.multiply(hours).multiply(count)
@@ -212,8 +233,9 @@ public class CardService {
             throw new BusinessException("无权使用该卡密类型");
         }
 
-        // 提卡价：用代理自己的单价（总代理=平台基准×折扣，分代理=上级设定价）
-        BigDecimal unitPrice = agent.getUnitPrice() != null ? agent.getUnitPrice() : type.getUnitPrice();
+        // 提卡价：总代理按基准价×等级折扣结算，分代理按上级设定价结算
+        BigDecimal unitPrice = agent.getUnitPrice() != null
+                ? billingUnitPrice(agent) : type.getUnitPrice();
         int days = type.getDurationDays();
         BigDecimal pointsPerHour = type.getPointsPerDay() == null ? BigDecimal.ONE : type.getPointsPerDay();
 
@@ -404,7 +426,7 @@ public class CardService {
         LocalDateTime soon = LocalDateTime.now().plusDays(3);
         Map<String, Long> stat = new LinkedHashMap<>();
         for (AgentCard c : cards) {
-            String s = c.getStatus();
+            String s = Integer.valueOf(1).equals(c.getLoginGuardLocked()) ? "disabled" : c.getStatus();
             if ("activated".equals(s) && c.getExpireTime() != null
                     && c.getExpireTime().isBefore(soon)) {
                 s = "expiring";
@@ -423,18 +445,68 @@ public class CardService {
 
     public Map<String, Object> listCards(Long agentId, int page, int pageSize,
                                          Long typeId, String status, String keyword, String batchId) {
-        Page<AgentCard> p = new Page<>(page, pageSize);
-        // agentId=null 表示全网（管理端视角）；非 null 时只查该代理
-        LambdaQueryWrapper<AgentCard> q = new LambdaQueryWrapper<>();
-        if (agentId != null) {
-            q.eq(AgentCard::getAgentId, agentId);
+        return listCards(agentId, page, pageSize, typeId, status, keyword, batchId, null, null);
+    }
+
+    public Map<String, Object> listCards(Long agentId, int page, int pageSize,
+                                         Long typeId, String status, String keyword, String batchId,
+                                         LocalDate createdFrom, LocalDate createdTo) {
+        return listCards(agentId, page, pageSize, typeId, status, keyword, batchId, createdFrom, createdTo, "self", null);
+    }
+
+    public Map<String, Object> listCards(Long agentId, int page, int pageSize,
+                                         Long typeId, String status, String keyword, String batchId,
+                                         LocalDate createdFrom, LocalDate createdTo, String scope, Long targetAgentId) {
+        if (scope != null && !scope.isBlank() && !"self".equals(scope) && !"line".equals(scope)) {
+            throw new BusinessException("scope 仅支持 self 或 line");
         }
+        Map<Long, String> agentNames = new LinkedHashMap<>();
+        List<Agent> allAgents = agentMapper.selectList(null);
+        for (Agent a : allAgents) agentNames.put(a.getId(), a.getUsername());
+        Set<Long> ownerIds = null;
+        if (agentId != null) {
+            ownerIds = new LinkedHashSet<>();
+            ownerIds.add(agentId);
+            if (targetAgentId != null) {
+                if (!loginGuard.isSelfOrAncestor(agentId, targetAgentId)) {
+                    throw new BusinessException("仅可查看自己及下级代理卡密", 403);
+                }
+                ownerIds.clear();
+                ownerIds.add(targetAgentId);
+            } else if ("line".equals(scope)) {
+                boolean added;
+                do {
+                    added = false;
+                    for (Agent a : allAgents) {
+                        if (a.getParentId() != null && ownerIds.contains(a.getParentId())) {
+                            added |= ownerIds.add(a.getId());
+                        }
+                    }
+                } while (added);
+            }
+        }
+        if (createdFrom != null && createdTo != null && createdFrom.isAfter(createdTo)) {
+            throw new BusinessException("开始日期不能晚于结束日期");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime createdFromTime = createdFrom == null ? null : createdFrom.atStartOfDay();
+        LocalDateTime createdUntil = createdTo == null ? null : createdTo.plusDays(1).atStartOfDay();
+        Page<AgentCard> p = new Page<>(page, pageSize);
+        // 默认只查自己；line 包含全部下级，精准目标始终受所属线校验。
+        LambdaQueryWrapper<AgentCard> q = new LambdaQueryWrapper<>();
+        if (ownerIds != null) q.in(AgentCard::getAgentId, ownerIds);
         q.orderByDesc(AgentCard::getCreateTime);
         if (typeId != null) {
             q.eq(AgentCard::getCardTypeId, typeId);
         }
         if (status != null && !status.isBlank()) {
-            q.eq(AgentCard::getStatus, status);
+            if ("expiring".equals(status)) {
+                q.eq(AgentCard::getStatus, "activated")
+                        .gt(AgentCard::getExpireTime, now)
+                        .le(AgentCard::getExpireTime, now.plusDays(3));
+            } else {
+                q.eq(AgentCard::getStatus, status);
+            }
         }
         if (keyword != null && !keyword.isBlank()) {
             q.like(AgentCard::getCode, keyword.trim());
@@ -442,6 +514,8 @@ public class CardService {
         if (batchId != null && !batchId.isBlank()) {
             q.eq(AgentCard::getBatchId, batchId.trim());
         }
+        if (createdFromTime != null) q.ge(AgentCard::getCreateTime, createdFromTime);
+        if (createdUntil != null) q.lt(AgentCard::getCreateTime, createdUntil);
         Page<AgentCard> result = cardMapper.selectPage(p, q);
 
         // 预取类型名，避免 N+1
@@ -450,12 +524,19 @@ public class CardService {
             typeNames.put(t.getId(), t.getName());
         }
 
+        boolean allowUnlock = agentId != null && permissions.has(agentId, "cards:enable");
+        boolean allowDisable = agentId != null && permissions.has(agentId, "cards:disable");
         List<Map<String, Object>> items = new ArrayList<>();
-        LocalDateTime now = LocalDateTime.now();
         for (AgentCard c : result.getRecords()) {
             Map<String, Object> m = new LinkedHashMap<>();
             m.put("id", c.getId());
             m.put("code", c.getCode());
+            m.put("agent_id", c.getAgentId());
+            m.put("agent_name", agentNames.getOrDefault(c.getAgentId(), "#" + c.getAgentId()));
+            m.put("can_unlock", allowUnlock && loginGuard.canUnlock(agentId, c));
+            m.put("can_disable", allowDisable && !Integer.valueOf(1).equals(c.getLoginGuardLocked())
+                    && !"disabled".equals(c.getStatus()) && !"void".equals(c.getStatus())
+                    && loginGuard.isSelfOrAncestor(agentId, c.getAgentId()));
             m.put("card_type_id", c.getCardTypeId());
             m.put("type_name", typeNames.getOrDefault(c.getCardTypeId(), ""));
             m.put("status", effectiveStatus(c, now));
@@ -469,13 +550,23 @@ public class CardService {
             m.put("expire_at", c.getExpireTime());
             m.put("last_redeem_at", c.getLastRedeemTime());
             m.put("disabled_reason", c.getDisabledReason());
+            m.put("disabled_by", c.getDisabledBy());
+            m.put("disabled_by_agent_id", c.getDisabledByAgentId());
+            m.put("disabled_by_admin_id", c.getDisabledByAdminId());
+            m.put("login_guard_locked", c.getLoginGuardLocked());
+            m.put("login_guard_reason", c.getLoginGuardReason());
+            m.put("login_guard_by", c.getLoginGuardBy());
             m.put("created_at", c.getCreateTime());
 
             // 剩余天数与剩余价值（前端进度条 / 退款估算用）
-            long remainDays = 0;
-            if (c.getExpireTime() != null) {
+            long remainDays;
+            if (c.getActivatedTime() == null) {
+                remainDays = c.getDurationDays() == null ? 0 : Math.max(0, c.getDurationDays());
+            } else if (c.getExpireTime() != null) {
                 remainDays = java.time.Duration.between(now, c.getExpireTime()).toDays();
                 if (remainDays < 0) remainDays = 0;
+            } else {
+                remainDays = 0;
             }
             m.put("remain_days", remainDays);
             // 剩余价值 = 剩余天数 × 24 小时 × 每小时单价（与按小时计价一致）
@@ -494,11 +585,29 @@ public class CardService {
         out.put("total", result.getTotal());
         out.put("page", page);
         out.put("page_size", pageSize);
+        if (ownerIds == null || ownerIds.size() == 1) {
+            Long summaryOwner = ownerIds == null ? null : ownerIds.iterator().next();
+            out.put("summary", cardMapper.cardStatusSummary(summaryOwner, createdFromTime, createdUntil, now));
+        } else {
+            Map<String, Object> summary = new LinkedHashMap<>();
+            for (Long ownerId : ownerIds) {
+                Map<String, Object> part = cardMapper.cardStatusSummary(ownerId, createdFromTime, createdUntil, now);
+                if (part == null) continue;
+                for (Map.Entry<String, Object> entry : part.entrySet()) {
+                    if (entry.getValue() instanceof Number value) {
+                        BigDecimal previous = (BigDecimal) summary.getOrDefault(entry.getKey(), BigDecimal.ZERO);
+                        summary.put(entry.getKey(), previous.add(new BigDecimal(value.toString())));
+                    }
+                }
+            }
+            out.put("summary", summary);
+        }
         return out;
     }
 
     /** 已激活但过了到期时间 -> 展示为 expired */
     private String effectiveStatus(AgentCard card, LocalDateTime now) {
+        if (Integer.valueOf(1).equals(card.getLoginGuardLocked())) return "disabled";
         if ("activated".equals(card.getStatus())
                 && card.getExpireTime() != null
                 && card.getExpireTime().isBefore(now)) {
@@ -535,7 +644,32 @@ public class CardService {
             throw new BusinessException("代理商不存在", 404);
         }
 
-        List<AgentCard> cards = cardMapper.selectBatchIds(ids);
+        List<AgentCard> cards = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
+                .in(AgentCard::getId, ids).orderByAsc(AgentCard::getId).last("FOR UPDATE"));
+        for (AgentCard c : cards) {
+            if (c.getAgentId() != null && c.getAgentId().equals(agentId)
+                    && "agent-ban".equals(c.getDisabledBy())) {
+                throw new BusinessException("请通过专用手动解封接口恢复", 403);
+            }
+            if (c.getAgentId() != null && c.getAgentId().equals(agentId)
+                    && Integer.valueOf(1).equals(c.getLoginGuardLocked())) {
+                throw new BusinessException("请通过所属代理登录频率解封接口恢复");
+            }
+            if (c.getAgentId() != null && c.getAgentId().equals(agentId)
+                    && "enable".equals(action) && "disabled".equals(c.getStatus())
+                    && (!"agent".equals(c.getDisabledBy()) || c.getDisabledByAgentId() == null
+                    || !agentId.equals(c.getDisabledByAgentId()))) {
+                throw new BusinessException("请由封卡代理或其上级通过专用解封接口恢复", 403);
+            }
+        }
+        if ("delete".equals(action)) {
+            for (AgentCard c : cards) {
+                if (c.getAgentId() != null && c.getAgentId().equals(agentId)
+                        && c.getActivatedTime() != null) {
+                    throw new BusinessException("已激活卡密不可删除，请使用作废退回余额");
+                }
+            }
+        }
         int affected = 0;
         BigDecimal refundTotal = BigDecimal.ZERO;
         BigDecimal costTotal = BigDecimal.ZERO;
@@ -564,6 +698,9 @@ public class CardService {
                     }
                     c.setStatus("disabled");
                     c.setDisabledReason("代理手动作废");
+                    c.setDisabledBy("agent");
+                    c.setDisabledByAgentId(agentId);
+                    c.setDisabledByAdminId(null);
                     c.setUpdateBy("agent:" + agent.getUsername());
                     cardMapper.updateById(c);
                     affected++;
@@ -584,11 +721,25 @@ public class CardService {
                     // 未激活过回 unused，否则回 activated
                     c.setStatus(c.getActivatedTime() == null ? "unused" : "activated");
                     c.setDisabledReason(null);
+                    c.setDisabledBy(null);
+                    c.setDisabledByAgentId(null);
+                    c.setDisabledByAdminId(null);
                     c.setUpdateBy("agent:" + agent.getUsername());
                     cardMapper.updateById(c);
                     affected++;
                 }
                 case "delete" -> {
+                    boolean alreadyRefunded = "disabled".equals(c.getStatus())
+                            && ("agent".equals(c.getDisabledBy())
+                            || (c.getDisabledBy() == null && "代理手动作废".equals(c.getDisabledReason())));
+                    if (!alreadyRefunded) {
+                        BigDecimal hours = hoursLeft(c, now);
+                        if (hours.compareTo(BigDecimal.ZERO) > 0) {
+                            BigDecimal unit = c.getUnitPrice() != null ? c.getUnitPrice() : resumeUnitPrice;
+                            refundTotal = refundTotal.add(unit.multiply(hours)
+                                    .setScale(2, RoundingMode.HALF_UP));
+                        }
+                    }
                     cardMapper.deleteById(c.getId());
                     affected++;
                 }
@@ -619,7 +770,9 @@ public class CardService {
             ledger.setBizType("refund");
             ledger.setUnitPrice(agent.getUnitPrice());
             ledger.setRef("batch-action");
-            ledger.setRemark("作废 " + affected + " 张卡密，按作废时价格退回");
+            ledger.setRemark("delete".equals(action)
+                    ? "删除未激活卡密 " + affected + " 张，按规则退回未退款价值"
+                    : "作废 " + affected + " 张卡密，按作废时价格退回");
             ledger.setOperator("agent:" + agent.getUsername());
             ledgerMapper.insert(ledger);
         }

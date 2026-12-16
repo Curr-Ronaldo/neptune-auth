@@ -138,7 +138,9 @@ async function toggleForce(r: Row) {
       { force_update: next },
     )
     r.force_update = res.force_update
-    toastSuccess(res.force_update === 1 ? '已设为强制更新' : '已改为可选更新')
+    // 强制更新是互斥的：服务端会把同渠道其它版本的标记清掉，刷新一次让列表跟上
+    if (res.force_update === 1) await load()
+    toastSuccess(res.force_update === 1 ? '已设为强制更新（同渠道旧版本已自动取消）' : '已改为可选更新')
   } catch (e: any) {
     toastError(e?.message || '切换失败')
   }

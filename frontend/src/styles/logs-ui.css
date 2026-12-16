@@ -42,7 +42,11 @@
 }
 .fc-field.is-grow { flex: 1 1 320px; }
 .fc-field.is-mid { flex: 1 1 220px; }
-.fc-field.is-sel { flex: 0 0 auto; min-width: 148px; position: relative; }
+.fc-field.is-sel { flex: 0 0 auto; min-width: 148px; position: relative; background: var(--a-surface); }
+.fc-field.is-sel:hover:not(:focus-within) { border-color: var(--a-line-strong); background: var(--a-bg-subtle); }
+.fc-field.is-sel:focus-within { border-color: var(--a-line-strong); box-shadow: 0 0 0 3px var(--focus-halo-neutral); }
+.fc-field.is-sel .fc-chevron { transition: color var(--a-dur-1) var(--a-ease), transform var(--a-dur-1) var(--a-ease); }
+.fc-field.is-sel:focus-within .fc-chevron { color: var(--a-ink-2); transform: rotate(180deg); }
 
 .fc-input {
   flex: 1;

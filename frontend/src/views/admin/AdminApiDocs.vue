@@ -77,6 +77,55 @@ const groups = ref<Group[]>([
         ],
       },
       {
+        id: 'trial',
+        method: 'POST',
+        path: '/trial',
+        title: '领取设备试用',
+        desc: '为已注册账号和当前设备领取一次固定到期试用。同一账号、同一设备重复请求会返回原到期时间，不延长试用；账号和设备均各限一份。成功后调用 login 获取 session_id；签名开启时与 login 共用一次性 challenge 和请求签名流程。',
+        params: [
+          { name: 'username', in: 'body', type: 'string', required: true, desc: '已注册账号用户名' },
+          { name: 'password', in: 'body', type: 'string', required: true, desc: '账号密码' },
+          { name: 'hwid', in: 'body', type: 'string', required: true, desc: '服务端归一化后长度为 1–128 的设备指纹；与 challenge 和 X-Np-Hwid 使用一致值' },
+          { name: 'device_components', in: 'body', type: 'object', required: false, desc: '设备组件采集值，用于设备识别' },
+          { name: 'X-Np-Ts', in: 'header', type: 'string', required: true, desc: '签名开启时必填：Unix 秒级时间戳，与 login 签名流程相同' },
+          { name: 'X-Np-Seq', in: 'header', type: 'string', required: true, desc: '签名开启时必填：递增请求序号' },
+          { name: 'X-Np-Hwid', in: 'header', type: 'string', required: true, desc: '签名开启时必填：与请求体及 challenge 绑定的设备指纹一致' },
+          { name: 'X-Np-Nonce', in: 'header', type: 'string', required: true, desc: '签名开启时必填：本次新申请 challenge 返回的 nonce_id，仅使用一次' },
+          { name: 'X-Np-Sig', in: 'header', type: 'string', required: true, desc: '签名开启时必填：按现有 login 签名实现，对本次 trial 路径与请求体计算的签名' },
+        ],
+        reqSample:
+          'POST /api/v1/client/trial HTTP/1.1\n' +
+          'Host: 127.0.0.1:8081\n' +
+          'Content-Type: application/json\n' +
+          'X-Np-Ts: <unix_seconds>\n' +
+          'X-Np-Seq: <increasing_sequence>\n' +
+          'X-Np-Hwid: HWID-A1B2-C3D4\n' +
+          'X-Np-Nonce: <nonce_id_from_new_challenge>\n' +
+          'X-Np-Sig: <signature_for_trial_path_and_exact_body>\n\n' +
+          '{\n' +
+          '  "username": "player001",\n' +
+          '  "password": "MyPass@2026",\n' +
+          '  "hwid": "HWID-A1B2-C3D4",\n' +
+          '  "device_components": { "machine_guid": "...", "volume_serial": "..." }\n' +
+          '}',
+        resSample:
+          '{\n' +
+          '  "ok": true,\n' +
+          '  "trial_expire_at": "2026-12-16T04:04:39",\n' +
+          '  "remain_seconds": 1800,\n' +
+          '  "next_action": "login"\n' +
+          '}',
+        notes: [
+          'sign.enabled=true 时，先按 login 共用的签名流程调用 GET /api/v1/client/challenge?hwid=当前设备指纹，再把返回的 nonce_id 放入 X-Np-Nonce。示例头中的占位值需替换为真实时间戳、序号、nonce_id 和本次请求签名。',
+          'nonce 仅使用一次，默认有效期 60 秒。trial 与后续 login 各申请自己的新 challenge，不复用 nonce。签名或 nonce 校验失败会在进入试用业务前返回错误。',
+          '成功响应 next_action=login；随后调用 POST /api/v1/client/login 获取 session_id。trial 本身不创建登录会话。',
+          '同一账号、同一设备可幂等重复领取，返回原 trial_expire_at，不延长试用；同一设备更换账号，或同一账号更换设备，均不产生第二份试用。',
+          '试用权益独立记录，不覆盖或缩短已有付费授权时长。',
+          'HTTP 403，code=trial_disabled：试用开关关闭。HTTP 409，code=trial_already_claimed：设备或账号已领取过试用且本次不是原账号、原设备的幂等请求。',
+          'HTTP 401：账号或密码错误，返回原 error 字段；hwid 归一化后为空或超过 128 字符时返回参数业务错误。设备与已绑定设备不同且尚未解绑时，HTTP 403，code=unbind_required。',
+        ],
+      },
+      {
         id: 'login',
         method: 'POST',
         path: '/login',
@@ -124,6 +173,9 @@ const groups = ref<Group[]>([
           '【换网络换机】机器码和 IP 都变了 → 403，code=unbind_required：需先解绑（自助扣时长 / 找代理免费）。',
           '设备指纹不一致且不满足上面两条 → 403，code=device_mismatch。',
           '登录成功/失败都会写入登录日志，内部系统「用户日志」可查。',
+          '开启登录频率限制后，按关联活卡分别统计滚动 60 分钟内的成功登录：前 N 次允许，第 N+1 次返回 HTTP 403，code=login_frequency_locked，持久封禁超过阈值的关联卡并踢出现有会话。失败登录和心跳不计数。',
+          '手动封卡返回 HTTP 403，code=card_disabled，并携带 reason 说明封禁原因。',
+          '解封需由有权限的所属代理线人员或超级管理员通过后台专用入口操作；上级手动封卡仅封卡者本人、其上级或超级管理员可解，所属下级、兄弟代理与跨线代理无权解封。',
         ],
       },
       {
@@ -276,7 +328,7 @@ const groups = ref<Group[]>([
         method: 'GET',
         path: '/challenge',
         title: '获取一次性挑战',
-        desc: '签名模式开启后，登录/充值/解绑/改密必须先取 challenge：服务端发的 nonce 一次性有效（默认 60 秒），抓包重放会直接失败。',
+        desc: '签名模式开启后，登录/试用/充值/解绑/改密必须先取 challenge：服务端发的 nonce 一次性有效（默认 60 秒），抓包重放会直接失败。',
         params: [
           { name: 'hwid', in: 'query', type: 'string', required: true, desc: '设备指纹（挑战与该指纹绑定）' },
           { name: 'seq', in: 'query', type: 'number', required: false, desc: '请求序号，单调递增' },

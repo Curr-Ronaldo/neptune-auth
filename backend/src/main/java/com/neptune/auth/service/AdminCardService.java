@@ -49,13 +49,23 @@ public class AdminCardService {
     /** 封停 */
     @Transactional
     public Map<String, Object> disable(Long id, String reason) {
+        return disable(id, reason, null);
+    }
+
+    @Transactional
+    public Map<String, Object> disable(Long id, String reason, Long actorAdminId) {
         AgentCard c = mustGet(id);
+        if (Integer.valueOf(1).equals(c.getLoginGuardLocked())) {
+            throw new BusinessException("请通过所属代理登录频率解封接口恢复");
+        }
         if ("disabled".equals(c.getStatus())) {
             throw new BusinessException("该卡已封停");
         }
         c.setStatus("disabled");
         c.setDisabledReason(reason == null || reason.isBlank() ? "管理员封停" : reason);
         c.setDisabledBy("admin");
+        c.setDisabledByAdminId(actorAdminId);
+        c.setDisabledByAgentId(null);
         c.setUpdateBy("admin");
         cardMapper.updateById(c);
         return Map.of("ok", true, "id", id);
@@ -64,14 +74,30 @@ public class AdminCardService {
     /** 解封 */
     @Transactional
     public Map<String, Object> enable(Long id) {
+        return enable(id, null, null);
+    }
+
+    @Transactional
+    public Map<String, Object> enable(Long id, Long actorAdminId, String role) {
         AgentCard c = mustGet(id);
+        if (Integer.valueOf(1).equals(c.getLoginGuardLocked())) {
+            throw new BusinessException("请通过所属代理登录频率解封接口恢复");
+        }
         if (!"disabled".equals(c.getStatus())) {
             throw new BusinessException("该卡未封停");
+        }
+        if (actorAdminId == null || !"superadmin".equals(role)) {
+            throw new BusinessException("请由超级管理员通过专用解封接口恢复", 403);
+        }
+        if ("agent-ban".equals(c.getDisabledBy())) {
+            throw new BusinessException("请通过专用手动解封接口恢复", 403);
         }
         boolean alive = c.getExpireTime() != null && c.getExpireTime().isAfter(LocalDateTime.now());
         c.setStatus(alive ? "activated" : "expired");
         c.setDisabledReason(null);
         c.setDisabledBy(null);
+        c.setDisabledByAgentId(null);
+        c.setDisabledByAdminId(null);
         c.setUpdateBy("admin");
         cardMapper.updateById(c);
         return Map.of("ok", true, "id", id);
@@ -81,6 +107,9 @@ public class AdminCardService {
     @Transactional
     public Map<String, Object> voidCard(Long id, String reason) {
         AgentCard c = mustGet(id);
+        if (Integer.valueOf(1).equals(c.getLoginGuardLocked())) {
+            throw new BusinessException("请通过所属代理登录频率解封接口恢复");
+        }
         c.setStatus("void");
         c.setDisabledReason(reason == null || reason.isBlank() ? "管理员作废" : reason);
         c.setDisabledBy("admin");
@@ -94,6 +123,12 @@ public class AdminCardService {
     public Map<String, Object> extendOne(Long id, int days, String reason) {
         if (days <= 0) throw new BusinessException("延期天数必须大于 0");
         AgentCard c = mustGet(id);
+        if (Integer.valueOf(1).equals(c.getLoginGuardLocked())) {
+            throw new BusinessException("请通过所属代理登录频率解封接口恢复");
+        }
+        if ("disabled".equals(c.getStatus())) {
+            throw new BusinessException("请先通过专用解封接口恢复卡密", 403);
+        }
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime base = c.getExpireTime();
         if (base == null || base.isBefore(now)) base = now;
@@ -111,6 +146,12 @@ public class AdminCardService {
     @Transactional
     public Map<String, Object> unbind(Long id) {
         AgentCard c = mustGet(id);
+        if (Integer.valueOf(1).equals(c.getLoginGuardLocked())) {
+            throw new BusinessException("请通过所属代理登录频率解封接口恢复");
+        }
+        if ("disabled".equals(c.getStatus())) {
+            throw new BusinessException("请先通过专用解封接口恢复卡密", 403);
+        }
         c.setMachineCode("");
         c.setUserId(null);
         c.setStatus("unused");
@@ -126,6 +167,12 @@ public class AdminCardService {
     @Transactional
     public Map<String, Object> transfer(Long id, Long toAgentId) {
         AgentCard c = mustGet(id);
+        if (Integer.valueOf(1).equals(c.getLoginGuardLocked())) {
+            throw new BusinessException("请通过所属代理登录频率解封接口恢复");
+        }
+        if ("disabled".equals(c.getStatus())) {
+            throw new BusinessException("请先通过专用解封接口恢复卡密", 403);
+        }
         Agent a = agentMapper.selectById(toAgentId);
         if (a == null) throw new BusinessException("目标代理不存在", 404);
         c.setAgentId(toAgentId);
@@ -135,20 +182,65 @@ public class AdminCardService {
     }
 
     /** 批量操作：disable / enable / void / delete */
-    @Transactional
+    @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> batch(List<Long> ids, String action, String reason) {
+        return batch(ids, action, reason, null, null);
+    }
+
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> batch(List<Long> ids, String action, String reason,
+                                     Long actorAdminId, String role) {
         if (ids == null || ids.isEmpty()) throw new BusinessException("请选择卡密");
+        if (ids.size() > 500) throw new BusinessException("单次最多处理 500 张");
+
+        List<AgentCard> cards = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
+                .in(AgentCard::getId, ids).orderByAsc(AgentCard::getId).last("FOR UPDATE"));
+        for (AgentCard c : cards) {
+            if (Integer.valueOf(1).equals(c.getLoginGuardLocked())) {
+                throw new BusinessException("请通过所属代理登录频率解封接口恢复");
+            }
+        }
+        if ("enable".equals(action) && cards.stream().anyMatch(c -> "agent-ban".equals(c.getDisabledBy()))) {
+            throw new BusinessException("请通过专用手动解封接口恢复", 403);
+        }
+        if ("enable".equals(action) && (actorAdminId == null || !"superadmin".equals(role))) {
+            throw new BusinessException("请由超级管理员通过专用解封接口恢复", 403);
+        }
+        if ("delete".equals(action)) {
+            if (cards.size() != ids.stream().distinct().count()) {
+                throw new BusinessException("部分卡密已变化，请刷新列表后重试");
+            }
+            Map<Long, List<Long>> idsByAgent = new LinkedHashMap<>();
+            for (AgentCard card : cards) {
+                if (card.getActivatedTime() != null) {
+                    throw new BusinessException("已激活卡密不可删除，请使用作废退回余额");
+                }
+                if (card.getAgentId() == null) {
+                    throw new BusinessException("卡密归属代理无效");
+                }
+                idsByAgent.computeIfAbsent(card.getAgentId(), key -> new ArrayList<>()).add(card.getId());
+            }
+            int affected = 0;
+            java.math.BigDecimal refund = java.math.BigDecimal.ZERO;
+            for (Map.Entry<Long, List<Long>> entry : idsByAgent.entrySet()) {
+                Map<String, Object> result = cardService.batchAction(entry.getKey(), entry.getValue(), "delete");
+                affected += ((Number) result.get("affected")).intValue();
+                refund = refund.add((java.math.BigDecimal) result.get("refund"));
+            }
+            return Map.of("ok", true, "affected", affected, "refund", refund);
+        }
+
         int affected = 0;
         for (Long id : ids) {
             try {
                 switch (action) {
-                    case "disable" -> { disable(id, reason); affected++; }
-                    case "enable" -> { enable(id); affected++; }
+                    case "disable" -> { disable(id, reason, actorAdminId); affected++; }
+                    case "enable" -> { enable(id, actorAdminId, role); affected++; }
                     case "void" -> { voidCard(id, reason); affected++; }
-                    default -> { }
+                    default -> throw new BusinessException("不支持的操作：" + action);
                 }
             } catch (BusinessException ignored) {
-                // 单条失败不影响其他
+                // 单条状态不匹配时跳过，其余卡密继续处理
             }
         }
         return Map.of("ok", true, "affected", affected);
@@ -159,7 +251,7 @@ public class AdminCardService {
     /** 预演：算出会影响多少用户、多少卡、多少天 */
     public Map<String, Object> previewExtend(String scope, String scopeValue, String addMode,
                                              int addDays, Double addPercent, String untilDate) {
-        List<AgentCard> targets = resolveTargets(scope, scopeValue, true);
+        List<AgentCard> targets = resolveTargets(scope, scopeValue, true, false);
         long machines = targets.stream().map(AgentCard::getMachineCode)
                 .filter(m -> m != null && !m.isBlank()).distinct().count();
 
@@ -185,7 +277,15 @@ public class AdminCardService {
         if (reason == null || reason.isBlank()) {
             throw new BusinessException("请填写加时原因");
         }
-        List<AgentCard> targets = resolveTargets(scope, scopeValue, includeExpired);
+        List<AgentCard> targets = resolveTargets(scope, scopeValue, includeExpired, true);
+        for (AgentCard c : targets) {
+            if (Integer.valueOf(1).equals(c.getLoginGuardLocked())) {
+                throw new BusinessException("请通过所属代理登录频率解封接口恢复");
+            }
+            if ("disabled".equals(c.getStatus())) {
+                throw new BusinessException("请先通过专用解封接口恢复卡密", 403);
+            }
+        }
         if (targets.isEmpty()) {
             throw new BusinessException("筛选条件下没有可加时的卡");
         }
@@ -277,8 +377,15 @@ public class AdminCardService {
 
         int restored = 0;
         for (AgentExtendDetail d : details) {
-            AgentCard c = cardMapper.selectById(d.getCardId());
+            AgentCard c = cardMapper.selectOne(new LambdaQueryWrapper<AgentCard>()
+                    .eq(AgentCard::getId, d.getCardId()).last("FOR UPDATE"));
             if (c == null) continue;
+            if (Integer.valueOf(1).equals(c.getLoginGuardLocked())) {
+                throw new BusinessException("请通过所属代理登录频率解封接口恢复");
+            }
+            if ("disabled".equals(c.getStatus())) {
+                throw new BusinessException("请先通过专用解封接口恢复卡密", 403);
+            }
             c.setExpireTime(d.getOldExpire());
             if (d.getOldExpire() == null || d.getOldExpire().isBefore(LocalDateTime.now())) {
                 c.setStatus("expired");
@@ -334,7 +441,7 @@ public class AdminCardService {
     // ══ 内部 ═══════════════════════════════════════════════════════
 
     /** 按 scope 解析目标卡集合 */
-    private List<AgentCard> resolveTargets(String scope, String scopeValue, boolean includeExpired) {
+    private List<AgentCard> resolveTargets(String scope, String scopeValue, boolean includeExpired, boolean forUpdate) {
         LambdaQueryWrapper<AgentCard> qw = new LambdaQueryWrapper<>();
         qw.ne(AgentCard::getMachineCode, "");
         LocalDateTime now = LocalDateTime.now();
@@ -379,6 +486,7 @@ public class AdminCardService {
         }
         // 不含已作废
         qw.ne(AgentCard::getStatus, "void");
+        if (forUpdate) qw.orderByAsc(AgentCard::getId).last("FOR UPDATE");
         return cardMapper.selectList(qw);
     }
 
@@ -410,7 +518,8 @@ public class AdminCardService {
     }
 
     private AgentCard mustGet(Long id) {
-        AgentCard c = cardMapper.selectById(id);
+        AgentCard c = cardMapper.selectOne(new LambdaQueryWrapper<AgentCard>()
+                .eq(AgentCard::getId, id).last("FOR UPDATE"));
         if (c == null) throw new BusinessException("卡密不存在", 404);
         return c;
     }

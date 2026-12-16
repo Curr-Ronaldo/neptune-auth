@@ -2,6 +2,7 @@ package com.neptune.auth.controller;
 
 import com.neptune.auth.common.BusinessException;
 import com.neptune.auth.config.AuthInterceptor;
+import com.neptune.auth.service.AgentLedgerService;
 import com.neptune.auth.service.DashboardService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,9 +24,11 @@ import java.util.Map;
 public class AgentDashboardController {
 
     private final DashboardService dashboardService;
+    private final AgentLedgerService ledgerService;
 
-    public AgentDashboardController(DashboardService dashboardService) {
+    public AgentDashboardController(DashboardService dashboardService, AgentLedgerService ledgerService) {
         this.dashboardService = dashboardService;
+        this.ledgerService = ledgerService;
     }
 
     private static Long agentId(HttpServletRequest request) {
@@ -49,13 +52,41 @@ public class AgentDashboardController {
                                       @RequestParam(name = "biz_type", required = false) String bizType,
                                       @RequestParam(required = false) String keyword,
                                       @RequestParam(required = false) Integer days,
+                                      @RequestParam(required = false) String scope,
+                                      @RequestParam(name = "agent_id", required = false) Long filterAgentId,
+                                      @RequestParam(required = false) String period,
+                                      @RequestParam(required = false) String from,
+                                      @RequestParam(required = false) String to,
                                       HttpServletRequest request) {
-        return dashboardService.ledger(agentId(request), page, pageSize, bizType, keyword, days);
+        return ledgerService.ledger(agentId(request), page, pageSize, bizType, keyword, days,
+                scope, filterAgentId, period, from, to);
     }
 
     @GetMapping("/ledger/summary")
     public Map<String, Object> ledgerSummary(@RequestParam(required = false) Integer days,
+                                             @RequestParam(required = false) String scope,
+                                             @RequestParam(name = "agent_id", required = false) Long filterAgentId,
+                                             @RequestParam(required = false) String period,
+                                             @RequestParam(required = false) String from,
+                                             @RequestParam(required = false) String to,
                                              HttpServletRequest request) {
-        return dashboardService.ledgerSummary(agentId(request), days);
+        return ledgerService.summary(agentId(request), days, scope, filterAgentId, period, from, to);
+    }
+
+    @GetMapping("/ledger/scope")
+    public Map<String, Object> ledgerScope(HttpServletRequest request) {
+        return ledgerService.scope(agentId(request));
+    }
+
+    @GetMapping("/ledger/reconciliation")
+    public Map<String, Object> reconciliation(@RequestParam(required = false) String scope,
+                                              @RequestParam(name = "agent_id", required = false) Long filterAgentId,
+                                              @RequestParam(required = false) String period,
+                                              @RequestParam(required = false) String from,
+                                              @RequestParam(required = false) String to,
+                                              @RequestParam(required = false) Integer days,
+                                              @RequestParam(defaultValue = "6") Integer months,
+                                              HttpServletRequest request) {
+        return ledgerService.reconciliation(agentId(request), scope, filterAgentId, period, from, to, days, months);
     }
 }

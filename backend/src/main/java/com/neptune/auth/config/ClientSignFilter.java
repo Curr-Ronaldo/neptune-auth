@@ -35,6 +35,7 @@ public class ClientSignFilter extends OncePerRequestFilter {
     /** 需要一次性 challenge 的端点（其余只要 Ts/Seq/Sig） */
     private static final Set<String> NONCE_PATHS = Set.of(
             "/api/v1/client/login",
+            "/api/v1/client/trial",
             "/api/v1/client/recharge",
             "/api/v1/client/unbind",
             "/api/v1/client/password");

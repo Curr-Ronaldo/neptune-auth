@@ -166,6 +166,39 @@
   border-color: var(--text-secondary);
 }
 
+/* 全站原生下拉框：统一控制外观，保留各页面现有尺寸布局 */
+select:not(.fc-select) {
+  box-sizing: border-box;
+  min-height: var(--input-h, 32px);
+  padding-right: 30px;
+  border: 1px solid var(--a-line, var(--border));
+  border-radius: var(--radius-control, 8px);
+  background-color: var(--a-surface, var(--bg-container));
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 10px center !important;
+  color: var(--a-ink, var(--text-primary));
+  outline: none;
+  appearance: none;
+  cursor: pointer;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease, background-color 0.12s ease;
+}
+
+select:not(.fc-select):hover:not(:disabled) {
+  border-color: var(--a-line-strong, var(--border-strong));
+  background-color: var(--a-bg-subtle, var(--bg-layout));
+}
+
+select:not(.fc-select):focus-visible {
+  border-color: var(--focus-ring, #2563eb);
+  box-shadow: 0 0 0 3px var(--focus-halo, rgba(37, 99, 235, 0.12));
+}
+
+select:not(.fc-select):disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
 /* ── 标签 / 徽章 ──────────────────────────────────────────────────────── */
 .chip {
   display: inline-flex;
@@ -243,6 +276,27 @@
   padding: 0 16px;
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-primary);
+  vertical-align: middle;
+}
+
+/* 全站表格密度沿用卡密列表；ID 优先级覆盖页面 scoped 的尺寸规则。
+   colspan 单元格用于空态和展开详情，保留各自的内容间距。 */
+#app table > thead > tr > th {
+  box-sizing: border-box;
+  height: 44px;
+  padding: 0 14px;
+  font-size: var(--fs-small);
+  line-height: 1.6;
+  vertical-align: middle;
+}
+
+#app table > tbody > tr > td:not([colspan]),
+#app table > tfoot > tr > td {
+  box-sizing: border-box;
+  height: 48px;
+  padding: 6px 14px;
+  font-size: var(--fs-small);
+  line-height: 1.6;
   vertical-align: middle;
 }
 

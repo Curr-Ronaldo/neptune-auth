@@ -9,6 +9,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { adminApi as api } from '../../api/admin'
 import { toastError, toastSuccess } from '../../composables/useToast'
+import FilterSelect from '../../components/FilterSelect.vue'
 
 interface Col {
   key: string
@@ -201,6 +202,9 @@ const TYPE_META: Record<string, { title: string; sub: string; columns: Col[]; fi
 const route = useRoute()
 const type = computed(() => (route.meta.logType as string) || 'system')
 const meta = computed(() => TYPE_META[type.value] || TYPE_META.system)
+const filterOptions = computed(() => meta.value.filters
+  ? [{ label: `全部${meta.value.filters.label}`, value: '' }, ...meta.value.filters.options.map(option => ({ label: option.n, value: option.v }))]
+  : [])
 
 const items = ref<Row[]>([])
 const total = ref(0)
@@ -304,17 +308,38 @@ onMounted(load)
 </script>
 
 <template>
-  <div class="admin-page">
-    <header class="a-head a-rise">
-      <div>
-        <h1 class="a-title">{{ meta.title }}</h1>
-        <p class="a-sub">{{ meta.sub }}</p>
+  <div class="admin-page ax-page logs-page">
+    <header class="ax-hero a-rise">
+      <div class="ax-hero-main">
+        <div>
+          <div class="ax-eyebrow">SUPER ADMIN · AUDIT CENTER</div>
+          <h1 class="ax-title">{{ meta.title }}</h1>
+          <p class="ax-desc">{{ meta.sub }}</p>
+          <div class="ax-hero-meta">
+            <span class="ax-chip"><i class="is-green"></i>共 {{ total }} 条记录</span>
+            <span class="ax-chip"><i></i>第 {{ page }}/{{ pages }} 页</span>
+            <span class="ax-chip"><i class="is-amber"></i>每页 {{ pageSize }} 条</span>
+          </div>
+        </div>
       </div>
-      <div class="a-head-actions">
-        <button v-if="type === 'release'" class="a-btn is-ghost is-sm" @click="showRelease = true">登记发布</button>
-        <button class="a-btn is-ghost is-sm" :disabled="loading" @click="load()">刷新</button>
+      <div class="ax-hero-actions">
+        <button v-if="type === 'release'" class="a-btn is-primary is-sm" @click="showRelease = true">登记发布</button>
+        <button class="a-btn is-ghost is-sm" :disabled="loading" @click="load()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-3-6.7M21 3v6h-6" />
+          </svg>
+          刷新
+        </button>
       </div>
     </header>
+
+    <nav class="audit-nav a-rise" aria-label="日志分类">
+      <button :class="{ active: type === 'system' }" @click="$router.push({ name: 'adminLogsSystem' })">系统日志</button>
+      <button :class="{ active: type === 'agent' }" @click="$router.push({ name: 'adminLogsAgent' })">代理日志</button>
+      <button @click="$router.push({ name: 'adminCardLogs' })">卡密日志</button>
+      <button :class="{ active: type === 'backup' }" @click="$router.push({ name: 'adminLogsBackup' })">备份日志</button>
+      <button v-if="type === 'pin'" class="active" @click="$router.push({ name: 'adminLogsPin' })">证书 Pin</button>
+    </nav>
 
     <div v-if="type === 'card' || type === 'pin'" class="log-tabs">
       <button
@@ -328,7 +353,7 @@ onMounted(load)
         @click="$router.push({ name: 'adminLogsPin' })"
       >证书 Pin</button>
     </div>
-    <section class="filter-card a-rise">
+    <section class="filter-card a-rise logs-filter">
       <div class="fc-row">
         <div class="fc-field is-grow">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -339,15 +364,7 @@ onMounted(load)
           </svg>
           <input v-model="keyword" class="fc-input" placeholder="关键字搜索" @keyup.enter="search" />
         </div>
-        <div v-if="meta.filters" class="fc-field is-mid is-sel">
-          <select v-model="filter" class="fc-select" @change="search">
-            <option value="">全部{{ meta.filters.label }}</option>
-            <option v-for="o in meta.filters.options" :key="o.v" :value="o.v">{{ o.n }}</option>
-          </select>
-          <svg class="fc-chevron" width="10" height="10" viewBox="0 0 24 24" fill="none"
-               stroke="currentColor" stroke-width="2.4" stroke-linecap="round"
-               stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
-        </div>
+        <FilterSelect v-if="meta.filters" v-model="filter" class="log-filter-select" :options="filterOptions" :aria-label="`筛选${meta.filters.label}`" @change="search" />
         <button class="a-btn is-primary is-sm" @click="search">
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
@@ -363,7 +380,14 @@ onMounted(load)
 
     <div v-if="error" class="err-note">{{ error }}</div>
 
-    <div class="a-table-wrap a-rise">
+    <div class="a-table-wrap a-rise logs-table-card">
+      <header class="logs-table-head">
+        <div>
+          <h2>{{ meta.title }}明细</h2>
+          <p>按当前条件检索到 {{ total }} 条记录</p>
+        </div>
+        <span class="ax-pill">{{ page }}/{{ pages }} 页</span>
+      </header>
       <table class="a-table">
         <thead>
           <tr>
@@ -394,7 +418,7 @@ onMounted(load)
 
     <!-- 发布登记 -->
     <Teleport to="body">
-      <div v-if="showRelease" class="mask" @click.self="showRelease = false">
+      <div v-if="showRelease" class="mask">
         <div class="modal">
           <header class="modal-head"><h2>登记发布记录</h2></header>
           <div class="modal-body">
@@ -425,6 +449,28 @@ onMounted(load)
 </template>
 
 <style scoped>
+.log-filter-select { flex: 0 1 220px; min-width: 172px; }
+.audit-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 4px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-card);
+  background: var(--bg-container);
+}
+.audit-nav button {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--radius-small);
+  color: var(--text-tertiary);
+  font-size: var(--fs-caption);
+  cursor: pointer;
+  transition: background var(--dur) var(--ease-standard), color var(--dur) var(--ease-standard);
+}
+.audit-nav button:hover { background: var(--bg-layout); color: var(--text-primary); }
+.audit-nav button.active { background: var(--surface-subtle); color: var(--text-primary); font-weight: 600; }
 .log-tabs { display: flex; gap: 6px; margin: 10px 0 4px; }
 .log-tab {
   height: 28px; padding: 0 12px;
@@ -433,8 +479,23 @@ onMounted(load)
   font-size: var(--fs-caption); cursor: pointer;
 }
 .log-tab:hover { background: var(--bg-hover); color: var(--text-primary); }
-.log-tab.on { background: #12b76a; border-color: #12b76a; color: #fff; box-shadow: 0 2px 8px rgba(18, 183, 106, 0.28); }
-.err-note { margin: 8px 0; padding: 8px 12px; border-radius: var(--radius-control); background: #fdecea; color: #b3261e; font-size: var(--fs-caption); }
+.log-tab.on { background: var(--accent-green); border-color: var(--accent-green); color: #fff; }
+.logs-filter { margin-bottom: 0; }
+.logs-table-card { padding: 0; overflow: hidden; }
+.logs-table-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+.logs-table-head h2 { margin: 0; color: var(--text-primary); font-size: var(--fs-md); font-weight: 600; }
+.logs-table-head p { margin: 3px 0 0; color: var(--text-tertiary); font-size: var(--fs-caption); }
+.logs-table-card > .a-table { min-width: 860px; }
+.logs-table-card .a-table thead th { height: 40px; }
+.logs-table-card .a-table tbody td { height: 48px; }
+.err-note { margin: 0; padding: 10px 14px; border-radius: var(--radius-control); background: var(--surface-tint-danger); color: var(--danger-text); font-size: var(--fs-caption); }
 .a-table tbody tr:hover { background: var(--bg-hover); }
 .is-mono { font-family: var(--font-mono); font-size: var(--fs-small); color: var(--text-tertiary); }
 .is-clip { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -443,10 +504,10 @@ onMounted(load)
 .tf-info { font-size: var(--fs-caption); color: var(--text-tertiary); }
 .pager { display: flex; align-items: center; gap: 4px; }
 
-.chip.is-success { background: #e8f5ec; color: #1a7f3c; }
-.chip.is-danger { background: #fdecea; color: #b3261e; }
-.chip.is-warn { background: #fdf3e2; color: #9a5b00; }
-.chip.is-info { background: #eef4ff; color: #1d4ed8; }
+.chip.is-success { background: var(--surface-tint-success); color: var(--success-text); }
+.chip.is-danger { background: var(--surface-tint-danger); color: var(--danger-text); }
+.chip.is-warn { background: var(--surface-tint-warning); color: var(--warning-text); }
+.chip.is-info { background: var(--surface-tint-info); color: var(--info-text); }
 .chip.is-neutral { background: var(--bg-muted); color: var(--text-secondary); }
 
 .mask { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; background: rgba(24,24,27,0.28); }
@@ -458,4 +519,10 @@ onMounted(load)
 .field { display: flex; flex-direction: column; gap: 5px; }
 .field-label { font-size: var(--fs-caption); color: var(--text-secondary); }
 .input { height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg-container); color: var(--text-primary); font-size: var(--fs-body); }
+
+@media (max-width: 720px) {
+  .logs-table-head { padding: 12px 14px; }
+  .logs-table-head .ax-pill { display: none; }
+  .audit-nav { overflow-x: auto; flex-wrap: nowrap; }
+}
 </style>

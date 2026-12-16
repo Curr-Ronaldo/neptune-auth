@@ -10,6 +10,8 @@ import com.neptune.auth.domain.entity.PlatformPricingLog;
 import com.neptune.auth.mapper.AgentLedgerMapper;
 import com.neptune.auth.mapper.AgentMapper;
 import com.neptune.auth.mapper.AgentRechargeCodeMapper;
+import com.neptune.auth.mapper.AgentCardTypeMapper;
+import com.neptune.auth.mapper.AgentLineMapper;
 import com.neptune.auth.mapper.PlatformCampaignMapper;
 import com.neptune.auth.mapper.PlatformPricingLogMapper;
 import org.springframework.stereotype.Service;
@@ -39,18 +41,24 @@ public class AdminPricingService {
     private final AgentRechargeCodeMapper codeMapper;
     private final PlatformPricingLogMapper pricingLogMapper;
     private final PlatformCampaignMapper campaignMapper;
+    private final AgentCardTypeMapper cardTypeMapper;
+    private final AgentLineMapper agentLineMapper;
     private final SecureRandom rnd = new SecureRandom();
 
     public AdminPricingService(AgentMapper agentMapper,
                                AgentLedgerMapper ledgerMapper,
                                AgentRechargeCodeMapper codeMapper,
                                PlatformPricingLogMapper pricingLogMapper,
-                               PlatformCampaignMapper campaignMapper) {
+                               PlatformCampaignMapper campaignMapper,
+                               AgentCardTypeMapper cardTypeMapper,
+                               AgentLineMapper agentLineMapper) {
         this.agentMapper = agentMapper;
         this.ledgerMapper = ledgerMapper;
         this.codeMapper = codeMapper;
         this.pricingLogMapper = pricingLogMapper;
         this.campaignMapper = campaignMapper;
+        this.cardTypeMapper = cardTypeMapper;
+        this.agentLineMapper = agentLineMapper;
     }
 
     // ══ 平台基准单价 ══════════════════════════════════════════════
@@ -63,7 +71,7 @@ public class AdminPricingService {
 
         BigDecimal basePrice = last != null ? last.getNewPrice() : new BigDecimal("0.7143");
 
-        List<Agent> agents = agentMapper.selectList(new LambdaQueryWrapper<>());
+        List<Agent> agents = directAgents();
         List<Map<String, Object>> preview = new ArrayList<>();
         for (Agent a : agents) {
             BigDecimal discount = a.getDiscount() == null ? BigDecimal.ONE : a.getDiscount();
@@ -89,7 +97,7 @@ public class AdminPricingService {
 
     /** 调整基准价 */
     @Transactional
-    public Map<String, Object> setPricing(BigDecimal newPrice, boolean syncAgents,
+    public Map<String, Object> setPricing(BigDecimal newPrice,
                                           Long adminId, String adminName, String note) {
         if (newPrice == null || newPrice.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException("单价必须大于 0");
@@ -97,7 +105,9 @@ public class AdminPricingService {
         PlatformPricingLog last = pricingLogMapper.selectOne(
                 new LambdaQueryWrapper<PlatformPricingLog>()
                         .orderByDesc(PlatformPricingLog::getId).last("LIMIT 1"));
-        BigDecimal oldPrice = last != null ? last.getNewPrice() : new BigDecimal("0.7143");
+        BigDecimal oldPrice = last != null && last.getNewPrice() != null
+                && last.getNewPrice().compareTo(BigDecimal.ZERO) > 0
+                ? last.getNewPrice() : new BigDecimal("0.7143");
 
         PlatformPricingLog log = new PlatformPricingLog();
         log.setOldPrice(oldPrice);
@@ -108,13 +118,55 @@ public class AdminPricingService {
         log.setNote(note);
         pricingLogMapper.insert(log);
 
-        int synced = 0;
-        if (syncAgents) {
-            for (Agent a : agentMapper.selectList(new LambdaQueryWrapper<>())) {
-                a.setUnitPrice(newPrice);
-                a.setUpdateBy("admin");
-                agentMapper.updateById(a);
-                synced++;
+        int syncedAgents = 0;
+        int syncedLines = 0;
+        int syncedCardTypes = 0;
+        BigDecimal ratio = newPrice.divide(oldPrice, 12, RoundingMode.HALF_UP);
+
+        // 价格线以平台价为比例基准，保留总代理设置的线溢价。
+        Map<Long, BigDecimal> linePrices = new LinkedHashMap<>();
+        for (var line : agentLineMapper.selectList(null)) {
+            if (line.getBaseUnitPrice() == null) continue;
+            BigDecimal updatedPrice = scalePrice(line.getBaseUnitPrice(), ratio);
+            line.setBaseUnitPrice(updatedPrice);
+            line.setUpdateBy("admin:platform-pricing");
+            agentLineMapper.updateById(line);
+            linePrices.put(line.getRootAgentId(), updatedPrice);
+            syncedLines++;
+        }
+
+        Agent superAdmin = agentMapper.selectOne(new LambdaQueryWrapper<Agent>()
+                .eq(Agent::getUsername, "admin").last("LIMIT 1"));
+        Long superAdminId = superAdmin == null ? null : superAdmin.getId();
+        for (Agent agent : agentMapper.selectList(null)) {
+            if (agent.getUnitPrice() == null) continue;
+            boolean topLevel = agent.getParentId() == null
+                    || (superAdminId != null && superAdminId.equals(agent.getParentId()));
+            if (topLevel) {
+                agent.setUnitPrice(linePrices.getOrDefault(agent.getId(), newPrice));
+            } else {
+                agent.setUnitPrice(scalePrice(agent.getUnitPrice(), ratio));
+            }
+            agent.setUpdateBy("admin:platform-pricing");
+            agentMapper.updateById(agent);
+            syncedAgents++;
+        }
+
+        // 卡种当前单价与划线原价同步缩放；已生成卡密、批次和流水保留历史快照。
+        for (var type : cardTypeMapper.selectList(null)) {
+            boolean changed = false;
+            if (type.getUnitPrice() != null) {
+                type.setUnitPrice(scalePrice(type.getUnitPrice(), ratio));
+                changed = true;
+            }
+            if (type.getOriginalPrice() != null) {
+                type.setOriginalPrice(scalePrice(type.getOriginalPrice(), ratio));
+                changed = true;
+            }
+            if (changed) {
+                type.setUpdateBy("admin:platform-pricing");
+                cardTypeMapper.updateById(type);
+                syncedCardTypes++;
             }
         }
 
@@ -122,8 +174,14 @@ public class AdminPricingService {
         out.put("ok", true);
         out.put("old_price", oldPrice);
         out.put("new_price", newPrice);
-        out.put("synced_agents", synced);
+        out.put("synced_agents", syncedAgents);
+        out.put("synced_lines", syncedLines);
+        out.put("synced_card_types", syncedCardTypes);
         return out;
+    }
+
+    private static BigDecimal scalePrice(BigDecimal price, BigDecimal ratio) {
+        return price.multiply(ratio).setScale(4, RoundingMode.HALF_UP);
     }
 
     /** 价格变更历史 */
@@ -276,7 +334,7 @@ public class AdminPricingService {
         var p = codeMapper.selectPage(
                 new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(page, pageSize), qw);
         Map<Long, String> agents = new LinkedHashMap<>();
-        for (Agent a : agentMapper.selectList(new LambdaQueryWrapper<>())) {
+        for (Agent a : agentMapper.selectList(new LambdaQueryWrapper<Agent>())) {
             agents.put(a.getId(), a.getUsername());
         }
 
@@ -318,7 +376,14 @@ public class AdminPricingService {
     public Map<String, Object> ledger(int page, int pageSize, Long agentId, String keyword,
                                       String bizType, Integer days) {
         LambdaQueryWrapper<AgentLedger> qw = new LambdaQueryWrapper<>();
-        if (agentId != null) qw.eq(AgentLedger::getAgentId, agentId);
+        List<Long> directAgentIds = directAgentIds();
+        if (directAgentIds.isEmpty()) return Map.of("items", List.of(), "total", 0L);
+        if (agentId != null) {
+            if (!directAgentIds.contains(agentId)) return Map.of("items", List.of(), "total", 0L);
+            qw.eq(AgentLedger::getAgentId, agentId);
+        } else {
+            qw.in(AgentLedger::getAgentId, directAgentIds);
+        }
         if (bizType != null && !bizType.isBlank()) {
             qw.eq(AgentLedger::getBizType, bizType.trim());
         }
@@ -334,7 +399,7 @@ public class AdminPricingService {
         var p = ledgerMapper.selectPage(
                 new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(page, pageSize), qw);
         Map<Long, String> agents = new LinkedHashMap<>();
-        for (Agent a : agentMapper.selectList(new LambdaQueryWrapper<>())) {
+        for (Agent a : directAgents()) {
             agents.put(a.getId(), a.getUsername());
         }
 
@@ -361,14 +426,21 @@ public class AdminPricingService {
     }
 
     /**
-     * 平台流水汇总（全网或指定代理）。
+     * 平台流水汇总（总代理范围或指定总代理）。
      *
-     * @param agentId 代理 id，null = 全网
+     * @param agentId 代理 id，null = 全部总代理
      * @param days    统计区间（1/7/30，null = 全部时间）
      */
     public Map<String, Object> ledgerSummary(Long agentId, Integer days) {
         LambdaQueryWrapper<AgentLedger> q = new LambdaQueryWrapper<>();
-        if (agentId != null) q.eq(AgentLedger::getAgentId, agentId);
+        List<Long> directAgentIds = directAgentIds();
+        if (agentId != null) {
+            q.eq(AgentLedger::getAgentId, directAgentIds.contains(agentId) ? agentId : -1L);
+        } else if (directAgentIds.isEmpty()) {
+            q.eq(AgentLedger::getAgentId, -1L);
+        } else {
+            q.in(AgentLedger::getAgentId, directAgentIds);
+        }
         if (days != null && days > 0) {
             q.ge(AgentLedger::getCreateTime, LocalDateTime.now().minusDays(days));
         }
@@ -396,7 +468,7 @@ public class AdminPricingService {
         }
 
         BigDecimal totalBalance = BigDecimal.ZERO;
-        for (Agent a : agentMapper.selectList(new LambdaQueryWrapper<>())) {
+        for (Agent a : directAgents()) {
             if (a.getBalance() != null) totalBalance = totalBalance.add(a.getBalance());
         }
 
@@ -418,15 +490,17 @@ public class AdminPricingService {
      * @param days 统计区间（null = 全部时间），余额与最后变动时间不受区间限制
      */
     public Map<String, Object> agentLedgerSummary(Integer days) {
+        List<Long> directAgentIds = directAgentIds();
         LambdaQueryWrapper<AgentLedger> q = new LambdaQueryWrapper<>();
+        if (directAgentIds.isEmpty()) q.eq(AgentLedger::getAgentId, -1L);
+        else q.in(AgentLedger::getAgentId, directAgentIds);
         if (days != null && days > 0) {
             q.ge(AgentLedger::getCreateTime, LocalDateTime.now().minusDays(days));
         }
         q.orderByAsc(AgentLedger::getCreateTime);
         List<AgentLedger> all = ledgerMapper.selectList(q);
 
-        List<Agent> agents = agentMapper.selectList(new LambdaQueryWrapper<Agent>()
-                .orderByDesc(Agent::getBalance));
+        List<Agent> agents = directAgents();
 
         Map<Long, Map<String, Object>> buckets = new LinkedHashMap<>();
         for (Agent a : agents) {
@@ -505,7 +579,11 @@ public class AdminPricingService {
                 .toLocalDate().atStartOfDay();
         LocalDateTime from = firstOfThisMonth.minusMonths(n - 1L);
 
-        List<AgentLedger> all = ledgerMapper.selectList(new LambdaQueryWrapper<AgentLedger>()
+        List<Long> directAgentIds = directAgentIds();
+        LambdaQueryWrapper<AgentLedger> monthlyQuery = new LambdaQueryWrapper<>();
+        if (directAgentIds.isEmpty()) monthlyQuery.eq(AgentLedger::getAgentId, -1L);
+        else monthlyQuery.in(AgentLedger::getAgentId, directAgentIds);
+        List<AgentLedger> all = ledgerMapper.selectList(monthlyQuery
                 .ge(AgentLedger::getCreateTime, from)
                 .orderByAsc(AgentLedger::getCreateTime));
 
@@ -587,7 +665,7 @@ public class AdminPricingService {
             }
         }
 
-        List<Agent> agents = agentMapper.selectList(new LambdaQueryWrapper<>());
+        List<Agent> agents = directAgents();
         List<Map<String, Object>> rows = new ArrayList<>();
 
         for (Agent a : agents) {
@@ -630,6 +708,23 @@ public class AdminPricingService {
     }
 
     // ══ 工具 ═══════════════════════════════════════════════════════
+
+    private List<Agent> directAgents() {
+        Agent superAdmin = agentMapper.selectOne(new LambdaQueryWrapper<Agent>()
+                .eq(Agent::getUsername, "admin").last("LIMIT 1"));
+        if (superAdmin == null) return List.of();
+        return agentMapper.selectList(new LambdaQueryWrapper<Agent>()
+                .eq(Agent::getParentId, superAdmin.getId())
+                .orderByDesc(Agent::getBalance));
+    }
+
+    private List<Long> directAgentIds() {
+        List<Long> ids = new ArrayList<>();
+        for (Agent agent : directAgents()) {
+            ids.add(agent.getId());
+        }
+        return ids;
+    }
 
     private String randBlock() {
         String chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";

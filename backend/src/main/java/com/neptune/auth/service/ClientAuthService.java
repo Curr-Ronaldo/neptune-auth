@@ -11,6 +11,8 @@ import com.neptune.auth.domain.entity.ClientSession;
 import com.neptune.auth.domain.entity.ClientUser;
 import com.neptune.auth.mapper.AgentCardMapper;
 import com.neptune.auth.mapper.ClientUserMapper;
+import com.neptune.auth.mapper.ClientAccessMapper;
+import com.neptune.auth.common.LoginFrequencyLockedException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -45,6 +47,9 @@ public class ClientAuthService {
     private final ClientMetaService meta;
     private final ClientRateLimiter limiter;
     private final ClientDeviceService deviceService;
+    private final ClientAccessMapper access;
+    private final ClientAccessSettings accessSettings;
+    private final ClientLoginGuardService loginGuard;
     private final com.neptune.auth.mapper.SystemSettingMapper settingMapper;
     private final com.neptune.auth.mapper.AgentCardTypeMapper cardTypeMapper;
     private final boolean trustEnabled;
@@ -62,6 +67,9 @@ public class ClientAuthService {
                              ClientMetaService meta,
                              ClientRateLimiter limiter,
                              ClientDeviceService deviceService,
+                             ClientAccessMapper access,
+                             ClientAccessSettings accessSettings,
+                             ClientLoginGuardService loginGuard,
                              com.neptune.auth.mapper.SystemSettingMapper settingMapper,
                              com.neptune.auth.mapper.AgentCardTypeMapper cardTypeMapper,
                              @Value("${neptune.auth.client-session-ttl-seconds:300}") long ttlSeconds,
@@ -75,6 +83,9 @@ public class ClientAuthService {
         this.meta = meta;
         this.limiter = limiter;
         this.deviceService = deviceService;
+        this.access = access;
+        this.accessSettings = accessSettings;
+        this.loginGuard = loginGuard;
         this.settingMapper = settingMapper;
         this.cardTypeMapper = cardTypeMapper;
         this.ttlSeconds = Math.max(60, ttlSeconds);
@@ -221,7 +232,8 @@ public class ClientAuthService {
     }
     // ══ 登录 ═══════════════════════════════════════════════════════
 
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED,
+            noRollbackFor = LoginFrequencyLockedException.class)
     public Map<String, Object> login(String username, String password, String hwid,
                                      String ip, String userAgent,
                                      Map<String, String> components) {
@@ -242,6 +254,10 @@ public class ClientAuthService {
                     ip, hwid, null, null, "账号或密码错误", false);
             throw new BusinessException("账号或密码错误", 401);
         }
+
+        access.lockUser(u.getId());
+        u = userMapper.selectById(u.getId());
+        loginGuard.requireUnlocked(u.getId());
 
         if (u.getEnabled() == null || u.getEnabled() != 1 || "banned".equals(u.getStatus())) {
             String reason = u.getBanReason() == null || u.getBanReason().isBlank()
@@ -315,6 +331,10 @@ public class ClientAuthService {
             throw new ApiCodeException(ApiCodes.EXPIRED, "账号未充值或已到期，请先充值卡密后再登录", 403);
         }
 
+        if (loginGuard.recordLogin(u)) {
+            throw new LoginFrequencyLockedException(ClientLoginGuardService.REASON);
+        }
+
         // 建会话
         ClientSession session = security.createSession(
                 u.getId(), u.getUsername(), machine, ip, userAgent, null, meta.sessionTtlSeconds());
@@ -365,6 +385,38 @@ public class ClientAuthService {
         return out;
     }
 
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    public Map<String, Object> trial(String username, String password, String hwid,
+                                     String ip, Map<String, String> components) {
+        if (!accessSettings.trialEnabled()) throw new ApiCodeException("trial_disabled", "试用功能未启用", 403);
+        String machine = normalizeHwid(hwid);
+        if (machine.isEmpty() || machine.length() > 128) throw new BusinessException("hwid 长度必须为 1-128");
+        ClientUser authenticated = authenticate(username, password, machine, ip);
+        access.lockUser(authenticated.getId());
+        ClientUser u = userMapper.selectById(authenticated.getId());
+        loginGuard.requireUnlocked(u.getId());
+        if (u.getMachineCode() != null && !u.getMachineCode().isBlank()
+                && !machine.equals(normalizeHwid(u.getMachineCode()))) {
+            throw new ApiCodeException(ApiCodes.UNBIND_REQUIRED, "请先完成设备解绑后领取试用", 403);
+        }
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime existing = access.trialExpireForUser(u.getId());
+        if (existing == null) {
+            access.grantTrial(machine, u.getId(), now.plusMinutes(accessSettings.trialMinutes()), now);
+        }
+        Long owner = access.lockTrialOwner(machine);
+        if (!u.getId().equals(owner)) throw new ApiCodeException("trial_already_claimed", "该设备已领取过试用", 409);
+        LocalDateTime expire = access.trialExpireForUser(u.getId());
+        if (expire == null) throw new ApiCodeException("trial_already_claimed", "该账号已领取过试用", 409);
+        if (u.getMachineCode() == null || u.getMachineCode().isBlank()) {
+            u.setMachineCode(machine);
+            userMapper.updateById(u);
+        }
+        deviceService.record(u.getId(), machine, components, ip);
+        return Map.of("ok", true, "trial_expire_at", expire,
+                "remain_seconds", remainSeconds(expire), "next_action", "login");
+    }
+
     // ══ 账号密码校验（不带会话副作用，充值/查询用）════════════════════
 
     /**
@@ -392,6 +444,7 @@ public class ClientAuthService {
                     ? "账号已被封停" : u.getBanReason();
             throw new BusinessException(reason, 403);
         }
+        loginGuard.requireUnlocked(u.getId());
         String banReason = security.checkBanned(u.getId());
         if (banReason != null) {
             throw new BusinessException(banReason, 403);
@@ -451,6 +504,11 @@ public class ClientAuthService {
             security.kickUser(u.getId(), reason);
             throw new ClientExitException(reason, "banned", 403);
         }
+        try { loginGuard.requireUnlocked(u.getId()); }
+        catch (ApiCodeException locked) {
+            security.kickUser(u.getId(), locked.getMessage());
+            throw new ClientExitException(locked.getMessage(), "kicked", 403);
+        }
         String banReason = security.checkBanned(u.getId());
         if (banReason != null) {
             security.kickUser(u.getId(), banReason);
@@ -501,6 +559,7 @@ public class ClientAuthService {
         if (s.getExpireAt() == null || s.getExpireAt().isBefore(LocalDateTime.now())) {
             throw new BusinessException("会话已过期，请重新登录", 401);
         }
+        loginGuard.requireUnlocked(s.getUserId());
         String banReason = security.checkBanned(s.getUserId());
         if (banReason != null) {
             throw new BusinessException(banReason, 403);
@@ -573,7 +632,7 @@ public class ClientAuthService {
     /** 账号当前有效到期时间：账号字段、名下卡、本机绑定的卡三者取最大 */
     private LocalDateTime effectiveExpire(ClientUser u) {
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime exp = u.getExpireTime();
+        LocalDateTime exp = later(u.getExpireTime(), access.trialExpireForUser(u.getId()));
 
         List<AgentCard> byUser = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
                 .eq(AgentCard::getUserId, u.getId())

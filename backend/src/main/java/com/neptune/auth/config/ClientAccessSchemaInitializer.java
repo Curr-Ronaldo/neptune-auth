@@ -106,6 +106,39 @@ public class ClientAccessSchemaInitializer implements ApplicationRunner {
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                 """);
         seedKernelLayouts();
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS client_integrity_policy (
+                    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    file_name VARCHAR(128) NOT NULL,
+                    mode VARCHAR(16) NOT NULL DEFAULT 'report',
+                    allow_unknown TINYINT NOT NULL DEFAULT 1,
+                    hashes TEXT NULL,
+                    note VARCHAR(255) NULL,
+                    enabled TINYINT NOT NULL DEFAULT 1,
+                    updated_by VARCHAR(64) NULL,
+                    created_at DATETIME(6) NOT NULL,
+                    updated_at DATETIME(6) NOT NULL,
+                    UNIQUE KEY uk_integrity_policy_file (file_name)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS client_integrity_log (
+                    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    user_id BIGINT NULL,
+                    session_id VARCHAR(128) NULL,
+                    hwid VARCHAR(128) NULL,
+                    file_name VARCHAR(128) NOT NULL,
+                    found_hash VARCHAR(64) NULL,
+                    kind VARCHAR(32) NOT NULL,
+                    detail VARCHAR(512) NULL,
+                    proof_ok TINYINT NOT NULL DEFAULT 1,
+                    ip VARCHAR(64) NULL,
+                    created_at DATETIME(6) NOT NULL,
+                    KEY idx_integrity_log_user (user_id, created_at),
+                    KEY idx_integrity_log_file (file_name, created_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                """);
+        seedIntegrityPolicies();
         jdbc.update("""
                 INSERT IGNORE INTO client_manual_card_lock(user_id,card_id,created_at)
                 SELECT u.id,c.id,CURRENT_TIMESTAMP(6)
@@ -180,6 +213,37 @@ public class ClientAccessSchemaInitializer implements ApplicationRunner {
         } catch (Exception e) {
             // 导入失败不影响服务启动，后台仍可通过 /api/v1/admin/kernel-layouts/import 补数据
             log.warn("seed kernel_layout failed: {}", e.getMessage());
+        }
+    }
+
+    /** 默认完整性策略：全部 report（不阻断）；leechcore.dll 允许用户替换（allow_unknown=1）。已有行不覆盖。 */
+    private void seedIntegrityPolicies() {
+        Object[][] rows = {
+                {"leechcore.dll", "report", 1,
+                        "b36172b574af19b5243ef09cb68e6d2fa84096798abe474620bbb85cd60f848b",
+                        "DMA 兼容：允许用户替换 leechcore 版本，只上报不拦"},
+                {"vmm.dll", "report", 0,
+                        "419ee09a483094d7e1cf7f99733ee505c8e276db2a69d4072e94796791a81443",
+                        "MemProcFS 主体"},
+                {"leechcore_driver.dll", "report", 0,
+                        "18a0125f71ac1a37127207c364024739f134f9bdedc77c68db9e51dcb0736c70",
+                        "LeechCore 驱动封装"},
+                {"FTD3XX.dll", "report", 0,
+                        "3c0fc158fd4aa604c526d58ed8274ae830d53e69e01210cc5b5fa54ec5a9b7c0",
+                        "FTDI 驱动库"},
+                {"FTD3XXWU.dll", "report", 0,
+                        "c507cb40f188740c4a7ba3aae4f848a305192b9b7c9e8e9264b1d66335824bfa",
+                        "FTDI 驱动库"},
+                {"embree4.dll", "report", 0,
+                        "8cdeabd3b0f954f527f692a15bfc73ddb473883df790781a2306f8f1df8980a3",
+                        "Embree 射线库"},
+        };
+        for (Object[] r : rows) {
+            jdbc.update("""
+                    INSERT IGNORE INTO client_integrity_policy
+                    (file_name,mode,allow_unknown,hashes,note,enabled,created_at,updated_at)
+                    VALUES (?,?,?,?,?,1,NOW(6),NOW(6))
+                    """, r[0], r[1], r[2], r[3], r[4]);
         }
     }
 

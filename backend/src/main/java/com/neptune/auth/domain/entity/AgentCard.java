@@ -50,6 +50,12 @@ public class AgentCard {
 
     /** 封停来源：agent / admin / system */
     private String disabledBy;
+    private Long disabledByAgentId;
+    private Long disabledByAdminId;
+    private Integer loginGuardLocked;
+    private String loginGuardReason;
+    private String loginGuardBy;
+    private LocalDateTime loginGuardResetAt;
 
     @TableLogic
     private Integer deleted;
@@ -96,6 +102,18 @@ public class AgentCard {
 
     public String getDisabledBy() { return disabledBy; }
     public void setDisabledBy(String disabledBy) { this.disabledBy = disabledBy; }
+    public Long getDisabledByAgentId() { return disabledByAgentId; }
+    public void setDisabledByAgentId(Long disabledByAgentId) { this.disabledByAgentId = disabledByAgentId; }
+    public Long getDisabledByAdminId() { return disabledByAdminId; }
+    public void setDisabledByAdminId(Long disabledByAdminId) { this.disabledByAdminId = disabledByAdminId; }
+    public Integer getLoginGuardLocked() { return loginGuardLocked; }
+    public void setLoginGuardLocked(Integer loginGuardLocked) { this.loginGuardLocked = loginGuardLocked; }
+    public String getLoginGuardReason() { return loginGuardReason; }
+    public void setLoginGuardReason(String loginGuardReason) { this.loginGuardReason = loginGuardReason; }
+    public String getLoginGuardBy() { return loginGuardBy; }
+    public void setLoginGuardBy(String loginGuardBy) { this.loginGuardBy = loginGuardBy; }
+    public LocalDateTime getLoginGuardResetAt() { return loginGuardResetAt; }
+    public void setLoginGuardResetAt(LocalDateTime loginGuardResetAt) { this.loginGuardResetAt = loginGuardResetAt; }
 
     public Integer getDeleted() { return deleted; }
     public void setDeleted(Integer deleted) { this.deleted = deleted; }

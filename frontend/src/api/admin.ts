@@ -32,13 +32,18 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     headers['Authorization'] = `Bearer ${token}`
   }
 
-  const resp = await fetch(ADMIN_BASE + path, {
-    method,
-    headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
+  let resp: Response
+  try {
+    resp = await fetch(ADMIN_BASE + path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new Error('管理端服务连接失败，请检查后端服务和网络连接')
+  }
 
-  if (resp.status === 401) {
+  if (resp.status === 401 && path !== '/auth/login') {
     clearAdminToken()
     if (!location.pathname.endsWith('/login')) {
       location.href = LOGIN_PATH

@@ -65,6 +65,9 @@ public class AdminConfigService {
         }
         int saved = 0;
         for (Map.Entry<String, Object> e : values.entrySet()) {
+            if (e.getKey() != null && e.getKey().startsWith("auth_")) {
+                ClientAccessSettings.validate(e.getKey(), e.getValue());
+            }
             SystemSetting s = settingMapper.selectOne(new LambdaQueryWrapper<SystemSetting>()
                     .eq(SystemSetting::getKeyName, e.getKey()));
             if (s == null) continue;

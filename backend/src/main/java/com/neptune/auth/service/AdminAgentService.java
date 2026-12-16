@@ -6,7 +6,9 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.neptune.auth.common.BusinessException;
 import com.neptune.auth.domain.entity.Agent;
 import com.neptune.auth.domain.entity.AgentCard;
+import com.neptune.auth.domain.entity.AgentLedger;
 import com.neptune.auth.mapper.AgentCardMapper;
+import com.neptune.auth.mapper.AgentLedgerMapper;
 import com.neptune.auth.mapper.AgentMapper;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -27,19 +29,31 @@ public class AdminAgentService {
 
     private final AgentMapper agentMapper;
     private final AgentCardMapper cardMapper;
+    private final AgentLedgerMapper ledgerMapper;
     private final AgentTierService tierService;
+    private final PricingScopeService pricingScope;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     public AdminAgentService(AgentMapper agentMapper, AgentCardMapper cardMapper,
-                             AgentTierService tierService) {
+                             AgentLedgerMapper ledgerMapper, AgentTierService tierService,
+                             PricingScopeService pricingScope) {
         this.agentMapper = agentMapper;
         this.cardMapper = cardMapper;
+        this.ledgerMapper = ledgerMapper;
         this.tierService = tierService;
+        this.pricingScope = pricingScope;
+    }
+
+    private BigDecimal defaultUnitPrice() {
+        BigDecimal basePrice = pricingScope.platformBasePrice();
+        return basePrice != null && basePrice.compareTo(BigDecimal.ZERO) > 0
+                ? basePrice : new BigDecimal("2.0000");
     }
 
     /** 代理列表（支持关键词、状态筛选、分页） */
     public Map<String, Object> list(int page, int pageSize, String keyword, String status) {
         LambdaQueryWrapper<Agent> qw = new LambdaQueryWrapper<>();
+        qw.isNull(Agent::getParentId);
         if (keyword != null && !keyword.isBlank()) {
             qw.like(Agent::getUsername, keyword.trim());
         }
@@ -113,13 +127,12 @@ public class AdminAgentService {
         a.setPassword(encoder.encode(password));
         a.setBalance(initBalance == null ? BigDecimal.ZERO : initBalance);
         a.setDiscount(d);
-        a.setUnitPrice(unitPrice == null ? new BigDecimal("2.0000") : unitPrice);
+        a.setUnitPrice(unitPrice == null ? defaultUnitPrice() : unitPrice);
         a.setEnabled(1);
         a.setMaxBatch(maxBatch == null ? 500 : maxBatch);
         a.setCanCreateType(canCreateType == null || canCreateType ? 1 : 0);
         a.setMustChangePwd(1);
         a.setDeleted(0);
-        // 作者端创建的代理一律是总代理（根节点）；下级只能由代理自己在代理端发展
         a.setParentId(null);
         a.setCreateBy("admin");
         agentMapper.insert(a);
@@ -174,17 +187,25 @@ public class AdminAgentService {
                 .eq(Agent::getDeleted, 0)
                 .orderByAsc(Agent::getId));
 
-        Map<Long, Long> cardCounts = new LinkedHashMap<>();
+        Map<Long, Map<String, Long>> cardStats = new LinkedHashMap<>();
         List<Map<String, Object>> rows = cardMapper.selectMaps(
                 new com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<com.neptune.auth.domain.entity.AgentCard>()
-                        .select("agent_id AS aid", "COUNT(*) AS c")
+                        .select("agent_id AS aid", "COUNT(*) AS total",
+                                "SUM(CASE WHEN status = 'unused' THEN 1 ELSE 0 END) AS unused",
+                                "SUM(CASE WHEN status = 'activated' THEN 1 ELSE 0 END) AS activated",
+                                "SUM(CASE WHEN status = 'expired' THEN 1 ELSE 0 END) AS expired",
+                                "SUM(CASE WHEN status = 'disabled' THEN 1 ELSE 0 END) AS disabled")
+                        .eq("deleted", 0)
                         .groupBy("agent_id"));
         for (Map<String, Object> r : rows) {
             Object aid = r.get("aid");
-            Object c = r.get("c");
-            if (aid != null && c != null) {
-                cardCounts.put(((Number) aid).longValue(), ((Number) c).longValue());
+            if (!(aid instanceof Number)) continue;
+            Map<String, Long> stats = new LinkedHashMap<>();
+            for (String key : List.of("total", "unused", "activated", "expired", "disabled")) {
+                Object value = r.get(key);
+                stats.put(key, value instanceof Number ? ((Number) value).longValue() : 0L);
             }
+            cardStats.put(((Number) aid).longValue(), stats);
         }
 
         Map<Long, Map<String, Object>> nodes = new LinkedHashMap<>();
@@ -197,18 +218,30 @@ public class AdminAgentService {
             n.put("unit_price", a.getUnitPrice());
             n.put("balance", a.getBalance());
             n.put("manual_tier", a.getManualTier());
+            n.put("total_recharge", a.getTotalRecharge());
+            n.put("max_batch", a.getMaxBatch());
+            n.put("create_time", a.getCreateTime());
+            n.put("last_login_time", a.getLastLoginTime());
             n.put("parent_id", a.getParentId());
-            n.put("cards", cardCounts.getOrDefault(a.getId(), 0L));
+            n.put("is_super_admin", false);
+            n.put("is_top_agent", a.getParentId() == null);
+            Map<String, Long> stats = cardStats.getOrDefault(a.getId(), Map.of());
+            n.put("cards", stats.getOrDefault("total", 0L));
+            n.put("cards_total", stats.getOrDefault("total", 0L));
+            n.put("cards_unused", stats.getOrDefault("unused", 0L));
+            n.put("cards_activated", stats.getOrDefault("activated", 0L));
+            n.put("cards_expired", stats.getOrDefault("expired", 0L));
+            n.put("cards_disabled", stats.getOrDefault("disabled", 0L));
             n.put("children", new ArrayList<Map<String, Object>>());
             nodes.put(a.getId(), n);
         }
 
-        List<Map<String, Object>> roots = new ArrayList<>();
+        List<Map<String, Object>> agentRoots = new ArrayList<>();
         for (Agent a : all) {
             Map<String, Object> n = nodes.get(a.getId());
             Map<String, Object> parent = a.getParentId() == null ? null : nodes.get(a.getParentId());
             if (parent == null || a.getId().equals(a.getParentId())) {
-                roots.add(n);
+                agentRoots.add(n);
             } else {
                 @SuppressWarnings("unchecked")
                 List<Map<String, Object>> kids = (List<Map<String, Object>>) parent.get("children");
@@ -216,11 +249,36 @@ public class AdminAgentService {
             }
         }
 
+        Map<String, Object> superAdminNode = new LinkedHashMap<>();
+        superAdminNode.put("id", 0L);
+        superAdminNode.put("username", "超级管理员");
+        superAdminNode.put("enabled", 1);
+        superAdminNode.put("discount", BigDecimal.ONE);
+        superAdminNode.put("unit_price", BigDecimal.ZERO);
+        superAdminNode.put("balance", BigDecimal.ZERO);
+        superAdminNode.put("manual_tier", 0);
+        superAdminNode.put("total_recharge", BigDecimal.ZERO);
+        superAdminNode.put("max_batch", 0);
+        superAdminNode.put("create_time", null);
+        superAdminNode.put("last_login_time", null);
+        superAdminNode.put("parent_id", null);
+        superAdminNode.put("is_super_admin", true);
+        superAdminNode.put("is_top_agent", false);
+        superAdminNode.put("cards", 0L);
+        superAdminNode.put("cards_total", 0L);
+        superAdminNode.put("cards_unused", 0L);
+        superAdminNode.put("cards_activated", 0L);
+        superAdminNode.put("cards_expired", 0L);
+        superAdminNode.put("cards_disabled", 0L);
+        superAdminNode.put("children", agentRoots);
+        List<Map<String, Object>> roots = List.of(superAdminNode);
+
         int maxDepth = depthOf(roots, 0);
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("total", all.size());
         out.put("roots", roots);
-        out.put("root_count", roots.size());
+        out.put("root_count", agentRoots.size());
+        out.put("top_agent_count", agentRoots.size());
         out.put("max_depth", maxDepth);
         return out;
     }
@@ -255,7 +313,7 @@ public class AdminAgentService {
             throw new BusinessException("单价必须大于 0");
         }
         Agent a = mustGet(id);
-        a.setUnitPrice(unitPrice == null ? new BigDecimal("2.0000") : unitPrice);
+        a.setUnitPrice(unitPrice == null ? defaultUnitPrice() : unitPrice);
         a.setUpdateBy("admin");
         agentMapper.updateById(a);
         return ok(a);
@@ -287,6 +345,20 @@ public class AdminAgentService {
         a.setBalance(next);
         a.setUpdateBy("admin");
         agentMapper.updateById(a);
+
+        BigDecimal delta = next.subtract(old);
+        if (delta.signum() != 0) {
+            AgentLedger ledger = new AgentLedger();
+            ledger.setAgentId(id);
+            ledger.setAmount(delta);
+            ledger.setBalanceAfter(next);
+            ledger.setBizType("adjust");
+            ledger.setUnitPrice(BigDecimal.ZERO);
+            ledger.setRef("admin-adjust");
+            ledger.setRemark(note);
+            ledger.setOperator("admin");
+            ledgerMapper.insert(ledger);
+        }
 
         // 正数增量视为充值：累加 total_recharge 并检查自动升档（set 模式只校余额，不算充值）
         Map<String, Object> promoted = null;

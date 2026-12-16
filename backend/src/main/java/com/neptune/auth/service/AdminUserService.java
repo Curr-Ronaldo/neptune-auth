@@ -1,6 +1,7 @@
 package com.neptune.auth.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.neptune.auth.common.BusinessException;
@@ -18,6 +19,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -82,6 +84,381 @@ public class AdminUserService {
                                     String name, String card, String bindIp,
                                     String machine, String loginIp,
                                     String regFrom, String regTo) {
+        LocalDateTime now = LocalDateTime.now();
+        LambdaQueryWrapper<ClientUser> qw = buildUserQuery(now, keyword, status, userId,
+                name, card, bindIp, machine, loginIp, regFrom, regTo);
+
+        // 排序
+        boolean asc = "asc".equalsIgnoreCase(sortDir);
+        switch (sortBy == null ? "" : sortBy) {
+            case "username" -> qw.orderBy(true, asc, ClientUser::getUsername);
+            case "create_time" -> qw.orderBy(true, asc, ClientUser::getCreateTime);
+            case "id" -> qw.orderBy(true, asc, ClientUser::getId);
+            default -> qw.orderByDesc(ClientUser::getId);
+        }
+
+        IPage<ClientUser> p = userMapper.selectPage(new Page<>(page, pageSize), qw);
+
+        // 一次取全部有归属的卡，按 user 聚合
+        List<AgentCard> allCards = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
+                .isNotNull(AgentCard::getUserId));
+        Map<Long, List<AgentCard>> cardsByUser = new LinkedHashMap<>();
+        for (AgentCard c : allCards) {
+            cardsByUser.computeIfAbsent(c.getUserId(), k -> new ArrayList<>()).add(c);
+        }
+
+        Map<Long, String> typeNames = new LinkedHashMap<>();
+        for (AgentCardType t : typeMapper.selectList(new LambdaQueryWrapper<>())) {
+            typeNames.put(t.getId(), t.getName());
+        }
+        Map<Long, String> agentNames = new LinkedHashMap<>();
+        for (Agent a : agentMapper.selectList(new LambdaQueryWrapper<>())) {
+            agentNames.put(a.getId(), a.getUsername());
+        }
+
+        List<Map<String, Object>> items = new ArrayList<>();
+        int idx = (page - 1) * pageSize;
+        for (ClientUser u : p.getRecords()) {
+            idx++;
+            List<AgentCard> cards = cardsByUser.getOrDefault(u.getId(), List.of());
+            Map<String, Object> m = toRow(u, cards, typeNames, agentNames, now);
+            m.put("seq", idx);
+            items.add(m);
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("summary", buildSummary(userMapper.selectList(new LambdaQueryWrapper<>()), cardsByUser, now));
+        out.put("items", items);
+        out.put("total", p.getTotal());
+        out.put("page", page);
+        out.put("page_size", pageSize);
+        out.put("pages", Math.max(1, (int) Math.ceil((double) p.getTotal() / pageSize)));
+        return out;
+    }
+
+    /** 当前用户筛选条件下的全部用户 ID，供表格“全选筛选结果”使用。 */
+    public Map<String, Object> listIds(String keyword, String status, Long userId,
+                                       String name, String card, String bindIp,
+                                       String machine, String loginIp,
+                                       String regFrom, String regTo) {
+        LocalDateTime now = LocalDateTime.now();
+        LambdaQueryWrapper<ClientUser> qw = buildUserQuery(now, keyword, status, userId,
+                name, card, bindIp, machine, loginIp, regFrom, regTo);
+        qw.select(ClientUser::getId).orderByAsc(ClientUser::getId);
+        List<Long> ids = new ArrayList<>();
+        for (ClientUser user : userMapper.selectList(qw)) ids.add(user.getId());
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ids", ids);
+        out.put("total", ids.size());
+        return out;
+    }
+
+    /** 批量封卡预览：只统计，不修改数据。 */
+    public Map<String, Object> previewCardBan(Map<String, Object> body) {
+        LocalDateTime now = LocalDateTime.now();
+        List<Long> userIds = resolveBanUserIds(body, now);
+        List<AgentCard> cards = resolveBanCards(userIds, asMap(body.get("card_filters")), now);
+        int banable = 0;
+        int skipped = 0;
+        java.util.Set<Long> matchedUsers = new java.util.LinkedHashSet<>();
+        for (AgentCard card : cards) {
+            if (card.getUserId() != null) matchedUsers.add(card.getUserId());
+            if (canBanCard(card)) banable++;
+            else skipped++;
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("target_users", userIds.size());
+        out.put("cards", cards.size());
+        out.put("banable", banable);
+        out.put("skipped", skipped);
+        out.put("users", matchedUsers.size());
+        return out;
+    }
+
+    /** 批量封卡：按用户范围和卡密筛选条件统一封禁，已封禁和登录锁定的卡自动跳过。 */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> banCards(Map<String, Object> body, Long adminId) {
+        LocalDateTime now = LocalDateTime.now();
+        List<Long> userIds = resolveBanUserIds(body, now);
+        List<AgentCard> cards = resolveBanCards(userIds, asMap(body.get("card_filters")), now);
+        if (cards.size() > 5000) {
+            throw new BusinessException("单次最多封禁 5000 张卡密，请缩小筛选范围");
+        }
+        String reason = str(body.get("reason"));
+        if (reason == null || reason.isBlank()) reason = "管理员批量封卡";
+        reason = reason.trim();
+        if (reason.length() > 255) reason = reason.substring(0, 255);
+
+        int affected = 0;
+        int skipped = 0;
+        java.util.Set<Long> affectedUsers = new java.util.LinkedHashSet<>();
+        for (AgentCard card : cards) {
+            if (!canBanCard(card)) {
+                skipped++;
+                continue;
+            }
+            cardMapper.update(null, new LambdaUpdateWrapper<AgentCard>()
+                    .eq(AgentCard::getId, card.getId())
+                    .set(AgentCard::getStatus, "disabled")
+                    .set(AgentCard::getDisabledReason, reason)
+                    .set(AgentCard::getDisabledBy, "admin")
+                    .set(AgentCard::getDisabledByAdminId, adminId)
+                    .set(AgentCard::getDisabledByAgentId, null)
+                    .set(AgentCard::getUpdateBy, "admin")
+                    .set(AgentCard::getUpdateTime, LocalDateTime.now()));
+            affected++;
+            if (card.getUserId() != null) affectedUsers.add(card.getUserId());
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("affected_cards", affected);
+        out.put("affected_users", affectedUsers.size());
+        out.put("skipped_cards", skipped);
+        out.put("matched_cards", cards.size());
+        out.put("target_users", userIds.size());
+        return out;
+    }
+
+    /** 批量加时预览：只统计，不修改数据。 */
+    public Map<String, Object> previewCardExtend(Map<String, Object> body) {
+        LocalDateTime now = LocalDateTime.now();
+        List<Long> userIds = resolveBanUserIds(body, now);
+        List<AgentCard> cards = resolveBanCards(userIds, asMap(body.get("card_filters")), now);
+        int extendable = 0;
+        int skipped = 0;
+        java.util.Set<Long> matchedUsers = new java.util.LinkedHashSet<>();
+        for (AgentCard card : cards) {
+            if (card.getUserId() != null) matchedUsers.add(card.getUserId());
+            if (canExtendCard(card)) extendable++;
+            else skipped++;
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("target_users", userIds.size());
+        out.put("cards", cards.size());
+        out.put("extendable", extendable);
+        out.put("skipped", skipped);
+        out.put("users", matchedUsers.size());
+        return out;
+    }
+
+    /** 批量加时：按用户范围和卡密筛选条件统一增加有效期。 */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> extendCards(Map<String, Object> body, Long adminId) {
+        Long daysRaw = longOrNull(body.get("days"));
+        if (daysRaw == null || daysRaw <= 0) {
+            throw new BusinessException("加时天数必须大于 0");
+        }
+        if (daysRaw > 3650) {
+            throw new BusinessException("单次加时天数最多 3650 天");
+        }
+        int days = daysRaw.intValue();
+        LocalDateTime now = LocalDateTime.now();
+        List<Long> userIds = resolveBanUserIds(body, now);
+        List<AgentCard> cards = resolveBanCards(userIds, asMap(body.get("card_filters")), now, true);
+        if (cards.size() > 5000) {
+            throw new BusinessException("单次最多加时 5000 张卡密，请缩小筛选范围");
+        }
+        String reason = str(body.get("reason"));
+        if (reason == null || reason.isBlank()) reason = "管理员批量加时";
+        reason = reason.trim();
+        if (reason.length() > 255) reason = reason.substring(0, 255);
+
+        int affected = 0;
+        int skipped = 0;
+        java.util.Set<Long> affectedUsers = new java.util.LinkedHashSet<>();
+        for (AgentCard card : cards) {
+            if (!canExtendCard(card)) {
+                skipped++;
+                continue;
+            }
+            LocalDateTime base = card.getExpireTime();
+            if (base == null || base.isBefore(now)) base = now;
+            LocalDateTime newExpire = base.plusDays(days);
+
+            LambdaUpdateWrapper<AgentCard> update = new LambdaUpdateWrapper<AgentCard>()
+                    .eq(AgentCard::getId, card.getId())
+                    .set(AgentCard::getExpireTime, newExpire)
+                    .set(AgentCard::getStatus, "activated")
+                    .set(AgentCard::getUpdateBy, "admin")
+                    .set(AgentCard::getUpdateTime, now);
+            if (card.getActivatedTime() == null) {
+                update.set(AgentCard::getActivatedTime, now);
+            }
+            cardMapper.update(null, update);
+            affected++;
+            if (card.getUserId() != null) affectedUsers.add(card.getUserId());
+        }
+
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("affected_cards", affected);
+        out.put("affected_users", affectedUsers.size());
+        out.put("skipped_cards", skipped);
+        out.put("matched_cards", cards.size());
+        out.put("target_users", userIds.size());
+        out.put("days", days);
+        return out;
+    }
+
+    private List<Long> resolveBanUserIds(Map<String, Object> body, LocalDateTime now) {
+        String scope = str(body.get("scope"));
+        List<Long> selected = longList(body.get("user_ids"));
+        if ("selected".equalsIgnoreCase(scope)) {
+            if (selected.isEmpty()) throw new BusinessException("请选择目标用户");
+            return selected;
+        }
+        if (!"filtered".equalsIgnoreCase(scope) && !selected.isEmpty()) return selected;
+
+        Map<String, Object> f = asMap(body.get("filters"));
+        LambdaQueryWrapper<ClientUser> qw = buildUserQuery(now,
+                str(f.get("keyword")), str(f.get("status")), longOrNull(f.get("user_id")),
+                str(f.get("name")), str(f.get("card")), str(f.get("bind_ip")),
+                str(f.get("machine")), str(f.get("login_ip")),
+                str(f.get("reg_from")), str(f.get("reg_to")));
+        qw.select(ClientUser::getId).orderByAsc(ClientUser::getId);
+        List<Long> ids = new ArrayList<>();
+        for (ClientUser user : userMapper.selectList(qw)) ids.add(user.getId());
+        return ids;
+    }
+
+    private List<AgentCard> resolveBanCards(List<Long> userIds, Map<String, Object> cf,
+                                            LocalDateTime now) {
+        return resolveBanCards(userIds, cf, now, false);
+    }
+
+    private List<AgentCard> resolveBanCards(List<Long> userIds, Map<String, Object> cf,
+                                            LocalDateTime now, boolean forUpdate) {
+        if (userIds.isEmpty()) return List.of();
+        LambdaQueryWrapper<AgentCard> qw = new LambdaQueryWrapper<>();
+        qw.in(AgentCard::getUserId, userIds);
+
+        List<Long> typeIds = longList(cf.get("card_type_ids"));
+        if (!typeIds.isEmpty()) qw.in(AgentCard::getCardTypeId, typeIds);
+        List<Long> agentIds = longList(cf.get("agent_ids"));
+        if (!agentIds.isEmpty()) qw.in(AgentCard::getAgentId, agentIds);
+        List<String> statuses = stringList(cf.get("statuses"));
+        if (!statuses.isEmpty()) qw.in(AgentCard::getStatus, statuses);
+
+        String keyword = str(cf.get("keyword"));
+        if (keyword != null && !keyword.isBlank()) {
+            String k = keyword.trim();
+            qw.and(w -> w.like(AgentCard::getCode, k).or().like(AgentCard::getMachineCode, k));
+        }
+        LocalDateTime createdFrom = parseDateTime(str(cf.get("created_from")), false);
+        LocalDateTime createdTo = parseDateTime(str(cf.get("created_to")), true);
+        LocalDateTime activatedFrom = parseDateTime(str(cf.get("activated_from")), false);
+        LocalDateTime activatedTo = parseDateTime(str(cf.get("activated_to")), true);
+        LocalDateTime expireFrom = parseDateTime(str(cf.get("expire_from")), false);
+        LocalDateTime expireTo = parseDateTime(str(cf.get("expire_to")), true);
+        if (createdFrom != null) qw.ge(AgentCard::getCreateTime, createdFrom);
+        if (createdTo != null) qw.le(AgentCard::getCreateTime, createdTo);
+        if (activatedFrom != null) qw.ge(AgentCard::getActivatedTime, activatedFrom);
+        if (activatedTo != null) qw.le(AgentCard::getActivatedTime, activatedTo);
+        if (expireFrom != null) qw.ge(AgentCard::getExpireTime, expireFrom);
+        if (expireTo != null) qw.le(AgentCard::getExpireTime, expireTo);
+
+        Long remainMin = longOrNull(cf.get("remain_min"));
+        Long remainMax = longOrNull(cf.get("remain_max"));
+        if (remainMin != null) qw.ge(AgentCard::getExpireTime, now.plusDays(remainMin));
+        if (remainMax != null) qw.le(AgentCard::getExpireTime, now.plusDays(remainMax));
+
+        qw.orderByAsc(AgentCard::getId);
+        if (forUpdate) qw.last("FOR UPDATE");
+        return cardMapper.selectList(qw);
+    }
+
+    private static boolean canBanCard(AgentCard card) {
+        return card != null
+                && !"disabled".equals(card.getStatus())
+                && !"void".equals(card.getStatus())
+                && !Integer.valueOf(1).equals(card.getLoginGuardLocked());
+    }
+
+    private static boolean canExtendCard(AgentCard card) {
+        return card != null
+                && !Integer.valueOf(1).equals(card.getLoginGuardLocked())
+                && ("unused".equals(card.getStatus())
+                || "activated".equals(card.getStatus())
+                || "expired".equals(card.getStatus()));
+    }
+
+    private static Map<String, Object> asMap(Object raw) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (raw instanceof Map<?, ?> map) {
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                out.put(String.valueOf(entry.getKey()), entry.getValue());
+            }
+        }
+        return out;
+    }
+
+    private static List<Long> longList(Object raw) {
+        List<Long> out = new ArrayList<>();
+        if (raw instanceof List<?> list) {
+            for (Object item : list) {
+                Long value = longOrNull(item);
+                if (value != null) out.add(value);
+            }
+        } else if (raw != null) {
+            for (String item : String.valueOf(raw).split(",")) {
+                Long value = longOrNull(item);
+                if (value != null) out.add(value);
+            }
+        }
+        return out;
+    }
+
+    private static List<String> stringList(Object raw) {
+        List<String> out = new ArrayList<>();
+        if (raw instanceof List<?> list) {
+            for (Object item : list) {
+                if (item != null && !String.valueOf(item).isBlank()) out.add(String.valueOf(item));
+            }
+        } else if (raw != null) {
+            for (String item : String.valueOf(raw).split(",")) {
+                if (!item.isBlank()) out.add(item.trim());
+            }
+        }
+        return out;
+    }
+
+    private static Long longOrNull(Object raw) {
+        if (raw == null) return null;
+        if (raw instanceof Number number) return number.longValue();
+        String s = String.valueOf(raw).trim();
+        if (s.isEmpty()) return null;
+        try {
+            return Long.parseLong(s);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static String str(Object raw) {
+        return raw == null ? null : String.valueOf(raw);
+    }
+
+    private static LocalDateTime parseDateTime(String raw, boolean endOfDay) {
+        if (raw == null || raw.isBlank()) return null;
+        String s = raw.trim().replace(' ', 'T');
+        try {
+            if (s.length() == 10) {
+                LocalDate date = LocalDate.parse(s);
+                return endOfDay ? date.atTime(23, 59, 59, 999_999_000) : date.atStartOfDay();
+            }
+            return LocalDateTime.parse(s);
+        } catch (Exception e) {
+            throw new BusinessException("时间格式不正确：" + raw);
+        }
+    }
+
+    private LambdaQueryWrapper<ClientUser> buildUserQuery(LocalDateTime now,
+                                                          String keyword, String status,
+                                                          Long userId, String name,
+                                                          String card, String bindIp,
+                                                          String machine, String loginIp,
+                                                          String regFrom, String regTo) {
         LambdaQueryWrapper<ClientUser> qw = new LambdaQueryWrapper<>();
 
         // ID 精确查询优先，忽略其他条件
@@ -126,7 +503,7 @@ public class AdminUserService {
                 java.util.Set<Long> uids = new java.util.LinkedHashSet<>();
                 for (AgentCard hc : hit) uids.add(hc.getUserId());
                 if (uids.isEmpty()) {
-                    qw.eq(ClientUser::getId, -1L);   // 无命中，返回空
+                    qw.eq(ClientUser::getId, -1L);
                 } else {
                     qw.in(ClientUser::getId, uids);
                 }
@@ -134,67 +511,35 @@ public class AdminUserService {
 
             // 状态
             if (status != null && !status.isBlank() && !"all".equals(status)) {
-                if ("active".equals(status)) {
-                    qw.eq(ClientUser::getStatus, "active").eq(ClientUser::getEnabled, 1);
+                LocalDateTime onlineCutoff = now.minusSeconds(metaService.onlineWindowSeconds());
+                if ("online".equals(status)) {
+                    qw.isNotNull(ClientUser::getLastHeartbeat)
+                            .gt(ClientUser::getLastHeartbeat, onlineCutoff);
+                } else if ("offline".equals(status)) {
+                    qw.and(w -> w.isNull(ClientUser::getLastHeartbeat)
+                            .or().le(ClientUser::getLastHeartbeat, onlineCutoff));
+                } else if ("active".equals(status)) {
+                    qw.eq(ClientUser::getStatus, "active").eq(ClientUser::getEnabled, 1)
+                            .apply("EXISTS (SELECT 1 FROM agent_card c WHERE c.user_id = client_user.id "
+                                    + "AND c.status <> 'disabled' AND c.expire_time > {0})", now);
                 } else if ("banned".equals(status)) {
-                    qw.and(w -> w.eq(ClientUser::getStatus, "banned").or().eq(ClientUser::getEnabled, 0));
+                    qw.and(w -> w.eq(ClientUser::getStatus, "banned").or().eq(ClientUser::getEnabled, 0)
+                            .or().apply("EXISTS (SELECT 1 FROM agent_card c WHERE c.user_id = client_user.id) "
+                                    + "AND NOT EXISTS (SELECT 1 FROM agent_card c WHERE c.user_id = client_user.id "
+                                    + "AND c.status <> 'disabled')"));
                 } else if ("expired".equals(status)) {
-                    qw.eq(ClientUser::getStatus, "active").eq(ClientUser::getEnabled, 1);
+                    qw.eq(ClientUser::getStatus, "active").eq(ClientUser::getEnabled, 1)
+                            .apply("EXISTS (SELECT 1 FROM agent_card c WHERE c.user_id = client_user.id "
+                                    + "AND c.status <> 'disabled')")
+                            .apply("NOT EXISTS (SELECT 1 FROM agent_card c WHERE c.user_id = client_user.id "
+                                    + "AND c.status <> 'disabled' AND c.expire_time > {0})", now);
+                } else if ("idle".equals(status)) {
+                    qw.eq(ClientUser::getStatus, "active").eq(ClientUser::getEnabled, 1)
+                            .apply("NOT EXISTS (SELECT 1 FROM agent_card c WHERE c.user_id = client_user.id)");
                 }
             }
         }
-
-        // 排序
-        boolean asc = "asc".equalsIgnoreCase(sortDir);
-        switch (sortBy == null ? "" : sortBy) {
-            case "username" -> qw.orderBy(true, asc, ClientUser::getUsername);
-            case "create_time" -> qw.orderBy(true, asc, ClientUser::getCreateTime);
-            case "id" -> qw.orderBy(true, asc, ClientUser::getId);
-            default -> qw.orderByDesc(ClientUser::getId);
-        }
-
-        IPage<ClientUser> p = userMapper.selectPage(new Page<>(page, pageSize), qw);
-
-        // 一次取全部有归属的卡，按 user 聚合
-        List<AgentCard> allCards = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
-                .isNotNull(AgentCard::getUserId));
-        Map<Long, List<AgentCard>> cardsByUser = new LinkedHashMap<>();
-        for (AgentCard c : allCards) {
-            cardsByUser.computeIfAbsent(c.getUserId(), k -> new ArrayList<>()).add(c);
-        }
-
-        Map<Long, String> typeNames = new LinkedHashMap<>();
-        for (AgentCardType t : typeMapper.selectList(new LambdaQueryWrapper<>())) {
-            typeNames.put(t.getId(), t.getName());
-        }
-        Map<Long, String> agentNames = new LinkedHashMap<>();
-        for (Agent a : agentMapper.selectList(new LambdaQueryWrapper<>())) {
-            agentNames.put(a.getId(), a.getUsername());
-        }
-
-        LocalDateTime now = LocalDateTime.now();
-        List<Map<String, Object>> items = new ArrayList<>();
-        int idx = (page - 1) * pageSize;
-        for (ClientUser u : p.getRecords()) {
-            idx++;
-            List<AgentCard> cards = cardsByUser.getOrDefault(u.getId(), List.of());
-            Map<String, Object> m = toRow(u, cards, typeNames, agentNames, now);
-            m.put("seq", idx);
-            items.add(m);
-        }
-
-        // "已过期" 是派生状态，需要后过滤时重查（数据量小时可接受）
-        if ("expired".equals(status)) {
-            items.removeIf(x -> !"expired".equals(x.get("status")));
-        }
-
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("items", items);
-        out.put("total", p.getTotal());
-        out.put("page", page);
-        out.put("page_size", pageSize);
-        out.put("pages", Math.max(1, (int) Math.ceil((double) p.getTotal() / pageSize)));
-        return out;
+        return qw;
     }
 
     /** 用户详情 */
@@ -243,8 +588,7 @@ public class AdminUserService {
         out.put("last_heartbeat", u.getLastHeartbeat());
         out.put("last_heartbeat_ip", u.getLastHeartbeatIp());
         // 与列表一致的在线判定：最后心跳在 90 秒内
-        out.put("online", u.getLastHeartbeat() != null
-                && u.getLastHeartbeat().isAfter(LocalDateTime.now().minusSeconds(metaService.onlineWindowSeconds())));
+        out.put("online", isOnline(u, LocalDateTime.now()));
         out.put("register_ip", u.getRegisterIp());
         out.put("remark", u.getRemark());
         out.put("create_time", u.getCreateTime());
@@ -285,7 +629,18 @@ public class AdminUserService {
     /** 封停 / 解封（支持到期自动解封） */
     @Transactional
     public Map<String, Object> setBanned(Long id, boolean banned, String reason, String expireAt) {
+        lockUser(id);
         ClientUser u = mustGet(id);
+        List<AgentCard> cards = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
+                .eq(AgentCard::getUserId, id).orderByAsc(AgentCard::getId).last("FOR UPDATE"));
+        for (AgentCard c : cards) {
+            if (Integer.valueOf(1).equals(c.getLoginGuardLocked())) {
+                throw new BusinessException("请通过所属代理登录频率解封接口恢复");
+            }
+        }
+        if (!banned && cards.stream().anyMatch(c -> "disabled".equals(c.getStatus()))) {
+            throw new BusinessException("请先通过专用解封接口恢复卡密", 403);
+        }
         u.setStatus(banned ? "banned" : "active");
         u.setBanReason(banned ? (reason == null || reason.isBlank() ? "管理员封停" : reason) : null);
         u.setEnabled(banned ? 0 : 1);
@@ -297,14 +652,14 @@ public class AdminUserService {
 
         int affected = 0;
         LocalDateTime now = LocalDateTime.now();
-        List<AgentCard> cards = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
-                .eq(AgentCard::getUserId, id));
         for (AgentCard c : cards) {
             if (banned) {
                 if ("disabled".equals(c.getStatus())) continue;
                 c.setStatus("disabled");
                 c.setDisabledReason(u.getBanReason());
                 c.setDisabledBy("admin");
+                c.setDisabledByAgentId(null);
+                c.setDisabledByAdminId(null);
             } else {
                 if (!"disabled".equals(c.getStatus())) continue;
                 boolean alive = c.getExpireTime() != null && c.getExpireTime().isAfter(now);
@@ -327,11 +682,18 @@ public class AdminUserService {
     @Transactional
     public Map<String, Object> extend(Long id, int days, String reason) {
         if (days <= 0) throw new BusinessException("加时天数必须大于 0");
+        lockUser(id);
         ClientUser u = mustGet(id);
         List<AgentCard> cards = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
                 .eq(AgentCard::getUserId, id)
-                .in(AgentCard::getStatus, "activated", "expired", "unused"));
+                .in(AgentCard::getStatus, "activated", "expired", "unused")
+                .orderByAsc(AgentCard::getId).last("FOR UPDATE"));
         if (cards.isEmpty()) throw new BusinessException("该用户名下没有可加时的卡", 404);
+        for (AgentCard c : cards) {
+            if (Integer.valueOf(1).equals(c.getLoginGuardLocked())) {
+                throw new BusinessException("请通过所属代理登录频率解封接口恢复");
+            }
+        }
 
         LocalDateTime now = LocalDateTime.now();
         int affected = 0;
@@ -373,7 +735,17 @@ public class AdminUserService {
     @Transactional
     public Map<String, Object> update(Long id, String password, String machineCode,
                                       String expireAt, String status) {
+        lockUser(id);
         ClientUser u = mustGet(id);
+        if ((status != null && !status.isBlank()) || (expireAt != null && !expireAt.isBlank())) {
+            List<AgentCard> cards = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
+                    .eq(AgentCard::getUserId, id).orderByAsc(AgentCard::getId).last("FOR UPDATE"));
+            for (AgentCard c : cards) {
+                if (Integer.valueOf(1).equals(c.getLoginGuardLocked())) {
+                    throw new BusinessException("请通过所属代理登录频率解封接口恢复");
+                }
+            }
+        }
 
         if (password != null && !password.isBlank()) {
             if (password.length() < 6) throw new BusinessException("新密码至少 6 位");
@@ -406,7 +778,8 @@ public class AdminUserService {
                             : expireAt.trim().replace(' ', 'T'));
             List<AgentCard> cards = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
                     .eq(AgentCard::getUserId, id)
-                    .in(AgentCard::getStatus, "activated", "expired", "unused"));
+                    .in(AgentCard::getStatus, "activated", "expired", "unused")
+                .orderByAsc(AgentCard::getId).last("FOR UPDATE"));
             for (AgentCard c : cards) {
                 c.setExpireTime(target);
                 if (!"activated".equals(c.getStatus())) {
@@ -481,10 +854,69 @@ public class AdminUserService {
 
     // ── 工具 ────────────────────────────────────────────────────────
 
+    private void lockUser(Long id) {
+        ClientUser locked = userMapper.selectOne(new LambdaQueryWrapper<ClientUser>()
+                .select(ClientUser::getId).eq(ClientUser::getId, id).last("FOR UPDATE"));
+        if (locked == null) throw new BusinessException("用户不存在", 404);
+    }
+
     private ClientUser mustGet(Long id) {
         ClientUser u = userMapper.selectById(id);
         if (u == null) throw new BusinessException("用户不存在", 404);
         return u;
+    }
+
+    private boolean isOnline(ClientUser u, LocalDateTime now) {
+        return u.getLastHeartbeat() != null
+                && u.getLastHeartbeat().isAfter(now.minusSeconds(metaService.onlineWindowSeconds()));
+    }
+
+    private static String resolveStatus(ClientUser u, int cardCount, int aliveCount, int disabledCount) {
+        if ("banned".equals(u.getStatus()) || (u.getEnabled() != null && u.getEnabled() == 0)
+                || (cardCount > 0 && disabledCount == cardCount)) {
+            return "banned";
+        }
+        if (aliveCount > 0) return "active";
+        if (cardCount > 0) return "expired";
+        return "idle";
+    }
+
+    private Map<String, Object> buildSummary(List<ClientUser> users,
+                                             Map<Long, List<AgentCard>> cardsByUser,
+                                             LocalDateTime now) {
+        long online = 0;
+        long active = 0;
+        long expired = 0;
+        long banned = 0;
+        long idle = 0;
+        for (ClientUser u : users) {
+            if (isOnline(u, now)) online++;
+            List<AgentCard> cards = cardsByUser.getOrDefault(u.getId(), List.of());
+            int aliveCount = 0;
+            int disabledCount = 0;
+            for (AgentCard c : cards) {
+                if ("disabled".equals(c.getStatus())) disabledCount++;
+                if (c.getExpireTime() != null && c.getExpireTime().isAfter(now)
+                        && !"disabled".equals(c.getStatus())) {
+                    aliveCount++;
+                }
+            }
+            switch (resolveStatus(u, cards.size(), aliveCount, disabledCount)) {
+                case "active" -> active++;
+                case "expired" -> expired++;
+                case "banned" -> banned++;
+                default -> idle++;
+            }
+        }
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("total", users.size());
+        out.put("online", online);
+        out.put("offline", users.size() - online);
+        out.put("active", active);
+        out.put("expired", expired);
+        out.put("banned", banned);
+        out.put("idle", idle);
+        return out;
     }
 
     private Map<String, Object> toRow(ClientUser u, List<AgentCard> cards,
@@ -522,17 +954,7 @@ public class AdminUserService {
             }
         }
 
-        String status;
-        if ("banned".equals(u.getStatus()) || (u.getEnabled() != null && u.getEnabled() == 0)
-                || (cardCount > 0 && disabledCount == cardCount)) {
-            status = "banned";
-        } else if (aliveCount > 0) {
-            status = "active";
-        } else if (cardCount > 0) {
-            status = "expired";
-        } else {
-            status = "idle";   // 未充值
-        }
+        String status = resolveStatus(u, cardCount, aliveCount, disabledCount);
 
         List<String> agents = new ArrayList<>();
         for (Long aid : agentIds) {
@@ -566,9 +988,7 @@ public class AdminUserService {
         m.put("last_login_time", u.getLastLoginTime());
         m.put("last_login_ip", u.getLastLoginIp());
         m.put("last_heartbeat", u.getLastHeartbeat());
-        // 在线判定：最后一次心跳在 90 秒内（客户端 60 秒一次心跳，留 30 秒余量）
-        boolean online = u.getLastHeartbeat() != null &&
-                u.getLastHeartbeat().isAfter(LocalDateTime.now().minusSeconds(metaService.onlineWindowSeconds()));
+        boolean online = isOnline(u, now);
         m.put("online", online);
         m.put("remark", u.getRemark());
         m.put("create_time", u.getCreateTime());

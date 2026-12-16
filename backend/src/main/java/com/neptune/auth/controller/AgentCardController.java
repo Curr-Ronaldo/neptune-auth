@@ -5,7 +5,9 @@ import com.neptune.auth.config.AuthInterceptor;
 import com.neptune.auth.service.CardService;
 import com.neptune.auth.service.CardTypeService;
 import com.neptune.auth.service.ClientUnbindService;
+import com.neptune.auth.service.ClientLoginGuardService;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -15,6 +17,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -35,12 +38,31 @@ public class AgentCardController {
     private final CardService cardService;
     private final CardTypeService cardTypeService;
     private final ClientUnbindService unbindService;
+    private final ClientLoginGuardService loginGuard;
 
     public AgentCardController(CardService cardService, CardTypeService cardTypeService,
-                               ClientUnbindService unbindService) {
+                               ClientUnbindService unbindService, ClientLoginGuardService loginGuard) {
         this.cardService = cardService;
         this.cardTypeService = cardTypeService;
         this.unbindService = unbindService;
+        this.loginGuard = loginGuard;
+    }
+
+    @PostMapping("/cards/{id}/unlock-login-guard")
+    public Map<String, Object> unlockLoginGuard(@PathVariable Long id, HttpServletRequest request) {
+        return loginGuard.unlockByAgent(id, agentId(request));
+    }
+
+    @PostMapping("/cards/{id}/ban")
+    public Map<String, Object> banCard(@PathVariable Long id,
+                                     @RequestBody(required = false) Map<String, Object> body,
+                                     HttpServletRequest request) {
+        return loginGuard.banByAgent(id, agentId(request), body == null ? null : str(body.get("reason")));
+    }
+
+    @PostMapping("/cards/{id}/unban")
+    public Map<String, Object> unbanCard(@PathVariable Long id, HttpServletRequest request) {
+        return loginGuard.unbanByAgent(id, agentId(request));
     }
 
     /**
@@ -157,8 +179,12 @@ public class AgentCardController {
                                      @RequestParam(required = false) String status,
                                      @RequestParam(required = false) String keyword,
                                      @RequestParam(name = "batch_id", required = false) String batchId,
+                                     @RequestParam(name = "created_from", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate createdFrom,
+                                     @RequestParam(name = "created_to", required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate createdTo,
+                                     @RequestParam(defaultValue = "self") String scope,
+                                     @RequestParam(name = "agent_id", required = false) Long targetAgentId,
                                      HttpServletRequest request) {
-        return cardService.listCards(agentId(request), page, pageSize, typeId, status, keyword, batchId);
+        return cardService.listCards(agentId(request), page, pageSize, typeId, status, keyword, batchId, createdFrom, createdTo, scope, targetAgentId);
     }
 
     // ── 批次列表 ────────────────────────────────────────────────────────────

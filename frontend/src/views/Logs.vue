@@ -405,7 +405,7 @@ onBeforeUnmount(() => {
 
     <!-- ── 右侧抽屉：日志详情 ──────────────────────────────── -->
     <Transition name="drawer">
-      <div v-if="activeLog" class="drawer-mask" @click.self="closeDetail">
+      <div v-if="activeLog" class="drawer-mask">
         <aside class="drawer" role="dialog" aria-modal="true">
           <header class="drawer-head">
             <div>

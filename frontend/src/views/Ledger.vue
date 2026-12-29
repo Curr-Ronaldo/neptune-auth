@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { copyWithToast } from '../utils/clipboard'
+import { money } from '../utils/money'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, type AgentInfo, type LedgerItem, type LedgerScopeAgent, type LedgerSummary, type PageResult } from '../api'
@@ -47,7 +48,6 @@ const emptySummary = (): LedgerSummary => ({
 })
 const summary = ref<LedgerSummary>(emptySummary())
 
-const money = (v: number | undefined) => `¥${(Number(v) || 0).toFixed(2)}`
 const signed = (v: number | undefined) => {
   const n = Number(v) || 0
   return `${n >= 0 ? '+' : '-'}${money(Math.abs(n))}`
@@ -321,9 +321,10 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
   <div class="page">
     <!-- ── 页头 ──────────────────────────────────────────────── -->
     <header class="page-head">
-      <div>
-        <h1 class="page-title">代理流水</h1>
-        <p class="page-desc">
+      <div class="hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> AGENT LEDGER</div>
+        <h1 class="a-title">代理流水</h1>
+        <p class="hero-sub">
           默认查看本人流水，可切换到名下代理；每笔记录显示业务、金额、经手人和备注。
           <span class="chip chip-plain">统计区间：{{ rangeText }}</span>
           <span class="chip chip-plain">共 {{ summary.count }} 笔</span>
@@ -780,6 +781,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
 .filter-select {
   height: 38px;
   min-width: 150px;
+  max-width: 100%;
   padding: 0 28px 0 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
@@ -1301,6 +1303,13 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
   .filter-bar {
     flex-direction: column;
     align-items: stretch;
+  }
+  .agent-select {
+    max-width: 100%;
+  }
+  .filter-select {
+    width: 180px;
+    max-width: 100%;
   }
   .range-tabs {
     margin-left: 0;

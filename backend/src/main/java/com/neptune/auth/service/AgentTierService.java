@@ -150,10 +150,12 @@ public class AgentTierService {
                 new QueryWrapper<AgentTier>().orderByAsc("level"));
         AgentTier best = null;
         for (AgentTier t : rows) {
-            if (t.getThreshold() == null) {
+            if (t.getThreshold() == null || t.getDiscount() == null) {
                 continue;
             }
-            if (totalRecharge.compareTo(t.getThreshold()) >= 0) {
+            if (totalRecharge.compareTo(t.getThreshold()) >= 0
+                    && (best == null || t.getDiscount().compareTo(best.getDiscount()) < 0)) {
+                // 档位高低以折扣为准：折扣越低等级越高（L1 最高），不能按 level 数字大小判断
                 best = t;
             }
         }

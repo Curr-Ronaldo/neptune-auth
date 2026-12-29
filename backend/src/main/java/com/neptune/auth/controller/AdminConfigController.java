@@ -1,5 +1,7 @@
 package com.neptune.auth.controller;
 
+import com.neptune.auth.common.ClientIpUtils;
+
 import com.neptune.auth.common.BusinessException;
 import com.neptune.auth.config.AdminAuthInterceptor;
 import com.neptune.auth.service.AdminConfigService;
@@ -55,12 +57,7 @@ public class AdminConfigController {
     }
 
     private static String ip(HttpServletRequest r) {
-        String xff = r.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            int c = xff.indexOf(',');
-            return c > 0 ? xff.substring(0, c).trim() : xff.trim();
-        }
-        return r.getRemoteAddr();
+        return ClientIpUtils.ipv4(r);
     }
 
     // ══ 系统设置 ═══════════════════════════════════════════════════
@@ -86,8 +83,8 @@ public class AdminConfigController {
         Map<String, Object> res = configService.saveSettings(values);
         // 立刻让 /version 用上新值，不然要等 60 秒缓存过期
         metaService.invalidateCache();
-        systemService.audit(aid, adminName(r), "settings.save", "system", null,
-                "keys=" + values.keySet(), ip(r));
+        systemService.audit(aid, adminName(r), "settings.save", "系统设置", null,
+                "修改系统设置：" + configService.describeSettingKeys(values.keySet()), ip(r));
         return res;
     }
 

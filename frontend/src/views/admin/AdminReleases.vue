@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DataPagination from '../../components/DataPagination.vue'
 /**
  * 版本发布（客户端自动更新）
  *
@@ -44,7 +45,7 @@ const channels = ref<Channel[]>([])
 const items = ref<Row[]>([])
 const total = ref(0)
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 const loading = ref(false)
 const currentVersion = ref<string | null>(null)
 const currentChannel = ref<string | null>(null)
@@ -58,6 +59,17 @@ const money = (n: number) => (Number(n || 0) / 1024 / 1024).toFixed(2)
 const statusLabel = (s: number) => (s === 1 ? '当前' : s === 2 ? '已下线' : '草稿')
 const statusCls = (s: number) => (s === 1 ? 'is-on' : s === 2 ? 'is-off' : 'is-draft')
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
+
+function goPage(n: number) {
+  page.value = Math.min(Math.max(1, n), totalPages.value)
+  load()
+}
+
+function setPageSize(n: number) {
+  pageSize.value = n
+  page.value = 1
+  load()
+}
 
 async function loadChannels() {
   try {
@@ -235,9 +247,10 @@ onMounted(async () => {
 <template>
   <div class="admin-page">
     <header class="a-head">
-      <div class="a-head-main">
+      <div class="a-head-main hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> SUPER ADMIN · RELEASES</div>
         <h1 class="a-title">版本发布</h1>
-        <p class="a-sub">
+        <p class="hero-sub">
           客户端启动时比对版本号，低就静默下载替换并重启（不询问、不显示更新说明）
           <span class="chip">当前生效：{{ currentVersion || '未发布' }}</span>
           <span v-if="currentChannel" class="chip">渠道 {{ currentChannel }}</span>
@@ -251,7 +264,8 @@ onMounted(async () => {
         <h2 class="block-title">发布渠道</h2>
         <em class="hint">按优先级升序选用；停用某个渠道后客户端自动落到下一个</em>
       </div>
-      <table class="a-table">
+      <div class="table-wrap">
+        <table class="a-table">
         <thead>
           <tr>
             <th style="width: 60px">优先级</th>
@@ -284,7 +298,8 @@ onMounted(async () => {
             <td colspan="6" class="empty">还没有渠道</td>
           </tr>
         </tbody>
-      </table>
+        </table>
+      </div>
       <div class="add-channel">
         <input v-model="newChannel.code" class="ipt" placeholder="标识 如 cdn" style="width: 140px" />
         <input v-model="newChannel.name" class="ipt" placeholder="名称 如 国内 CDN" style="width: 180px" />
@@ -347,6 +362,7 @@ onMounted(async () => {
           <tr>
             <th style="width: 90px">版本</th>
             <th style="width: 100px">渠道</th>
+            <th style="width: 160px">程序名</th>
             <th style="width: 90px">大小</th>
             <th style="width: 80px">状态</th>
             <th style="width: 90px">更新策略</th>
@@ -360,6 +376,7 @@ onMounted(async () => {
           <tr v-for="r in items" :key="r.id">
             <td class="mono">{{ r.version }}</td>
             <td class="mono">{{ r.channel }}</td>
+            <td class="mono">{{ r.file_name }}</td>
             <td class="mono">{{ money(r.file_size) }} MB</td>
             <td><span class="pill" :class="statusCls(r.status)">{{ statusLabel(r.status) }}</span></td>
             <td>
@@ -379,17 +396,18 @@ onMounted(async () => {
             </td>
           </tr>
           <tr v-if="!items.length && !loading">
-            <td colspan="9" class="empty">还没有版本记录</td>
+            <td colspan="10" class="empty">还没有版本记录</td>
           </tr>
         </tbody>
       </table>
       </div>
-      <div class="pager">
-        <span class="pager-info">共 {{ total }} 条</span>
-        <button class="btn btn-outline btn-sm" :disabled="page <= 1" @click="page--; load()">上一页</button>
-        <span class="pager-num mono">{{ page }} / {{ totalPages }}</span>
-        <button class="btn btn-outline btn-sm" :disabled="page >= totalPages" @click="page++; load()">下一页</button>
-      </div>
+      <DataPagination
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        @update:page="goPage"
+        @update:page-size="setPageSize"
+      />
     </section>
   </div>
 </template>
@@ -414,7 +432,7 @@ onMounted(async () => {
   width: 15px;
   height: 15px;
   margin: 0;
-  accent-color: #111;
+  accent-color: var(--text-primary);
   cursor: pointer;
   flex: 0 0 auto;
 }
@@ -424,8 +442,8 @@ onMounted(async () => {
   color: var(--text-secondary, #52525b);
 }
 .btn.force-on {
-  border-color: #111;
-  color: #111;
+  border-color: var(--text-primary);
+  color: var(--text-primary);
   font-weight: 600;
 }
 .block { padding: 14px 16px; margin-bottom: 14px; }
@@ -452,8 +470,27 @@ onMounted(async () => {
 .pager { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 12px; }
 .pager-info, .pager-num { font-size: var(--fs-caption); color: var(--text-tertiary); }
 .pill { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font-size: var(--fs-small); }
-.pill.is-on { background: rgba(18, 183, 106, 0.12); color: #12b76a; }
+.pill.is-on { background: var(--surface-tint-success); color: var(--success-text); }
 .pill.is-off { background: rgba(120, 120, 130, 0.12); color: var(--text-tertiary); }
-.pill.is-draft { background: rgba(232, 190, 110, 0.16); color: #b98900; }
+.pill.is-draft { background: var(--surface-tint-warning); color: var(--warning-text); }
 .chip { margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--bg-layout); font-size: var(--fs-small); color: var(--text-tertiary); }
+
+@media (max-width: 720px) {
+  .block-head { align-items: flex-start; flex-wrap: wrap; }
+  .block-head .hint { flex-basis: 100%; }
+  .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .add-channel { flex-wrap: wrap; }
+  .add-channel .ipt { flex: 1 1 150px; width: auto !important; min-width: 0; }
+  .list-head { align-items: flex-start; flex-wrap: wrap; gap: 8px; }
+  .list-head .ipt { flex: 0 1 180px; width: 180px !important; max-width: 100%; min-width: 0; }
+  .pager { flex-wrap: wrap; }
+}
+
+@media (max-width: 480px) {
+  .block { padding: 12px; }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .add-channel .ipt { flex-basis: 100%; }
+  .add-channel .btn { width: 100%; min-height: 38px; }
+  .form-foot .btn { width: 100%; min-height: 38px; }
+}
 </style>

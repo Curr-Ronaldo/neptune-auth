@@ -1,9 +1,12 @@
 package com.neptune.auth.controller;
 
+import com.neptune.auth.common.ClientIpUtils;
+
 import com.neptune.auth.common.BusinessException;
 import com.neptune.auth.config.AuthInterceptor;
 import com.neptune.auth.service.CardService;
 import com.neptune.auth.service.CardTypeService;
+import com.neptune.auth.service.AgentPermissionService;
 import com.neptune.auth.service.ClientUnbindService;
 import com.neptune.auth.service.ClientLoginGuardService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -39,13 +42,16 @@ public class AgentCardController {
     private final CardTypeService cardTypeService;
     private final ClientUnbindService unbindService;
     private final ClientLoginGuardService loginGuard;
+    private final AgentPermissionService permService;
 
     public AgentCardController(CardService cardService, CardTypeService cardTypeService,
-                               ClientUnbindService unbindService, ClientLoginGuardService loginGuard) {
+                               ClientUnbindService unbindService, ClientLoginGuardService loginGuard,
+                               AgentPermissionService permService) {
         this.cardService = cardService;
         this.cardTypeService = cardTypeService;
         this.unbindService = unbindService;
         this.loginGuard = loginGuard;
+        this.permService = permService;
     }
 
     @PostMapping("/cards/{id}/unlock-login-guard")
@@ -74,7 +80,8 @@ public class AgentCardController {
     public Map<String, Object> unbindCard(@PathVariable Long id,
                                           @RequestParam(required = false) String client_ip,
                                           HttpServletRequest request) {
-        String ip = client_ip != null && !client_ip.isBlank() ? client_ip : request.getRemoteAddr();
+        String ip = ClientIpUtils.toIpv4(client_ip);
+        if (ip == null) ip = ClientIpUtils.ipv4(request);
         return unbindService.unbindByAgent(id, agentId(request), agentName(request), ip);
     }
 
@@ -95,7 +102,9 @@ public class AgentCardController {
 
     @GetMapping("/card-types")
     public Map<String, Object> cardTypes(HttpServletRequest request) {
-        return cardTypeService.list(agentId(request));
+        Long aid = agentId(request);
+        // 没有卡密类型权限的代理不再报错，改用平台卡型（只读），保证仍能制卡
+        return cardTypeService.list(aid, permService.hasAny(aid, "cardTypes"));
     }
 
     @PostMapping("/card-types")
@@ -105,12 +114,13 @@ public class AgentCardController {
         String name = str(body.get("name"));
         String prefix = str(body.get("prefix"));
         Integer days = intVal(body.get("duration_days"));
+        Integer hours = intVal(body.get("duration_hours"));
         BigDecimal pointsPerDay = decVal(body.get("points_per_day"));
         BigDecimal unitPrice = decVal(body.get("unit_price"));
         String remark = str(body.get("remark"));
         Object en = body.get("enabled");
         boolean enabled = en == null || (en instanceof Boolean b ? b : !"0".equals(String.valueOf(en)) && !"false".equals(String.valueOf(en)));
-        return cardTypeService.create(aid, name, prefix, days, pointsPerDay, unitPrice, remark, enabled);
+        return cardTypeService.create(aid, name, prefix, days, hours, pointsPerDay, unitPrice, remark, enabled);
     }
 
     // ── 生成卡密 ────────────────────────────────────────────────────────────
@@ -151,6 +161,7 @@ public class AgentCardController {
                 str(body.get("name")),
                 str(body.get("prefix")),
                 intVal(body.get("duration_days")),
+                intVal(body.get("duration_hours")),
                 decVal(body.get("points_per_day")),
                 decVal(body.get("unit_price")),
                 str(body.get("remark")),

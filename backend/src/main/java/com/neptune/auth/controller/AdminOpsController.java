@@ -1,5 +1,7 @@
 package com.neptune.auth.controller;
 
+import com.neptune.auth.common.ClientIpUtils;
+
 import com.neptune.auth.common.BusinessException;
 import com.neptune.auth.config.AdminAuthInterceptor;
 import com.neptune.auth.service.AdminCardService;
@@ -77,12 +79,7 @@ public class AdminOpsController {
     }
 
     private static String ip(HttpServletRequest r) {
-        String xff = r.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            int c = xff.indexOf(',');
-            return c > 0 ? xff.substring(0, c).trim() : xff.trim();
-        }
-        return r.getRemoteAddr();
+        return ClientIpUtils.ipv4(r);
     }
 
     // ══ 卡密 ═══════════════════════════════════════════════════════
@@ -114,7 +111,7 @@ public class AdminOpsController {
         return result;
     }
 
-    /** 代指定代理生成卡密（扣该代理余额） */
+    /** 作者端生成平台卡密；兼容显式传入 agent_id 的旧代生成请求 */
     @PostMapping("/generate")
     public Map<String, Object> generateCards(@RequestBody Map<String, Object> body,
                                              HttpServletRequest r) {
@@ -122,16 +119,13 @@ public class AdminOpsController {
 
         Long agentId = null;
         Object rawAgent = body.get("agent_id");
-        if (rawAgent != null) {
+        if (rawAgent != null && !"".equals(String.valueOf(rawAgent))) {
             try { agentId = Long.valueOf(String.valueOf(rawAgent)); } catch (NumberFormatException ignored) { }
         }
         Long typeId = null;
         Object rawType = body.get("card_type_id");
         if (rawType != null) {
             try { typeId = Long.valueOf(String.valueOf(rawType)); } catch (NumberFormatException ignored) { }
-        }
-        if (agentId == null) {
-            throw new BusinessException("请选择要代生成的代理", 400);
         }
         if (typeId == null) {
             throw new BusinessException("请选择卡密类型", 400);
@@ -144,6 +138,12 @@ public class AdminOpsController {
         }
         String remark = body.get("remark") == null ? null : String.valueOf(body.get("remark"));
 
+        if (agentId == null) {
+            if (!"superadmin".equals(adminRole(r))) {
+                throw new BusinessException("仅超级管理员可生成平台卡密", 403);
+            }
+            return cardService.generate(null, typeId, count, remark);
+        }
         return cardService.generate(agentId, typeId, count, remark);
     }
 
@@ -204,14 +204,16 @@ public class AdminOpsController {
 
     @GetMapping("/card-types")
     public Map<String, Object> cardTypes(@RequestParam(required = false) String keyword,
+                                         @RequestParam(required = false) String scope,
                                          HttpServletRequest r) {
         adminId(r);
-        return queryService.cardTypes(keyword);
+        boolean ownOnly = "own".equalsIgnoreCase(scope) || "platform".equalsIgnoreCase(scope);
+        return queryService.cardTypes(keyword, ownOnly);
     }
 
     // ══ 批次 ═══════════════════════════════════════════════════════
 
-    /** 新建卡型（管理端代指定代理创建；不传 agent_id 视为平台公共，但平台不再预置） */
+    /** 新建卡型（管理端默认创建平台卡型；传入 agent_id 时兼容代指定代理创建） */
     @PostMapping("/card-types")
     public Map<String, Object> createCardType(@RequestBody Map<String, Object> body,
                                               HttpServletRequest r) {
@@ -222,13 +224,14 @@ public class AdminOpsController {
             try { agentId = Long.valueOf(String.valueOf(rawAgent)); } catch (NumberFormatException ignored) { }
         }
         if (agentId == null) {
-            throw new BusinessException("请指定归属代理（卡型由代理自己维护）", 400);
+            agentId = 0L;
         }
         return cardTypeService.create(
                 agentId,
                 str(body.get("name")),
                 str(body.get("prefix")),
                 intOrNull(body.get("duration_days")),
+                intOrNull(body.get("duration_hours")),
                 decOrNull(body.get("points_per_day")),
                 decOrNull(body.get("unit_price")),
                 str(body.get("remark")),
@@ -247,7 +250,8 @@ public class AdminOpsController {
         if (id == null) {
             throw new BusinessException("请指定卡型", 400);
         }
-        return cardTypeService.toggle(null, id, enabled);
+        Long agentId = longOrNull(body.get("agent_id"));
+        return cardTypeService.toggle(agentId == null ? 0L : agentId, id, enabled);
     }
 
     /** 修改卡型 */
@@ -259,12 +263,14 @@ public class AdminOpsController {
         if (id == null) {
             throw new BusinessException("请指定卡型", 400);
         }
+        Long agentId = longOrNull(body.get("agent_id"));
         return cardTypeService.update(
-                null,
+                agentId == null ? 0L : agentId,
                 id,
                 str(body.get("name")),
                 str(body.get("prefix")),
                 intOrNull(body.get("duration_days")),
+                intOrNull(body.get("duration_hours")),
                 decOrNull(body.get("points_per_day")),
                 decOrNull(body.get("unit_price")),
                 str(body.get("remark")),

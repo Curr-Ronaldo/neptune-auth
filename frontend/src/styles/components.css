@@ -250,7 +250,10 @@ select:not(.fc-select):disabled {
   background: var(--bg-container);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
-  overflow: hidden;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .table {
@@ -842,4 +845,79 @@ select.filter-input:hover,
 textarea.a-textarea:hover,
 textarea.input-line:hover {
   border-color: #c2c2c9;
+}
+/* ══════════════════════════════════════════════════════════════
+   表格长文本：单行预览 + 「查看详情」链接（配合 components/DetailModal.vue 复用）
+   用法：
+     <div class="detail-preview" :title="text">{{ text }}</div>
+     <button class="detail-link" type="button" @click="open">查看详情</button>
+   ══════════════════════════════════════════════════════════════ */
+.detail-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+.detail-link {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  margin-top: 3px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: color 0.12s ease;
+}
+.detail-link::after {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 1px;
+  background: var(--border);
+  transition: background 0.12s ease;
+}
+.detail-link:hover { color: var(--text-primary); }
+.detail-link:hover::after { background: var(--text-primary); }
+
+@media (max-width: 640px) {
+  .table-wrap > table {
+    width: max-content;
+    min-width: 100%;
+  }
+
+  .table-wrap > table :is(th, td) {
+    white-space: nowrap;
+  }
+
+  .table-wrap > table td[colspan] {
+    white-space: normal;
+  }
+
+  .btn,
+  .btn-dark,
+  .a-btn {
+    min-height: 38px;
+  }
+
+  .btn-icon,
+  .a-icon-btn {
+    min-width: 38px;
+    min-height: 38px;
+  }
+
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }

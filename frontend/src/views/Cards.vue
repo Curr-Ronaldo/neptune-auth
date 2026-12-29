@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { copyWithToast } from '../utils/clipboard'
+import { money } from '../utils/money'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { AgentInfo, CardItem, PageResult } from '../api'
@@ -21,6 +22,13 @@ const emit = defineEmits<{ (e: 'refresh-agent'): void }>()
 
 const loading = ref(true)
 const items = ref<SharedCard[]>([])
+
+/** 列宽（百分比，随作用域增减「所属代理」列） */
+const cols = computed(() =>
+  isAdmin.value
+    ? { code: '22%', agent: '8%', type: '9%', status: '8%', quota: '17%', price: '11%', valid: '11%', actions: '10%' }
+    : { code: '25%', type: '10%', status: '8%', quota: '19%', price: '12%', valid: '12%', actions: '10%' },
+)
 const total = ref(0)
 const page = ref(1)
 const pageSize = ref(10)
@@ -33,6 +41,7 @@ const createdFrom = ref('')
 const createdTo = ref('')
 interface CardSummary {
   unused_count: number
+  used_count: number
   active_count: number
   expiring_count: number
   disabled_count: number
@@ -40,6 +49,7 @@ interface CardSummary {
 }
 const summary = ref<CardSummary>({
   unused_count: 0,
+  used_count: 0,
   active_count: 0,
   expiring_count: 0,
   disabled_count: 0,
@@ -139,11 +149,11 @@ const deleteSelectionAllowed = computed(() => {
   const selected = items.value.filter((card) => selectedIds.value.includes(card.id))
   return selected.length === selectedIds.value.length && selected.every(canDeleteCard)
 })
-const money = (v: number | undefined) => `¥${(Number(v) || 0).toFixed(2)}`
 const countText = (v: number) => Number(v || 0).toLocaleString('zh-CN')
 function normalizeSummary(raw?: Partial<CardSummary> | null): CardSummary {
   return {
     unused_count: Number(raw?.unused_count) || 0,
+    used_count: Number(raw?.used_count) || 0,
     active_count: Number(raw?.active_count) || 0,
     expiring_count: Number(raw?.expiring_count) || 0,
     disabled_count: Number(raw?.disabled_count) || 0,
@@ -151,32 +161,43 @@ function normalizeSummary(raw?: Partial<CardSummary> | null): CardSummary {
   }
 }
 
-/** 状态标签组（对齐 Vento 的 7 个 tab） */
+/** 状态标签组 */
 const statusTabs = [
   { key: 'all', label: '全部' },
-  { key: 'unused', label: '可用未用' },
-  { key: 'activated', label: '使用中' },
-  { key: 'expiring', label: '部分剩余' },
-  { key: 'expired', label: '已用完' },
-  { key: 'disabled', label: '作废' },
+  { key: 'unused', label: '未使用' },
+  { key: 'activated', label: '已使用' },
+  { key: 'disabled', label: '已作废' },
 ]
 
 const statusMeta: Record<string, { label: string; cls: string; dot: string }> = {
   unused: { label: '未使用', cls: 'is-success', dot: 'var(--accent-green)' },
-  activated: { label: '使用中', cls: 'is-info', dot: 'var(--accent-blue)' },
-  expiring: { label: '部分剩余', cls: 'is-warn', dot: 'var(--accent-amber)' },
-  expired: { label: '已用完', cls: 'is-neutral', dot: 'var(--neutral)' },
+  activated: { label: '已使用', cls: 'is-info', dot: 'var(--accent-blue)' },
+  expiring: { label: '已使用', cls: 'is-info', dot: 'var(--accent-blue)' },
+  expired: { label: '已使用', cls: 'is-info', dot: 'var(--accent-blue)' },
   disabled: { label: '已作废', cls: 'is-danger', dot: 'var(--danger)' },
 }
 
-/** 单张卡当前展示状态 */
+/** 卡密总时长（小时） */
+function totalHours(c: CardItem): number {
+  return (Number(c.duration_days) || 0) * 24 + (Number(c.duration_hours) || 0)
+}
+
+/** 卡密面值文案：天数 + 小时 */
+function durationText(c: CardItem): string {
+  const d = Number(c.duration_days) || 0
+  const h = Number(c.duration_hours) || 0
+  if (d > 0 && h > 0) return `${d} 天 ${h} 小时`
+  return h > 0 ? `${h} 小时` : `${d} 天`
+}
+
+/** 面值价格 = 单价 × 总时长（小时） */
+function faceValue(c: CardItem): number {
+  return (Number(c.unit_price) || 0) * totalHours(c)
+}
+
+/** 行状态（激活/expired 统一按「已使用」，与导出与筛选项一致） */
 function rowStatus(c: CardItem): string {
-  if (c.status === 'activated') {
-    const exp = c.expire_at ? new Date(c.expire_at).getTime() : 0
-    const days = exp ? Math.floor((exp - Date.now()) / 86400000) : 0
-    if (days <= 0) return 'expired'
-    return days <= 3 ? 'expiring' : 'activated'
-  }
+  if (c.status === 'activated' || c.status === 'expired' || c.activated_at) return 'activated'
   return c.status
 }
 
@@ -184,18 +205,6 @@ function statusLabel(c: CardItem): string {
   if (isLoginGuardLocked(c)) return '频繁登录封禁'
   if (isLockedCard(c)) return '已封禁'
   return statusMeta[rowStatus(c)]?.label || c.status
-}
-
-/** 已用天数 = 总量 - 剩余（从未激活始终为 0） */
-function usedDays(c: CardItem): number {
-  if (!c.activated_at) return 0
-  return Math.max(0, (c.duration_days || 0) - (c.remain_days ?? 0))
-}
-
-/** 进度条 = 已用占比（越满越接近用完，与 Vento 一致） */
-function remainPercent(c: CardItem): number {
-  const total = c.duration_days || 1
-  return Math.min(100, Math.max(0, (usedDays(c) / total) * 100))
 }
 
 /** 卡密过长时截断显示 */
@@ -490,18 +499,17 @@ function exportCsv() {
     toastError('当前没有可导出的数据')
     return
   }
-  const head = ['所属代理', '卡密', '卡种', '状态', '有效期(天)', '剩余(天)', '单价', '批次号', '绑定机器', '到期时间', '创建时间']
+  const head = ['所属代理', '卡密', '卡种', '状态', '面值', '单价', '批次号', '绑定机器', '充值时间', '创建时间']
   const rows = items.value.map((c) => [
     c.agent_name || (c.agent_id == null ? '—' : `代理 #${c.agent_id}`),
     c.code,
     c.type_name,
     statusLabel(c),
-    c.duration_days,
-    c.remain_days ?? 0,
+    durationText(c),
     c.unit_price,
     c.batch_id,
     c.machine_code || '',
-    c.expire_at || '',
+    c.activated_at || '',
     c.created_at || '',
   ])
   const csv = [head, ...rows].map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n')
@@ -554,9 +562,10 @@ onBeforeUnmount(() => {
   <div class="page">
     <!-- ── 页头 ──────────────────────────────────────────────── -->
     <header class="page-head">
-      <div>
-        <h1 class="page-title">{{ isAdmin ? '代理卡密' : '我的卡密' }}</h1>
-        <p class="page-desc">
+      <div class="hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> CARD INVENTORY</div>
+        <h1 class="a-title">{{ isAdmin ? '代理卡密' : '我的卡密' }}</h1>
+        <p class="hero-sub">
           <template v-if="isAdmin">
             {{ filterAgentId === 'all' ? '查看全体代理生成的卡密，可按代理、批次和状态追溯。' : `当前查看 ${selectedAgent?.username || '代理'} 的卡密，可切换归属筛选。` }}
           </template>
@@ -594,7 +603,7 @@ onBeforeUnmount(() => {
       <strong>库存概览</strong>
       <span>{{ ownerLabel }}</span>
       <span>{{ createdFrom || '不限开始日期' }} 至 {{ createdTo || '不限结束日期' }}</span>
-      <small>统计不受状态、卡种、批次和关键词筛选影响；临期卡包含在使用中数量内。</small>
+      <small>统计不受状态、卡种、批次和关键词筛选影响；充值后未作废的卡密统一计为已使用。</small>
     </div>
     <section class="card-summary-grid" aria-label="卡密状态汇总">
       <article class="card-summary-card is-green">
@@ -602,20 +611,12 @@ onBeforeUnmount(() => {
         <div class="summary-value">{{ countText(summary.unused_count) }}<small>张</small></div>
       </article>
       <article class="card-summary-card is-blue">
-        <span class="summary-label">使用中 <small>含临期</small></span>
-        <div class="summary-value">{{ countText(summary.active_count) }}<small>张</small></div>
-      </article>
-      <article class="card-summary-card is-amber">
-        <span class="summary-label">即将到期 <small>3 天内</small></span>
-        <div class="summary-value">{{ countText(summary.expiring_count) }}<small>张</small></div>
+        <span class="summary-label">已使用</span>
+        <div class="summary-value">{{ countText(summary.used_count) }}<small>张</small></div>
       </article>
       <article class="card-summary-card is-danger">
         <span class="summary-label">已作废</span>
         <div class="summary-value">{{ countText(summary.disabled_count) }}<small>张</small></div>
-      </article>
-      <article class="card-summary-card is-value">
-        <span class="summary-label">可退估值</span>
-        <div class="summary-value">{{ money(summary.refundable_value) }}</div>
       </article>
     </section>
 
@@ -771,14 +772,14 @@ onBeforeUnmount(() => {
             <th class="col-check">
               <input type="checkbox" :checked="allChecked" @change="toggleAll" />
             </th>
-            <th style="width: 300px">卡密编码 / 批次</th>
-            <th v-if="isAdmin" style="width: 130px">所属代理</th>
-            <th style="width: 150px">卡密类型</th>
-            <th style="width: 110px">状态</th>
-            <th style="width: 270px">剩余额度</th>
-            <th style="width: 140px">单价 / 可退价值</th>
-            <th style="width: 170px">有效期 / 创建</th>
-            <th style="width: 150px"></th>
+            <th :style="{ width: cols.code }">卡密编码 / 批次</th>
+            <th v-if="isAdmin" :style="{ width: cols.agent }">所属代理</th>
+            <th :style="{ width: cols.type }">卡密类型</th>
+            <th :style="{ width: cols.status }">状态</th>
+            <th :style="{ width: cols.quota }">面值</th>
+            <th :style="{ width: cols.price }">单价 / 面值价格</th>
+            <th :style="{ width: cols.valid }">创建时间</th>
+            <th :style="{ width: cols.actions }" class="col-actions">操作</th>
           </tr>
         </thead>
         <tbody>
@@ -842,53 +843,25 @@ onBeforeUnmount(() => {
               </span>
             </td>
 
-            <!-- 剩余额度：已用/总量 + 进度条 + 校验次数 -->
+            <!-- 面值 -->
             <td>
-              <div class="quota-row">
-                <span class="quota-num">
-                  {{ usedDays(c) }}
-                  <span class="quota-sep">/</span>
-                  {{ c.duration_days }}
-                </span>
-                <span class="quota-unit">天</span>
-                <span class="quota-hint" :class="{ 'is-idle': c.status === 'unused' }">
-                  {{ !c.activated_at ? '未激活' : `剩余 ${c.remain_days ?? 0} 天` }}
-                </span>
-              </div>
-              <div class="quota-details">
-                <div class="quota-bar">
-                  <div
-                    class="quota-fill"
-                    :class="{
-                      'is-done': remainPercent(c) >= 100,
-                      'is-warn': rowStatus(c) === 'expiring',
-                      'is-idle': c.status === 'unused',
-                    }"
-                    :style="{ width: remainPercent(c) + '%' }"
-                  ></div>
-                </div>
-                <div v-if="c.redeemed_count > 0" class="quota-sub">
-                  累计校验 {{ c.redeemed_count }} 次
-                </div>
-              </div>
+              <div class="type-name">{{ durationText(c) }}</div>
             </td>
 
-            <!-- 单价 / 可退价值 -->
+            <!-- 单价 / 面值价格 -->
             <td>
               <div class="price-cell">{{ money(c.unit_price) }}/小时</div>
-              <div class="price-sub">剩余价值 {{ money(c.residual_value) }}</div>
+              <div class="price-sub">面值 {{ money(faceValue(c)) }}</div>
             </td>
 
-            <!-- 有效期 / 创建 -->
+            <!-- 创建时间 -->
             <td>
-              <div class="valid-cell">
-                {{ c.expire_at ? c.expire_at.slice(0, 10) : `${c.duration_days} 天` }}
-              </div>
-              <div class="valid-sub">制于 {{ (c.created_at || '').slice(5, 16).replace('T', ' ') }}</div>
+              <div class="valid-cell">{{ (c.created_at || '').slice(0, 10) }}</div>
+              <div class="valid-sub">{{ (c.created_at || '').slice(11, 16) }}</div>
             </td>
 
             <!-- 操作：横排，日志图标 + 作废/恢复（对齐 Vento 单行样式） -->
-            <td>
+            <td class="col-actions">
               <div class="row-actions">
                 <button class="row-icon-btn" title="查看日志" @click="showCardLog(c)">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
@@ -1145,47 +1118,31 @@ onBeforeUnmount(() => {
                 </div>
               </section>
 
-              <!-- 01 额度与有效期 -->
+              <!-- 01 卡密面值 -->
               <section class="np-section">
                 <div class="np-section-head">
                   <span class="np-section-index">01</span>
                   <div>
-                    <h4>额度与有效期</h4>
-                    <p>共 {{ detailCard.duration_days }} 天，按实际使用时长计费</p>
-                  </div>
-                </div>
-                <div class="np-quota-card">
-                  <div class="np-quota-top">
-                    <div class="np-quota-main">
-                      <span>已用时长</span>
-                      <strong>{{ usedDays(detailCard) }}<small>/ {{ detailCard.duration_days }} 天</small></strong>
-                    </div>
-                    <span class="np-quota-state">{{ !detailCard.activated_at ? '未激活' : `剩余 ${detailCard.remain_days ?? 0} 天` }}</span>
-                  </div>
-                  <div class="np-bar">
-                    <div class="np-bar-fill" :style="{ width: remainPercent(detailCard) + '%' }"></div>
-                  </div>
-                  <div class="np-bar-foot">
-                    <span>已使用 {{ usedDays(detailCard) }} 天</span>
-                    <span>剩余 {{ detailCard.remain_days ?? 0 }} 天</span>
+                    <h4>卡密面值</h4>
+                    <p>卡密是时间充值凭证，充值后时长进入账号</p>
                   </div>
                 </div>
                 <div class="np-tiles">
                   <div class="np-tile">
-                    <span>剩余天数</span>
-                    <b>{{ detailCard.remain_days ?? 0 }} 天</b>
+                    <span>面值</span>
+                    <b>{{ durationText(detailCard) }}</b>
+                  </div>
+                  <div class="np-tile">
+                    <span>状态</span>
+                    <b>{{ statusLabel(detailCard) }}</b>
                   </div>
                   <div class="np-tile">
                     <span>单价</span>
                     <b>{{ money(detailCard.unit_price) }} / 小时</b>
                   </div>
                   <div class="np-tile">
-                    <span>剩余价值</span>
-                    <b>{{ money(detailCard.residual_value) }}</b>
-                  </div>
-                  <div class="np-tile">
-                    <span>校验次数</span>
-                    <b>{{ detailCard.redeemed_count }} 次</b>
+                    <span>面值价格</span>
+                    <b>{{ money(faceValue(detailCard)) }}</b>
                   </div>
                   <div class="np-tile is-wide">
                     <span>卡密类型</span>
@@ -1209,18 +1166,14 @@ onBeforeUnmount(() => {
                   <span class="np-section-index">02</span>
                   <div>
                     <h4>时间记录与备注</h4>
-                    <p>激活、到期、归属及设备绑定信息</p>
+                    <p>充值、归属及设备绑定信息</p>
                   </div>
                 </div>
                 <div class="np-info-card">
                   <div class="np-pairs">
                     <div class="np-pair">
-                      <span>激活时间</span>
-                      <div>{{ detailCard.activated_at || '未激活' }}</div>
-                    </div>
-                    <div class="np-pair">
-                      <span>到期时间</span>
-                      <div>{{ detailCard.expire_at || '—' }}</div>
+                      <span>充值时间</span>
+                      <div>{{ detailCard.activated_at || '未充值' }}</div>
                     </div>
                     <div class="np-pair">
                       <span>创建时间</span>
@@ -1245,11 +1198,6 @@ onBeforeUnmount(() => {
                   </div>
                 </div>
               </section>
-
-              <div class="np-drawer-note">
-                <span class="np-note-icon" aria-hidden="true">i</span>
-                <p>剩余价值按卡密生成时的快照单价估算，实际退款以系统结算为准。</p>
-              </div>
             </div>
 
             <!-- 底部 -->
@@ -1267,14 +1215,6 @@ onBeforeUnmount(() => {
                   <path d="M7 7h10v10" /><path d="M7 17 17 7" />
                 </svg>
               </a>
-              <button class="np-refund-btn" type="button" :disabled="!(detailCard.residual_value > 0)">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                     stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-                  <circle cx="12" cy="12" r="9" />
-                  <path d="M8.5 9.5c.5-1 1.6-1.7 3.5-1.7 2.2 0 3.5 1 3.5 2.6 0 1.8-1.6 2.3-3.5 2.7-2 .4-3.6.9-3.6 2.7 0 1.7 1.5 2.7 3.6 2.7 1.9 0 3.1-.7 3.6-1.8M12 6.2v11.6" />
-                </svg>
-                {{ detailCard.residual_value > 0 ? `可退 ${money(detailCard.residual_value)}` : '无可退余款' }}
-              </button>
             </footer>
           </aside>
         </div>
@@ -1929,7 +1869,7 @@ onBeforeUnmount(() => {
 }
 
 .col-check {
-  width: 42px;
+  width: 4%;
   padding-left: 16px !important;
 }
 
@@ -1956,7 +1896,7 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
   font-optical-sizing: auto;
   letter-spacing: 0;
-  color: #111;                 /* 近黑：比 --text-secondary 实，跟灰批次号区分开 */
+  color: var(--text-primary);                 /* 近黑：比 --text-secondary 实，跟灰批次号区分开 */
   word-break: break-all;
 }
 
@@ -1999,7 +1939,7 @@ tr:hover .copy-btn {
 .type-name {
   font-size: var(--fs-small);
   font-weight: 600;              /* 正文统一：与卡密编码同档 */
-  color: #111;
+  color: var(--text-primary);
 }
 
 .type-sub {
@@ -2065,10 +2005,10 @@ tr:hover .copy-btn {
   margin-left: 6px;
   font-size: var(--fs-small);
   font-weight: 600;
-  color: #111;              /* 「剩余 X 天 / 未激活」当正文显示 */
+  color: var(--text-primary);              /* 「剩余 X 天 / 未激活」当正文显示 */
 }
 /* 未激活：与正文同色同粗细，只是不再突出 */
-.quota-hint.is-idle { color: #111; }
+.quota-hint.is-idle { color: var(--text-primary); }
 
 .quota-bar {
   height: 6px;
@@ -2109,7 +2049,7 @@ tr:hover .copy-btn {
 .price-cell {
   font-size: var(--fs-small);
   font-weight: 600;              /* 正文统一 */
-  color: #111;
+  color: var(--text-primary);
 }
 
 .price-sub {
@@ -2137,6 +2077,8 @@ tr:hover .copy-btn {
   gap: 14px;
   white-space: nowrap;
 }
+.col-actions { text-align: center; }
+.col-actions .row-actions { justify-content: center; }
 
 /* 日志图标按钮 */
 .row-icon-btn {
@@ -2361,6 +2303,9 @@ tr:hover .copy-btn {
   .card-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .card-summary-card { min-height: 62px; padding: 8px 10px; }
   .summary-value { font-size: 20px; }
+  .agent-filter { max-width: 100%; }
+  .agent-filter-control { min-width: 0; flex: 1 1 auto; }
+  .agent-filter-control select { width: 100%; min-width: 0; max-width: 100%; }
   .date-range-filter { width: 100%; flex-wrap: wrap; gap: 6px; }
   .date-range-title { width: 100%; }
   .date-range-filter input[type="date"] { flex: 1; width: auto; min-width: 0; }
@@ -2433,12 +2378,12 @@ tr:hover .copy-btn {
   transition: color 0.12s ease;
 }
 .batch-link:hover {
-  color: #111;                             /* 与卡密编码同一档黑 */
+  color: var(--text-primary);                             /* 与卡密编码同一档黑 */
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 1px;              /* 1px 即可，紧贴基线 */
 }
-.batch-link:active { color: #111; }
+.batch-link:active { color: var(--text-primary); }
 /* 详情里的跳转链接（批次 / 领取记录） */
 .np-modal-links {
   display: flex;
@@ -2448,7 +2393,7 @@ tr:hover .copy-btn {
   font-size: 12.5px;
 }
 .np-modal-links .batch-link { color: var(--text-secondary); }
-.np-modal-links .batch-link:hover { color: #111; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 1px; }
+.np-modal-links .batch-link:hover { color: var(--text-primary); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 1px; }
 
 /* ══ 卡密详情抽屉（浮层面板，与「发展下级代理」弹窗同一套视觉语言） ══ */
 .np-drawer-mask {

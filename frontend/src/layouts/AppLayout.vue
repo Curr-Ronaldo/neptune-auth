@@ -6,6 +6,7 @@ import { api, clearToken, setPasswordChangeRequiredHandler, type AgentInfo } fro
 import SideNav from '../components/SideNav.vue'
 import Toast from '../components/Toast.vue'
 import { toastError, toastSuccess } from '../composables/useToast'
+import { money } from '../utils/money'
 
 const route = useRoute()
 const router = useRouter()
@@ -177,7 +178,6 @@ const groups = [
 const currentTitle = computed(() => (route.meta.title as string) || '')
 const currentGroup = computed(() => (route.meta.group as string) || '')
 
-const money = (v: number | undefined) => `¥${(Number(v) || 0).toFixed(2)}`
 
 async function loadAgent() {
   try {
@@ -207,6 +207,7 @@ const PAGE_KEY: Record<string, string> = {
 
 /** 有该页任意一个操作权限即显示入口 */
 function canPage(routeName: string): boolean {
+  if (routeName === 'cardTypes') return true // 无权限时仍可只读沿用平台卡种
   if (permsDefault.value) return true
   const key = PAGE_KEY[routeName]
   if (!key) return true
@@ -550,6 +551,7 @@ onBeforeUnmount(() => {
 .shell {
   display: flex;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: var(--bg-layout);
 }
@@ -707,7 +709,6 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   height: 26px;
-  cursor: pointer;
   padding: 0 12px;
   margin-bottom: 4px;
   font-size: var(--fs-small);
@@ -836,12 +837,7 @@ onBeforeUnmount(() => {
   overflow: hidden;
 }
 
-.agent-name {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
+.agent-name,
 .agent-balance {
   white-space: nowrap;
   overflow: hidden;
@@ -994,7 +990,9 @@ onBeforeUnmount(() => {
 /* 主按钮里的「+」：白色描边空心圆（Vento 同款） */
 .content {
   flex: 1;
+  min-width: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 24px;
 }
 
@@ -1041,6 +1039,7 @@ onBeforeUnmount(() => {
   inset: 0;
   z-index: 99;
   background: var(--overlay);
+  -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 
@@ -1076,6 +1075,7 @@ onBeforeUnmount(() => {
     top: 0;
     left: 0;
     height: 100vh;
+    height: 100dvh;
     transform: translateX(-100%);
     transition: transform var(--dur-base) var(--ease-standard);
     background: var(--bg-container);
@@ -1340,8 +1340,8 @@ onBeforeUnmount(() => {
 }
 
 /* 代理账号自助与强制改密 */
-.agent-password-mask { position: fixed; inset: 0; z-index: 1500; display: grid; place-items: center; padding: 18px; background: rgba(15, 23, 42, .48); backdrop-filter: blur(5px); }
-.agent-password-dialog { width: min(440px, 100%); overflow: hidden; border: 1px solid var(--border-card); border-radius: 16px; background: var(--bg-container); box-shadow: 0 28px 90px rgba(15, 23, 42, .25); }
+.agent-password-mask { position: fixed; inset: 0; z-index: 1500; display: grid; place-items: center; padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); background: #0f172a7a; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
+.agent-password-dialog { width: min(440px, 100%); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--border-card); border-radius: 16px; background: var(--bg-container); box-shadow: 0 28px 90px rgba(15, 23, 42, .25); }
 .agent-password-head { display: flex; justify-content: space-between; gap: 16px; padding: 22px 24px 17px; border-bottom: 1px solid var(--border-subtle); }
 .agent-password-eyebrow { color: var(--text-tertiary); font: 650 9px/1.4 var(--font-mono, monospace); letter-spacing: .12em; }
 .agent-password-head h2 { margin: 5px 0 4px; color: var(--text-primary); font-size: 18px; font-weight: 650; }
@@ -1357,11 +1357,14 @@ onBeforeUnmount(() => {
 .agent-password-actions { display: flex; justify-content: flex-end; gap: 9px; padding-top: 5px; }
 .agent-password-secondary, .agent-password-primary { min-height: 36px; padding: 0 13px; border-radius: 8px; font-size: 11px; font-weight: 600; }
 .agent-password-secondary { border: 1px solid var(--border); color: var(--text-secondary); }
-.agent-password-primary { background: var(--primary); color: #fff; }
+.agent-password-primary { background: var(--primary); color: var(--btn-primary-text); }
 .agent-password-secondary:disabled, .agent-password-primary:disabled { opacity: .55; cursor: wait; }
 .password-dialog-enter-active, .password-dialog-leave-active { transition: opacity .16s ease, transform .16s ease; }
 .password-dialog-enter-from, .password-dialog-leave-to { opacity: 0; transform: translateY(8px); }
-@media (max-width: 480px) { .agent-password-head, .agent-password-form { padding-left: 18px; padding-right: 18px; } }
+@media (max-width: 480px) {
+  .agent-password-head, .agent-password-form { padding-left: 18px; padding-right: 18px; }
+  .agent-password-field input { font-size: 16px; }
+}
 
 /* 弹出动画 */
 .pop-enter-active,

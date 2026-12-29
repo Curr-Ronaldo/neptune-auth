@@ -55,11 +55,25 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (path.startsWith("/api/v1/agent/cards")) {
             return "GET".equalsIgnoreCase(method) ? "cards:view" : "cards:disable";
         }
+        // 卡密类型：查看不设门槛（无 cardTypes:view 时代理改用平台卡型，见 CardTypeService.list）
+        if (path.startsWith("/api/v1/agent/card-types/toggle")) return "cardTypes:toggle";
+        if (path.startsWith("/api/v1/agent/card-types/update")) return "cardTypes:edit";
         if (path.startsWith("/api/v1/agent/card-types")) {
-            return "GET".equalsIgnoreCase(method) ? "cardTypes:view" : "cardTypes:edit";
+            return "GET".equalsIgnoreCase(method) ? null : "cardTypes:create";
         }
         if (path.startsWith("/api/v1/agent/generate-batches")) return "batches:view";
         if (path.startsWith("/api/v1/agent/redeem-orders")) return "redeemOrders:view";
+        // 下级代理（发展下级、调价、划拨等）
+        if (path.startsWith("/api/v1/agent/sub-agents")) {
+            if ("GET".equalsIgnoreCase(method)) return "subAgents:view";
+            if (path.endsWith("/price")) return "subAgents:price";
+            if (path.endsWith("/transfer")) return "subAgents:transfer";
+            if (path.endsWith("/limits")) return "subAgents:limits";
+            if (path.endsWith("/reset-password")) return "subAgents:resetPwd";
+            if (path.endsWith("/toggle")) return "subAgents:toggle";
+            if (path.endsWith("/unlock-login")) return "subAgents:unlock";
+            return "subAgents:create";
+        }
         if (path.startsWith("/api/v1/agent/recharge")) {
             return "GET".equalsIgnoreCase(method) ? "recharge:view" : "recharge:create";
         }

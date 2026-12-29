@@ -22,7 +22,7 @@ const adminChildren = [
   { path: 'logs-backup', name: 'adminLogsBackup', component: () => import('../views/admin/AdminLogs.vue'),
     meta: { title: '备份日志', group: '日志中心', logType: 'backup', admin: true } },
   { path: 'card-logs', name: 'adminCardLogs', component: () => import('../views/admin/AdminCardLogs.vue'),
-    meta: { title: '卡密日志', group: '日志中心', logType: 'card', admin: true } },
+    meta: { title: '登录日志', group: '日志中心', logType: 'card', admin: true } },
 
   // ── 卡密管理（这 5 页与代理端共用同一份组件，靠 meta.scope 决定接口前缀与列）──
   { path: 'cards-generate', name: 'adminCardsGenerate', component: () => import('../views/Generate.vue'),
@@ -63,6 +63,8 @@ const adminChildren = [
     meta: { title: '内核布局', group: '资料与设置', admin: true } },
   { path: 'integrity', name: 'adminIntegrity', component: () => import('../views/admin/AdminIntegrity.vue'),
     meta: { title: '完整性校验', group: '资料与设置', admin: true } },
+  { path: 'env-guard', name: 'adminEnvGuard', component: () => import('../views/admin/AdminEnvGuard.vue'),
+    meta: { title: '环境检测', group: '资料与设置', admin: true } },
   { path: 'config', name: 'adminConfig', component: () => import('../views/admin/AdminConfig.vue'),
     meta: { title: '配置', group: '资料与设置', admin: true } },
   { path: 'api-docs', name: 'adminApiDocs', component: () => import('../views/admin/AdminApiDocs.vue'),

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DataPagination from '../components/DataPagination.vue'
 import { copyWithToast } from '../utils/clipboard'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AgentInfo, PageResult } from '../api'
@@ -19,7 +20,6 @@ const pageSize = ref(10)
 const cardCode = ref('')
 const orderNo = ref('')
 const filterDays = ref<'1' | '7' | '30' | 'all'>('7')
-const showPageSize = ref(false)
 /** 已点击「获取凭证」的订单 id —— 这些行显示完整账号 */
 const revealed = ref<number[]>([])
 /** 详情抽屉：当前查看的订单 */
@@ -50,22 +50,6 @@ function revealInDrawer() {
 }
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
-
-const pageNumbers = computed(() => {
-  const arr: (number | '...')[] = []
-  const tp = totalPages.value
-  const cur = page.value
-  if (tp <= 7) {
-    for (let i = 1; i <= tp; i++) arr.push(i)
-    return arr
-  }
-  arr.push(1)
-  if (cur > 3) arr.push('...')
-  for (let i = Math.max(2, cur - 1); i <= Math.min(tp - 1, cur + 1); i++) arr.push(i)
-  if (cur < tp - 2) arr.push('...')
-  arr.push(tp)
-  return arr
-})
 
 const rangeTabs = [
   { key: '1', label: '今日' },
@@ -143,7 +127,6 @@ function goPage(p: number) {
 
 function setPageSize(n: number) {
   pageSize.value = n
-  showPageSize.value = false
   page.value = 1
   load()
 }
@@ -211,10 +194,10 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
     <!-- 管理端页头 -->
     <header v-if="isAdmin" class="ax-hero a-rise">
       <div class="ax-hero-main">
-        <div>
-          <div class="ax-eyebrow">SUPER ADMIN · REDEMPTION AUDIT</div>
-          <h1 class="ax-title">领取记录</h1>
-          <p class="ax-desc">检索全平台卡密领取结果、归属代理与机器绑定信息；机器码默认脱敏，凭证按需查看。</p>
+        <div class="hero-copy">
+          <div class="hero-eyebrow"><span class="hero-pulse"></span> SUPER ADMIN · REDEMPTION AUDIT</div>
+          <h1 class="a-title">领取记录</h1>
+          <p class="hero-sub">检索全平台卡密领取结果、归属代理与机器绑定信息；机器码默认脱敏，凭证按需查看。</p>
           <div class="ax-hero-meta">
             <span class="ax-chip"><i class="is-green"></i>共 {{ total }} 条记录</span>
             <span class="ax-chip"><i></i>时间范围：{{ rangeText }}</span>
@@ -263,9 +246,10 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
     <!-- 代理端页头 -->
     <header v-else class="page-head">
-      <div>
-        <h1 class="page-title">领取记录</h1>
-        <p class="page-desc">
+      <div class="hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> AGENT · REDEMPTION ORDERS</div>
+        <h1 class="a-title">领取记录</h1>
+        <p class="hero-sub">
           查询名下卡密的客户领取记录；机器码默认脱敏隐藏，点击「获取凭证」可按需查看完整绑定信息
           <span class="chip chip-plain">共 {{ total }} 条记录</span>
           <span class="chip chip-plain">时间范围：{{ rangeText }}</span>
@@ -435,58 +419,13 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
       </table>
 
       <!-- ── 分页 ──────────────────────────────────────────── -->
-      <div class="pager">
-        <span class="pager-total">共 {{ total }} 条记录</span>
-        <div class="pager-right">
-          <button class="pager-arrow" :disabled="page === 1" @click="goPage(page - 1)">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m15 18-6-6 6-6" />
-            </svg>
-          </button>
-          <button
-            v-for="(p, i) in pageNumbers"
-            :key="i"
-            class="pager-num"
-            :class="{ active: p === page }"
-            :disabled="p === '...'"
-            @click="typeof p === 'number' && goPage(p)"
-          >
-            {{ p }}
-          </button>
-          <button class="pager-arrow" :disabled="page === totalPages" @click="goPage(page + 1)">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m9 18 6-6-6-6" />
-            </svg>
-          </button>
-
-          <div class="page-size">
-            <button class="page-size-btn" @click="showPageSize = !showPageSize">
-              {{ pageSize }} / page
-              <svg
-                width="11" height="11" viewBox="0 0 24 24"
-                fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                :style="{ transform: showPageSize ? 'rotate(180deg)' : 'none', transition: 'transform .16s ease' }"
-              >
-                <path d="m6 9 6 6 6-6" />
-              </svg>
-            </button>
-            <div v-if="showPageSize" class="page-size-menu">
-              <button
-                v-for="n in [10, 20, 50, 100]"
-                :key="n"
-                class="page-size-item"
-                :class="{ active: pageSize === n }"
-                @click="setPageSize(n)"
-              >
-                {{ n }} / page
-                <svg v-if="pageSize === n" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M20 6 9 17l-5-5" />
-                </svg>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
+      <DataPagination
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        @update:page="goPage"
+        @update:page-size="setPageSize"
+      />
     </div>
 
     <!-- ── 右侧抽屉：订单详情与凭证 ────────────────────────── -->

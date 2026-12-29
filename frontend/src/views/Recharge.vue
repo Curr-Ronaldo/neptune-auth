@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { api, type AgentInfo, type PageResult } from '../api'
 import { toastError, toastSuccess } from '../composables/useToast'
+import { money } from '../utils/money'
 
 const props = defineProps<{ agent?: AgentInfo | null }>()
 const emit = defineEmits<{ (e: 'refresh-agent'): void }>()
@@ -21,7 +22,6 @@ interface RechargeItem {
   created_at: string
 }
 
-const money = (v: number | undefined) => `¥${(Number(v) || 0).toFixed(2)}`
 const canSubmit = computed(() => code.value.trim().length > 0 && !submitting.value)
 
 async function loadHistory() {
@@ -64,9 +64,10 @@ onMounted(loadHistory)
   <div class="page">
     <!-- ── 页头 ──────────────────────────────────────────────── -->
     <header class="page-head">
-      <div>
-        <h1 class="page-title">账户充值</h1>
-        <p class="page-desc">
+      <div class="hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> ACCOUNT RECHARGE</div>
+        <h1 class="a-title">账户充值</h1>
+        <p class="hero-sub">
           输入渠道充值码即时入账至可用余额 · 一码一次，充值后可立即用于生成卡密
           <span class="chip chip-plain">历史充值 {{ historyTotal }} 笔</span>
           <span class="chip chip-plain">当前余额 {{ money(agent?.balance) }}</span>

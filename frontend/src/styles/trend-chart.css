@@ -61,6 +61,7 @@
 .trend-tip-row b { margin-left: auto; font-size: 13px; color: var(--ink); }
 .tip-key { width: 8px; height: 3px; border-radius: 2px; background: var(--trend-ink, var(--blue)); }
 .tip-key.is-secondary { background: var(--red); }
+.tip-key.is-extra { background: var(--ink-faint); }
 
 /* 图例浮层（Codex：纯色实底，无毛玻璃） */
 .trend-tip.m-float {

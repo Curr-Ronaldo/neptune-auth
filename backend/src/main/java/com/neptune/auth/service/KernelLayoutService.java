@@ -4,14 +4,20 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.neptune.auth.common.BusinessException;
 import com.neptune.auth.domain.entity.KernelLayout;
 import com.neptune.auth.mapper.KernelLayoutMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 内核 _EPROCESS 布局：客户端按 GUID+Age 取单条记录，不再随客户端版本重编内置表。
@@ -20,7 +26,12 @@ import java.util.Map;
 @Service
 public class KernelLayoutService {
 
+    private static final Logger log = LoggerFactory.getLogger(KernelLayoutService.class);
+    private static final int CLIENT_UPLOAD_LIMIT = 5;
+    private static final long CLIENT_UPLOAD_WINDOW_MS = 10 * 60_000L;
+
     private final KernelLayoutMapper mapper;
+    private final ConcurrentHashMap<String, Deque<Long>> clientUploads = new ConcurrentHashMap<>();
 
     public KernelLayoutService(KernelLayoutMapper mapper) {
         this.mapper = mapper;
@@ -83,6 +94,103 @@ public class KernelLayoutService {
         if (age <= 0) {
             throw new BusinessException("image_age 必须大于 0", 400);
         }
+        KernelLayout row = find(guid, age);
+        boolean insert = row == null;
+        if (insert) {
+            row = new KernelLayout();
+            row.setCreatedAt(LocalDateTime.now());
+        }
+        fill(body, row);
+        row.setUpdatedAt(LocalDateTime.now());
+        if (insert) {
+            mapper.insert(row);
+        } else {
+            mapper.updateById(row);
+        }
+        return row;
+    }
+
+    /**
+     * 客户端自动适配后上传：只插入不覆盖，新记录直接启用。
+     * 入口走 /api/v1/client/** 请求签名，不需要账号登录。
+     */
+    @Transactional
+    public Map<String, Object> uploadFromClient(Map<String, Object> body, String hwid, String ip) {
+        if (body == null) {
+            throw new BusinessException("请求体不能为空", 400);
+        }
+        String guid = normalizeGuid(str(body, "guid"));
+        int age = requiredInt(body, "image_age", "imageAge");
+        if (age <= 0) {
+            throw new BusinessException("image_age 必须大于 0", 400);
+        }
+        limitClientUpload(hwid, ip);
+        KernelLayout existing = find(guid, age);
+        if (existing != null) {
+            return uploadResult(false, true, existing);
+        }
+        KernelLayout row = new KernelLayout();
+        fill(body, row);
+        row.setEnabled(1);
+        LocalDateTime now = LocalDateTime.now();
+        row.setCreatedAt(now);
+        row.setUpdatedAt(now);
+        try {
+            mapper.insert(row);
+        } catch (DataIntegrityViolationException e) {
+            KernelLayout raced = find(guid, age);
+            if (raced != null) {
+                return uploadResult(false, true, raced);
+            }
+            throw e;
+        }
+        log.info("kernel layout uploaded by client guid={} age={} hwid={} ip={} size={} pid={} vm={} working_set={}",
+                row.getGuid(), row.getImageAge(), hwid, ip, row.getEprocessSize(), row.getPid(),
+                row.getVm(), row.getWorkingSet());
+        return uploadResult(true, false, row);
+    }
+
+    private KernelLayout find(String guid, int age) {
+        return mapper.selectOne(new LambdaQueryWrapper<KernelLayout>()
+                .eq(KernelLayout::getGuid, guid)
+                .eq(KernelLayout::getImageAge, age)
+                .last("LIMIT 1"));
+    }
+
+    private void limitClientUpload(String hwid, String ip) {
+        String key = (hwid != null && !hwid.isBlank()) ? hwid.trim() : "ip:" + (ip == null ? "" : ip);
+        if (key.length() > 128) {
+            key = key.substring(0, 128);
+        }
+        Deque<Long> times = clientUploads.computeIfAbsent(key, ignored -> new ArrayDeque<>());
+        synchronized (times) {
+            long now = System.currentTimeMillis();
+            while (!times.isEmpty() && now - times.peekFirst() > CLIENT_UPLOAD_WINDOW_MS) {
+                times.pollFirst();
+            }
+            if (times.size() >= CLIENT_UPLOAD_LIMIT) {
+                throw new BusinessException("内核布局上传过于频繁，请稍后再试", 429);
+            }
+            times.addLast(now);
+        }
+    }
+
+    private Map<String, Object> uploadResult(boolean inserted, boolean existed, KernelLayout row) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("ok", true);
+        out.put("inserted", inserted);
+        out.put("existed", existed);
+        out.put("guid", row.getGuid());
+        out.put("age", row.getImageAge());
+        return out;
+    }
+
+    private void fill(Map<String, Object> body, KernelLayout row) {
+        String guid = normalizeGuid(str(body, "guid"));
+        int age = requiredInt(body, "image_age", "imageAge");
+        if (age <= 0) {
+            throw new BusinessException("image_age 必须大于 0", 400);
+        }
         int eprocessSize = requiredInt(body, "eprocess_size", "EprocessSize");
         int pid = requiredInt(body, "pid", "Pid");
         int vm = requiredInt(body, "vm", "Vm");
@@ -93,18 +201,17 @@ public class KernelLayoutService {
         if (eprocessSize <= 0 || vm <= 0 || workingSet <= 0) {
             throw new BusinessException("eprocess_size/vm/working_set 必须大于 0", 400);
         }
-        if (vm + workingSet + 8 > eprocessSize) {
-            throw new BusinessException("偏移越界：vm + working_set + 8 > eprocess_size", 400);
+        if (pid <= 0 || sectionBase <= 0 || createTime <= 0 || instance < 0) {
+            throw new BusinessException("pid/section_base/create_time 必须大于 0，instance 不能为负", 400);
         }
-
-        KernelLayout row = mapper.selectOne(new LambdaQueryWrapper<KernelLayout>()
-                .eq(KernelLayout::getGuid, guid)
-                .eq(KernelLayout::getImageAge, age)
-                .last("LIMIT 1"));
-        boolean insert = row == null;
-        if (insert) {
-            row = new KernelLayout();
-            row.setCreatedAt(LocalDateTime.now());
+        if ((long) pid + 8 > eprocessSize || (long) sectionBase + 8 > eprocessSize ||
+                (long) createTime + 8 > eprocessSize ||
+                (long) vm + instance + workingSet + 8 > eprocessSize) {
+            throw new BusinessException("偏移越界：字段超出 eprocess_size", 400);
+        }
+        String supportKind = strDefault(body, "full", "support_kind", "supportKind");
+        if (!"full".equalsIgnoreCase(supportKind) && !"legacy".equalsIgnoreCase(supportKind)) {
+            throw new BusinessException("support_kind 必须是 full 或 legacy", 400);
         }
         row.setGuid(guid);
         row.setImageAge(age);
@@ -119,16 +226,9 @@ public class KernelLayoutService {
         row.setInstanceSize(optionalInt(body, 0, "instance_size", "InstanceSize"));
         row.setWorkingSet(workingSet);
         row.setWorkingSetWidth(optionalInt(body, 8, "working_set_width", "WorkingSetWidth"));
-        row.setSupportKind(strDefault(body, "full", "support_kind", "supportKind"));
+        row.setSupportKind(supportKind.toLowerCase(Locale.ROOT));
         Integer enabled = optionalInt(body, 1, "enabled");
         row.setEnabled(enabled != null && enabled == 0 ? 0 : 1);
-        row.setUpdatedAt(LocalDateTime.now());
-        if (insert) {
-            mapper.insert(row);
-        } else {
-            mapper.updateById(row);
-        }
-        return row;
     }
 
     /** 批量导入（body 里的 records 数组，字段格式同 tools/kernel_layouts.json）。 */

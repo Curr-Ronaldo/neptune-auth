@@ -10,6 +10,7 @@ import com.neptune.auth.domain.entity.AgentRechargeCode;
 import com.neptune.auth.mapper.AgentLedgerMapper;
 import com.neptune.auth.mapper.AgentMapper;
 import com.neptune.auth.mapper.AgentRechargeCodeMapper;
+import com.neptune.auth.service.AgentTierService;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,13 +43,16 @@ public class AgentRechargeController {
     private final AgentLedgerMapper ledgerMapper;
     private final AgentRechargeCodeMapper codeMapper;
     private final AgentMapper agentMapper;
+    private final AgentTierService tierService;
 
     public AgentRechargeController(AgentLedgerMapper ledgerMapper,
                                    AgentRechargeCodeMapper codeMapper,
-                                   AgentMapper agentMapper) {
+                                   AgentMapper agentMapper,
+                                   AgentTierService tierService) {
         this.ledgerMapper = ledgerMapper;
         this.codeMapper = codeMapper;
         this.agentMapper = agentMapper;
+        this.tierService = tierService;
     }
 
     private static Long agentId(HttpServletRequest request) {
@@ -67,11 +71,13 @@ public class AgentRechargeController {
         Long aid = agentId(request);
 
         // 充值只能总代理做：分代理的余额一律由上级划拨
-        com.neptune.auth.domain.entity.Agent self = agentMapper.selectById(aid);
-        if (self == null) {
+        // 行锁锁住代理，避免并发充值/制卡/划拨时余额读改写丢失更新
+        Agent agent = agentMapper.selectOne(new LambdaQueryWrapper<Agent>()
+                .eq(Agent::getId, aid).last("FOR UPDATE"));
+        if (agent == null) {
             throw new BusinessException("代理不存在", 404);
         }
-        if (self.getParentId() != null) {
+        if (agent.getParentId() != null) {
             throw new BusinessException("分代理不能直接充值，请联系你的上级代理划拨", 403);
         }
 
@@ -97,10 +103,11 @@ public class AgentRechargeController {
         if (!"unused".equals(rc.getStatus())) {
             throw new BusinessException("该充值码已作废");
         }
-
-        Agent agent = agentMapper.selectById(aid);
-        if (agent == null) {
-            throw new BusinessException("代理商不存在", 404);
+        if (rc.getExpireTime() != null && rc.getExpireTime().isBefore(LocalDateTime.now())) {
+            throw new BusinessException("该充值码已过期");
+        }
+        if (rc.getForAgentId() != null && !rc.getForAgentId().equals(aid)) {
+            throw new BusinessException("该充值码仅限指定代理兑换");
         }
 
         // 标记已用（条件更新，防并发重复兑换）
@@ -118,7 +125,8 @@ public class AgentRechargeController {
 
         // 入账
         BigDecimal amount = rc.getAmount();
-        BigDecimal balanceAfter = agent.getBalance().add(amount).setScale(2, RoundingMode.HALF_UP);
+        BigDecimal balance = agent.getBalance() == null ? BigDecimal.ZERO : agent.getBalance();
+        BigDecimal balanceAfter = balance.add(amount).setScale(2, RoundingMode.HALF_UP);
         agent.setBalance(balanceAfter);
         agent.setUpdateBy("agent:" + agent.getUsername());
         agentMapper.updateById(agent);
@@ -134,6 +142,9 @@ public class AgentRechargeController {
         ledger.setRemark("充值码兑换入账");
         ledger.setOperator("agent:" + agent.getUsername());
         ledgerMapper.insert(ledger);
+
+        // 充值码充值同样计入累计充值并触发自动升档
+        tierService.addRecharge(agent, amount);
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);

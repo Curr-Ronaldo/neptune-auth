@@ -163,11 +163,13 @@ export function normalizeCard(row: any): SharedCard {
     status: row.status ?? 'unused',
     batch_id: row.batch_id ?? '',
     duration_days: Number(row.duration_days) || 0,
+    duration_hours: Number(row.duration_hours) || 0,
     unit_price: unitPrice,
     points_cost: Number(row.points_cost) || 0,
     machine_code: row.machine_code ?? '',
     redeemed_count: Number(row.redeemed_count) || 0,
     remain_days: remainder,
+    remain_hours: row.remain_hours == null ? undefined : Number(row.remain_hours),
     residual_value: row.residual_value ?? (remainder == null ? undefined : remainder * unitPrice),
     activated_at: row.activated_at ?? row.activated_time ?? undefined,
     expire_at: expire,
@@ -188,6 +190,8 @@ export function normalizeCard(row: any): SharedCard {
 
 export interface SharedCardType extends CardType {
   creator?: string
+  /** 平台卡型对代理只读（代理无卡密类型权限时回退显示平台卡型） */
+  readonly?: boolean
 }
 
 /** 卡种行：作者端多了 creator、少了 points_per_hour，时间字段名也不同 */
@@ -198,6 +202,8 @@ export function normalizeCardType(row: any): SharedCardType {
     name: row.name ?? '',
     prefix: row.prefix ?? '',
     duration_days: Number(row.duration_days) || 0,
+    duration_hours: Number(row.duration_hours) || 0,
+    total_hours: row.total_hours == null ? undefined : Number(row.total_hours),
     points_per_day: Number(row.points_per_day) || 0,
     points_cost: Number(row.points_cost) || 0,
     unit_price: Number(row.unit_price) || 0,
@@ -209,6 +215,7 @@ export function normalizeCardType(row: any): SharedCardType {
     remark: row.remark,
     created_at: row.created_at ?? row.create_time ?? '',
     creator: row.creator,
+    readonly: row.readonly === true,
   }
 }
 
@@ -228,6 +235,7 @@ export function normalizeBatch(row: any): SharedBatch {
     batch_id: row.batch_id ?? '',
     cards: Number(row.cards ?? row.count) || 0,
     days_each: Number(row.days_each ?? row.duration_days) || 0,
+    hours_each: Number(row.hours_each) || 0,
     amount: Number(row.amount ?? row.total_cost) || 0,
     unit_price: Number(row.unit_price) || 0,
     card_type_id: row.card_type_id,

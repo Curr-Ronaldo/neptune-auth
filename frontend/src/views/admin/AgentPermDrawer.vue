@@ -255,6 +255,7 @@ watch(
 .perm-dialog {
   width: min(820px, calc(100vw - 32px));
   max-height: min(88vh, 900px);
+  max-height: min(88dvh, 900px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -405,7 +406,7 @@ watch(
 
 @media (max-width: 720px) {
   .perm-mask { padding: 12px; }
-  .perm-dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); }
+  .perm-dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
   .pd-head { padding: 17px; }
   .pd-quick { padding: 10px 17px; flex-wrap: wrap; }
   .pd-body { grid-template-columns: 1fr; gap: 8px; padding: 13px 17px 17px; }

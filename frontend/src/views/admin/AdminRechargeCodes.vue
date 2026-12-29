@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DataPagination from '../../components/DataPagination.vue'
 import { alertDialog } from '../../composables/useDialog'
 import { copyText } from '../../utils/clipboard'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -19,7 +20,7 @@ interface RechargeCode {
 const items = ref<RechargeCode[]>([])
 const total = ref(0)
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 const keyword = ref('')
 const statusFilter = ref<'' | 'unused' | 'used' | 'void'>('')
 const loading = ref(true)
@@ -110,6 +111,16 @@ async function refresh() {
 function search() { page.value = 1; load() }
 function setStatus(s: '' | 'unused' | 'used' | 'void') {
   statusFilter.value = s
+  page.value = 1
+  load()
+}
+function goPage(p: number) {
+  if (p < 1 || p > Math.max(1, Math.ceil(total.value / pageSize.value))) return
+  page.value = p
+  load(false)
+}
+function setPageSize(n: number) {
+  pageSize.value = n
   page.value = 1
   load()
 }
@@ -272,10 +283,10 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 <template>
   <div class="admin-page rc-page">
     <header class="rc-masthead a-rise">
-      <div class="rc-masthead-copy">
-        <div class="rc-kicker"><span></span> 资金工具 / 充值卡密</div>
-        <h1 class="page-title">充值卡密 <small>发行工作台</small></h1>
-        <p class="page-desc">按批次发行固定面值凭证，代理兑换后余额即时到账。</p>
+      <div class="rc-masthead-copy hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> SUPER ADMIN · RECHARGE CODES</div>
+        <h1 class="a-title">充值卡密</h1>
+        <p class="hero-sub">按批次发行固定面值凭证，代理兑换后余额即时到账。</p>
       </div>
 
       <div class="head-actions">
@@ -567,21 +578,14 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
       </div>
 
       <!-- 分页 -->
-      <div class="table-foot">
-        <span class="tf-info">共 {{ total }} 条记录</span>
-        <div class="tf-right">
-          <div class="pager">
-            <button class="pg-btn" :disabled="page === 1" @click="page--; load(false)">‹</button>
-            <span class="pg-current">{{ page }}</span>
-            <button class="pg-btn" :disabled="page * pageSize >= total" @click="page++; load(false)">›</button>
-          </div>
-          <select v-model.number="pageSize" class="pg-size" @change="page = 1; load()">
-            <option :value="10">10 / 页</option>
-            <option :value="20">20 / 页</option>
-            <option :value="50">50 / 页</option>
-          </select>
-        </div>
-      </div>
+      <DataPagination
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        @update:page="goPage"
+        @update:page-size="setPageSize"
+        :page-sizes="[10, 20, 50]"
+      />
     </section>
 
     <!-- ══ 生成弹窗 ══ -->
@@ -876,7 +880,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   transition: border-color 0.15s ease;
 }
 .fb-search:focus-within {
-  border-color: #cccccc;
+  border-color: var(--border-strong);
   color: var(--lb-text-2);
 }
 .fb-search input {
@@ -912,7 +916,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   height: 40px;
   padding: 3px;
   border-radius: 10px;
-  background: #f4f4f5;
+  background: var(--surface-soft);
 }
 .status-tab {
   height: 34px;
@@ -950,10 +954,10 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
-.more-btn:hover { background: #fafafa; color: var(--lb-text); }
+.more-btn:hover { background: var(--fill-hover); color: var(--lb-text); }
 .more-btn.is-open {
-  background: #f4f4f5;
-  border-color: #e0e0e0;
+  background: var(--surface-subtle);
+  border-color: var(--border);
   color: var(--lb-text);
 }
 
@@ -964,7 +968,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   gap: 14px;
   padding: 12px 16px;
   margin-bottom: 10px;
-  background: #fafafa;
+  background: var(--bg-layout);
   border: 1px solid var(--lb-border-2);
   border-radius: 10px;
   flex-wrap: wrap;
@@ -1053,8 +1057,8 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   font-weight: 500;
   letter-spacing: 0;
   color: var(--lb-text-2);
-  background: #fafafa;
-  border-bottom: 1px solid #e8e8e8;
+  background: var(--bg-layout);
+  border-bottom: 1px solid var(--border-subtle);
   white-space: nowrap;
 }
 
@@ -1066,7 +1070,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   overflow: hidden;
   text-overflow: ellipsis;
   padding: 12px 14px;
-  border-bottom: 1px solid #0000000a;
+  border-bottom: 1px solid var(--border-subtle);
   white-space: nowrap;
   vertical-align: middle;
   color: var(--lb-text);
@@ -1094,7 +1098,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   transition: opacity var(--dur) var(--ease-standard);
   pointer-events: none;
 }
-.rc-table tbody tr:hover { background: #00000008; }
+.rc-table tbody tr:hover { background: var(--surface-row-hover); }
 .rc-table tbody tr:hover td:first-child::after { opacity: 0.35; }
 .rc-table tbody tr.is-selected { background: var(--lb-fill-4); }
 .rc-table tbody tr.is-selected td:first-child::after { opacity: 1; }
@@ -1281,8 +1285,8 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   50% { opacity: 0.45; transform: scale(0.8); }
 }
 .badge.is-blue {
-  background: #0000000a;
-  box-shadow: inset 0 0 0 1px #0000000f;
+  background: var(--surface-soft);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
   color: var(--lb-text-2);
 }
 .badge.is-off {

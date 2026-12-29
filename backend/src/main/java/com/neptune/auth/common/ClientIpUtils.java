@@ -13,12 +13,45 @@ public final class ClientIpUtils {
     private ClientIpUtils() {
     }
 
-    /** 从请求头/连接地址提取第一个 IPv4；没有 IPv4 返回 null。 */
+    /** 默认只信任本机反向代理；额外代理 IP 可用 JVM 属性 neptune.auth.trusted-proxy-ips 配置（逗号分隔）。 */
     public static String ipv4(HttpServletRequest request) {
-        String candidate = firstHeaderValue(request.getHeader("X-Forwarded-For"));
-        if (candidate == null) candidate = trimToNull(request.getHeader("X-Real-IP"));
-        if (candidate == null) candidate = trimToNull(request.getRemoteAddr());
-        return toIpv4(candidate);
+        String remote = request.getRemoteAddr();
+        String peer = clientIpv4(remote);
+        String configured = System.getProperty("neptune.auth.trusted-proxy-ips", "");
+        if (!isTrustedProxy(remote, configured)) return peer;
+
+        String xff = request.getHeader("X-Forwarded-For");
+        if (xff != null) {
+            // 从代理最近的一跳向外找，不能让未经信任的上游伪造最左侧地址。
+            String[] hops = xff.split(",", -1);
+            for (int i = hops.length - 1; i >= 0; i--) {
+                String hop = toIpv4(hops[i]);
+                if (hop == null) return peer;
+                if (!isTrustedProxy(hop, configured)) return clientIpv4(hop);
+            }
+            return null;
+        }
+        String real = clientIpv4(request.getHeader("X-Real-IP"));
+        return real != null ? real : peer;
+    }
+
+    private static String clientIpv4(String raw) {
+        String ip = toIpv4(raw);
+        return isLoopback(ip) ? null : ip;
+    }
+
+    private static boolean isLoopback(String ip) {
+        return ip != null && ip.startsWith("127.");
+    }
+
+    private static boolean isTrustedProxy(String raw, String configured) {
+        String ip = toIpv4(raw);
+        if (isLoopback(ip) || "::1".equals(raw)) return true;
+        if (ip == null) return false;
+        for (String entry : configured.split(",")) {
+            if (ip.equals(toIpv4(entry))) return true;
+        }
+        return false;
     }
 
     /** 把单个 IP 文本规范成 IPv4；IPv6、非法值返回 null。 */
@@ -45,19 +78,6 @@ public final class ClientIpUtils {
             if (isIpv4Literal(head)) return head;
         }
         return null;
-    }
-
-    private static String firstHeaderValue(String header) {
-        if (header == null) return null;
-        int comma = header.indexOf(',');
-        String first = comma > 0 ? header.substring(0, comma) : header;
-        return trimToNull(first);
-    }
-
-    private static String trimToNull(String raw) {
-        if (raw == null) return null;
-        String s = raw.trim();
-        return s.isEmpty() ? null : s;
     }
 
     private static boolean isIpv4Literal(String raw) {

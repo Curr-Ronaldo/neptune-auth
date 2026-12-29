@@ -103,6 +103,35 @@
   flex: none;
 }
 
+/* ══ 统一页头标题（管理端 / 代理端通用，参考用户管理页） ══ */
+.hero-copy {
+  min-width: 0;
+}
+.hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--text-tertiary);
+}
+.hero-pulse {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success-text);
+  box-shadow: 0 0 0 3px var(--surface-tint-success);
+}
+.hero-sub {
+  margin: 7px 0 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-tertiary);
+}
+
 /* ══ 面板 ═════════════════════════════════════════════════════════ */
 
 .a-panel {
@@ -196,10 +225,10 @@
   background: var(--primary);
   border-color: var(--primary);
 }
-.a-stat.is-accent .a-stat-label { color: rgba(255, 255, 255, 0.55); }
-.a-stat.is-accent .a-stat-value { color: #fafafa; }
-.a-stat.is-accent .a-stat-value small { color: rgba(255, 255, 255, 0.45); }
-.a-stat.is-accent .a-stat-foot { color: rgba(255, 255, 255, 0.4); }
+.a-stat.is-accent .a-stat-label { color: color-mix(in srgb, var(--btn-primary-text) 60%, transparent); }
+.a-stat.is-accent .a-stat-value { color: var(--btn-primary-text); }
+.a-stat.is-accent .a-stat-value small { color: color-mix(in srgb, var(--btn-primary-text) 50%, transparent); }
+.a-stat.is-accent .a-stat-foot { color: color-mix(in srgb, var(--btn-primary-text) 48%, transparent); }
 
 /* ══ 表格 ═════════════════════════════════════════════════════════ */
 
@@ -656,6 +685,7 @@
 .a-modal {
   width: min(440px, 100%);
   max-height: 86vh;
+  max-height: min(86vh, calc(100dvh - 24px));
   overflow-y: auto;
   padding: 22px;
   border-radius: var(--radius-card);
@@ -780,12 +810,12 @@
 }
 .a-note.is-info {
   background: var(--a-accent-soft);
-  color: #1e4fae;
+  color: var(--info-text);
   box-shadow: inset 0 0 0 1px var(--a-accent-line);
 }
 .a-note.is-warn {
   background: var(--a-warning-soft);
-  color: #8a5300;
+  color: var(--warning-text);
   box-shadow: inset 0 0 0 1px var(--a-warning-line);
 }
 .a-note.is-bad {
@@ -822,7 +852,7 @@
 .a-pager-btn:disabled { opacity: 0.3; cursor: not-allowed; }
 .a-pager-btn.is-active {
   background: var(--a-primary);
-  color: #fafafa;
+  color: var(--btn-primary-text);
   font-weight: 600;
 }
 

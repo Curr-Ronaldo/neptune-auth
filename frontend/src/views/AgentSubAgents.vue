@@ -8,6 +8,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { api, type AgentInfo } from '../api'
 import { toastError, toastSuccess } from '../composables/useToast'
+import { money } from '../utils/money'
 
 // 通知外层布局刷新右上角余额
 const emit = defineEmits<{ (e: 'refresh-agent'): void }>()
@@ -59,6 +60,7 @@ interface DetailBatch {
   card_type_name?: string
   cards?: number
   days_each?: number
+  hours_each?: number
   unit_price?: number
   amount?: number
   remark?: string
@@ -129,7 +131,7 @@ const detail = ref<SubAgentDetail | null>(null)
 const detailLoading = ref(false)
 const detailError = ref('')
 
-const myPrice = computed(() => Number(me.value?.unit_price ?? 0))
+const myPrice = computed(() => Number(me.value?.agent_unit_price ?? me.value?.unit_price ?? 0))
 const childPrice = computed(() => {
   const value = Number(form.value.unitPrice)
   return Number.isFinite(value) && value > 0 ? value : 0
@@ -144,15 +146,15 @@ const minChildPrice = computed(() => {
 })
 const priceEditValid = computed(() => {
   if (!priceTarget.value) return false
-  if (priceNum.value <= myPrice.value) return false
-  if (minChildPrice.value != null && priceNum.value >= minChildPrice.value) return false
+  if (priceNum.value < myPrice.value) return false
+  if (minChildPrice.value != null && priceNum.value > minChildPrice.value) return false
   return priceNum.value > 0
 })
 const priceEditHint = computed(() => {
   if (!priceTarget.value) return ''
-  if (priceNum.value <= myPrice.value) return `必须高于你的 ${money(myPrice.value)}/小时`
-  if (minChildPrice.value != null && priceNum.value >= minChildPrice.value) {
-    return `必须低于其下级最低价 ${money(minChildPrice.value)}/小时`
+  if (priceNum.value < myPrice.value) return `不能低于你的 ${money(myPrice.value)}/小时`
+  if (minChildPrice.value != null && priceNum.value > minChildPrice.value) {
+    return `不能高于其下级最低价 ${money(minChildPrice.value)}/小时`
   }
   return `每小时价差 ${money(priceNum.value - myPrice.value)}`
 })
@@ -176,7 +178,7 @@ const pricePreview = computed(() => ({
   marginMonth: (childPrice.value - myPrice.value) * 24 * 30,
 }))
 const accountValid = computed(() => /^[a-zA-Z0-9_]{6,32}$/.test(form.value.username.trim()))
-const priceValid = computed(() => childPrice.value > myPrice.value)
+const priceValid = computed(() => childPrice.value > 0 && childPrice.value >= myPrice.value)
 const canCreate = computed(() => accountValid.value && form.value.password.length >= 6 && priceValid.value)
 const showPassword = ref(false)
 
@@ -202,8 +204,8 @@ async function load() {
 }
 
 function openCreate() {
-  const suggestedPrice = Math.max(myPrice.value * 1.2, myPrice.value + 0.01)
-  form.value = { username: '', password: randomPwd(), unitPrice: suggestedPrice.toFixed(2) }
+  const suggestedPrice = myPrice.value
+  form.value = { username: '', password: randomPwd(), unitPrice: String(Number(suggestedPrice.toFixed(4))) }
   showPassword.value = false
   showCreate.value = true
 }
@@ -215,7 +217,7 @@ async function doCreate() {
     return toastError('账号需为 6–32 位字母、数字或下划线')
   }
   if (form.value.password.length < 6) return toastError('密码至少 6 位')
-  if (!Number.isFinite(price) || !(price > myPrice.value)) return toastError(`提卡价必须高于你的 ${money(myPrice.value)}/小时`)
+  if (!Number.isFinite(price) || price < myPrice.value) return toastError(`提卡价不能低于你的 ${money(myPrice.value)}/小时`)
 
   creating.value = true
   try {
@@ -251,7 +253,7 @@ async function doTransfer() {
       `/api/v1/agent/sub-agents/${transferTarget.value.id}/transfer`,
       { amount, note: transferNote.value.trim() || null },
     )
-    toastSuccess(`已划拨 ¥${amount.toFixed(2)}，你的余额 ¥${Number(res.balance).toFixed(2)}`)
+    toastSuccess(`已划拨 ${money(amount)}，你的余额 ${money(res.balance)}`)
     transferTarget.value = null
     await load()
     emit('refresh-agent')
@@ -422,20 +424,17 @@ function signedMoney(value?: number) {
   return `${n >= 0 ? '+' : '-'}${money(Math.abs(n))}`
 }
 
-function money(v: number | string): string {
-  return `¥${Number(v || 0).toFixed(2)}`
-}
-
 onMounted(load)
 </script>
 
 <template>
   <div class="page">
     <header class="page-head">
-      <div>
-        <h1 class="page-title">下级代理</h1>
-        <p class="page-sub">
-          你的提卡价 {{ money(myPrice) }}/小时 · 下级价格必须更高，差价在对方制卡时自动进你的余额；一小时内输错密码 5 次将冻结，需上级解除
+      <div class="hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> AGENT · SUB AGENTS</div>
+        <h1 class="a-title">下级代理</h1>
+        <p class="hero-sub">
+          你的提卡价 {{ money(myPrice) }}/小时 · 下级价格不能低于此价，差价在对方制卡时自动进你的余额；一小时内输错密码 5 次将冻结，需上级解除
         </p>
       </div>
       <button class="btn btn-primary btn-sm" @click="openCreate">
@@ -569,7 +568,7 @@ onMounted(load)
             <section class="create-section pricing-section">
               <div class="section-heading">
                 <span class="section-index">02</span>
-                <div><h3>下级提卡价格</h3><p>价格高于你的提卡价，差额按实际制卡产生</p></div>
+                <div><h3>下级提卡价格</h3><p>价格不低于你的提卡价，差额按实际制卡产生</p></div>
               </div>
               <div class="my-price-card">
                 <div><span class="price-caption">你的当前提卡价</span><small>作为本级成本基准</small></div>
@@ -579,11 +578,11 @@ onMounted(load)
                 <span class="field-label">下级提卡价 <i>必填</i></span>
                 <div class="price-input-wrap">
                   <span class="currency">¥</span>
-                  <input v-model="form.unitPrice" class="price-input" type="number" :min="(myPrice + 0.01).toFixed(2)" step="0.01" inputmode="decimal" />
+                  <input v-model="form.unitPrice" class="price-input" type="number" :min="myPrice" step="0.0001" inputmode="decimal" />
                   <span class="price-unit">元 / 小时</span>
                 </div>
                 <span class="field-hint" :class="priceValid ? 'hint-ok' : 'hint-error'">
-                  {{ priceValid ? `每小时价差 ${money(pricePreview.marginHour)}，下级价格高于你的价格` : `必须高于你的 ${money(myPrice)} / 小时` }}
+                  {{ priceValid ? `每小时价差 ${money(pricePreview.marginHour)}，下级价格不低于你的价格` : `不能低于你的 ${money(myPrice)} / 小时` }}
                 </span>
               </label>
               <div class="estimate-card">
@@ -717,13 +716,13 @@ onMounted(load)
             <section class="transfer-section">
               <div class="section-heading">
                 <span class="section-index">01</span>
-                <div><h3>新提卡价</h3><p>新价格需高于你的提卡价，并保留下级层级的价差</p></div>
+                <div><h3>新提卡价</h3><p>新价格不能低于你的提卡价，且不能高于下级的最低提卡价</p></div>
               </div>
               <label class="field">
                 <span class="field-label">提卡单价</span>
                 <div class="price-input-wrap transfer-amount-wrap">
                   <span class="currency">¥</span>
-                  <input v-model="priceValue" class="price-input" type="number" min="0.01" step="0.01" inputmode="decimal" placeholder="0.00" />
+                  <input v-model="priceValue" class="price-input" type="number" min="0.01" step="0.0001" inputmode="decimal" placeholder="0.00" />
                   <span class="price-unit">元 / 小时</span>
                 </div>
                 <span class="field-hint" :class="priceEditValid ? 'hint-ok' : 'hint-error'">{{ priceEditHint }}</span>
@@ -731,7 +730,7 @@ onMounted(load)
             </section>
             <p class="transfer-footnote">
               调价只影响后续制卡；历史卡密和历史流水保留原价。
-              <template v-if="minChildPrice != null">该下级已有下级代理，新价还必须低于其最低提卡价 {{ money(minChildPrice) }}/小时。</template>
+              <template v-if="minChildPrice != null">该下级已有下级代理，新价不能高于其最低提卡价 {{ money(minChildPrice) }}/小时。</template>
             </p>
           </div>
           <footer class="create-foot transfer-foot">
@@ -924,7 +923,7 @@ onMounted(load)
 .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
 .page-title { font-size: var(--fs-title); font-weight: 600; color: var(--text-primary); margin: 0; }
 .page-sub { margin: 6px 0 0; font-size: var(--fs-caption); color: var(--text-tertiary); }
-.err-note { margin: 8px 0; padding: 8px 12px; border-radius: var(--radius-control); background: #fdecea; color: #b3261e; font-size: var(--fs-caption); }
+.err-note { margin: 8px 0; padding: 8px 12px; border-radius: var(--radius-control); background: var(--surface-tint-danger); color: var(--danger-text); font-size: var(--fs-caption); }
 .card { background: var(--bg-container); border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; }
 .table-wrap { overflow-x: auto; }
 .tbl { width: 100%; border-collapse: collapse; font-size: var(--fs-body); }
@@ -934,9 +933,9 @@ onMounted(load)
 .empty { text-align: center; padding: 32px 0; color: var(--text-tertiary); }
 .strong { font-weight: 500; }
 .dim { color: var(--text-tertiary); font-size: var(--fs-caption); margin-left: 6px; }
-.green { color: #16a34a; }
-.mask { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; background: rgba(24,24,27,0.28); }
-.modal { width: 420px; max-width: 92vw; background: var(--bg-container); border-radius: var(--radius-card); border: 1px solid var(--border); box-shadow: 0 18px 48px rgba(24,24,27,0.18); }
+.green { color: var(--success-text); }
+.mask { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; background: #18181b47; }
+.modal { width: 420px; max-width: 92vw; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; background: var(--bg-container); border-radius: var(--radius-card); border: 1px solid var(--border); box-shadow: 0 18px 48px rgba(24,24,27,0.18); }
 .modal.is-sm { width: 360px; }
 .modal-head { padding: 16px 18px 10px; }
 .modal-head h2 { margin: 0; font-size: var(--fs-subtitle); font-weight: 600; }
@@ -951,7 +950,7 @@ onMounted(load)
 
 
 /* 发展下级代理：账号与报价拆分，价格随小时价即时折算 */
-.create-mask { padding: 20px; overflow-y: auto; background: rgba(15, 23, 42, .48); backdrop-filter: blur(5px); }
+.create-mask { padding: 20px; overflow-y: auto; background: #0f172a7a; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
 .create-modal { width: min(820px, calc(100vw - 32px)); max-width: 820px; max-height: calc(100vh - 40px); overflow: auto; border-radius: 18px; border-color: color-mix(in srgb, var(--border) 72%, transparent); box-shadow: 0 28px 90px rgba(15, 23, 42, .25); }
 .create-head { display: flex; align-items: center; gap: 14px; padding: 21px 25px; border-bottom: 1px solid var(--border-subtle); background: linear-gradient(115deg, var(--bg-container), color-mix(in srgb, var(--primary) 5%, var(--bg-container))); }
 .create-mark { display: grid; flex: none; width: 46px; height: 46px; place-items: center; border: 1px solid color-mix(in srgb, var(--primary) 18%, var(--border)); border-radius: 14px; background: color-mix(in srgb, var(--primary) 9%, var(--bg-container)); color: var(--primary); }
@@ -972,8 +971,8 @@ onMounted(load)
 .create-section .input { width: 100%; height: 39px; padding: 0 11px; border-color: var(--border); border-radius: 9px; font-size: 12px; transition: border-color .15s, box-shadow .15s; }
 .create-section .input:focus, .price-input-wrap:focus-within { border-color: var(--primary); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent); }
 .create-section .field-hint { min-height: 14px; font-size: 10px; line-height: 1.4; }
-.hint-ok { color: #16845b; }
-.hint-error { color: #b54747; }
+.hint-ok { color: var(--success-text); }
+.hint-error { color: var(--danger-text); }
 .password-line { gap: 6px; }
 .password-line .input { min-width: 70px; flex: 1; }
 .utility-btn { flex: none; padding: 0 9px; border: 1px solid var(--border); border-radius: 8px; color: var(--text-secondary); font-size: 10px; }
@@ -1011,16 +1010,16 @@ onMounted(load)
 .margin-card { margin-top: 10px; padding: 11px 12px 10px; border: 1px solid color-mix(in srgb, #16845b 22%, var(--border)); border-radius: 11px; background: color-mix(in srgb, #16845b 5%, var(--bg-container)); }
 .margin-card.is-invalid { border-color: color-mix(in srgb, #b54747 20%, var(--border)); background: color-mix(in srgb, #b54747 4%, var(--bg-container)); }
 .margin-title { display: flex; align-items: center; gap: 8px; }
-.margin-icon { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 8px; background: color-mix(in srgb, #16845b 12%, transparent); color: #16845b; font-size: 13px; font-weight: 700; }
-.margin-card.is-invalid .margin-icon { background: color-mix(in srgb, #b54747 12%, transparent); color: #b54747; }
+.margin-icon { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 8px; background: color-mix(in srgb, var(--success-text) 12%, transparent); color: var(--success-text); font-size: 13px; font-weight: 700; }
+.margin-card.is-invalid .margin-icon { background: color-mix(in srgb, var(--danger-text) 12%, transparent); color: var(--danger-text); }
 .margin-title > span:last-child { display: grid; gap: 2px; }
 .margin-title strong { color: var(--text-primary); font-size: 10px; font-weight: 650; }
 .margin-title small { color: var(--text-tertiary); font-size: 9px; }
 .margin-values { display: grid; grid-template-columns: repeat(3,1fr); gap: 8px; margin-top: 10px; }
 .margin-values > div { display: grid; gap: 3px; }
 .margin-values small { color: var(--text-tertiary); font-size: 9px; }
-.margin-values strong { color: #16845b; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.margin-card.is-invalid .margin-values strong { color: #b54747; }
+.margin-values strong { color: var(--success-text); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.margin-card.is-invalid .margin-values strong { color: var(--danger-text); }
 .estimate-footnote { margin: 7px 0 0; color: var(--text-tertiary); font-size: 9px; line-height: 1.5; }
 .create-note { display: flex; align-items: flex-start; gap: 9px; margin: 0 25px 17px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-layout); }
 .note-icon { display: grid; flex: none; width: 17px; height: 17px; place-items: center; border: 1px solid var(--border); border-radius: 50%; color: var(--text-tertiary); font: 650 10px Georgia, serif; }
@@ -1031,20 +1030,20 @@ onMounted(load)
 .create-submit:disabled { cursor: not-allowed; opacity: .48; }
 .agent-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 360px; }
 .agent-actions .btn { white-space: nowrap; }
-.agent-actions .is-disable { color: #b54747; }
-.agent-actions .is-enable { color: #16845b; }
+.agent-actions .is-disable { color: var(--danger-text); }
+.agent-actions .is-enable { color: var(--success-text); }
 .list-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 12px; }
 .search-box { display: flex; align-items: center; gap: 7px; height: 36px; min-width: 220px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg-container); color: var(--text-tertiary); }
 .search-box:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 10%, transparent); }
 .search-input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text-primary); font-size: var(--fs-body); }
-.filter-select { height: 36px; padding: 0 28px 0 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg-container); color: var(--text-primary); font-size: var(--fs-body); outline: none; }
+.filter-select { height: 36px; max-width: 100%; padding: 0 28px 0 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg-container); color: var(--text-primary); font-size: var(--fs-body); outline: none; }
 .filter-select:focus { border-color: var(--primary); }
 .list-count { margin-left: auto; color: var(--text-tertiary); font-size: var(--fs-caption); }
 .status-chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .detail-modal { width: min(900px, calc(100vw - 32px)); max-width: 900px; max-height: calc(100vh - 40px); overflow: auto; border-radius: 18px; border-color: color-mix(in srgb, var(--border) 72%, transparent); box-shadow: 0 28px 90px rgba(15, 23, 42, .25); }
 .detail-body { display: grid; gap: 14px; padding: 18px 25px; }
 .detail-state { padding: 34px 0; color: var(--text-tertiary); text-align: center; font-size: var(--fs-caption); }
-.detail-state.is-error { color: #b54747; }
+.detail-state.is-error { color: var(--danger-text); }
 .detail-summary { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
 .detail-summary > div { display: grid; gap: 5px; padding: 11px 12px; border: 1px solid var(--border-subtle); border-radius: 11px; background: var(--bg-layout); }
 .detail-summary span { color: var(--text-tertiary); font-size: 10px; }
@@ -1072,10 +1071,10 @@ onMounted(load)
 .detail-table tr:last-child td { border-bottom: 0; }
 .detail-code { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono, monospace); color: var(--accent-blue); }
 .detail-empty { padding: 18px 8px; color: var(--text-tertiary); text-align: center; }
-.detail-up { color: #16845b; font-weight: 600; }
+.detail-up { color: var(--success-text); font-weight: 600; }
 .detail-down { color: var(--text-primary); font-weight: 600; }
 .detail-remark { max-width: 220px; color: var(--text-tertiary); overflow-wrap: anywhere; }
-.transfer-mask { padding: 20px; overflow-y: auto; background: rgba(15, 23, 42, .48); backdrop-filter: blur(5px); }
+.transfer-mask { padding: 20px; overflow-y: auto; background: #0f172a7a; -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px); }
 .transfer-modal { width: min(600px, calc(100vw - 32px)); max-width: 600px; max-height: calc(100vh - 40px); overflow: auto; border-radius: 18px; border-color: color-mix(in srgb, var(--border) 72%, transparent); box-shadow: 0 28px 90px rgba(15, 23, 42, .25); }
 .status-modal { width: min(520px, calc(100vw - 32px)); max-width: 520px; }
 .transfer-head { display: flex; align-items: center; gap: 14px; padding: 21px 25px; border-bottom: 1px solid var(--border-subtle); background: linear-gradient(115deg, var(--bg-container), color-mix(in srgb, var(--primary) 5%, var(--bg-container))); }
@@ -1107,7 +1106,7 @@ onMounted(load)
 .status-callout.is-positive { border-color: color-mix(in srgb, #16845b 24%, var(--border)); background: color-mix(in srgb, #16845b 5%, var(--bg-container)); }
 @media (max-width: 720px) {
   .create-mask, .transfer-mask { place-items: start center; padding: 12px; }
-  .create-modal, .transfer-modal, .detail-modal { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); }
+  .create-modal, .transfer-modal, .detail-modal { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
   .create-head, .transfer-head { padding: 17px; }
   .transfer-body { gap: 16px; padding: 17px; }
   .detail-body { padding: 15px 17px; }

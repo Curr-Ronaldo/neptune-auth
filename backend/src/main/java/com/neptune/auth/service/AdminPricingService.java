@@ -287,20 +287,34 @@ public class AdminPricingService {
         if (count <= 0 || count > 1000) {
             throw new BusinessException("生成数量必须在 1 - 1000 之间");
         }
+        if (validDays != null && validDays < 0) {
+            throw new BusinessException("有效期天数不能为负");
+        }
+        if (forAgentId != null) {
+            Agent target = agentMapper.selectById(forAgentId);
+            if (target == null || target.getEnabled() == null || target.getEnabled() != 1
+                    || target.getParentId() != null) {
+                throw new BusinessException("指定代理不存在、已停用或不是总代理");
+            }
+        }
         LocalDateTime expireTime = (validDays != null && validDays > 0)
                 ? LocalDateTime.now().plusDays(validDays) : null;
 
         List<String> codes = new ArrayList<>();
-        int amountInt = amount.intValue();
+        String face = amount.setScale(2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString();
         for (int i = 0; i < count; i++) {
-            String code;
-            int guard = 0;
-            do {
-                code = String.format("NEP-%04d-%s-%s", amountInt, randBlock(), randBlock());
-                guard++;
-            } while (guard < 20 && codeMapper.selectCount(
-                    new LambdaQueryWrapper<AgentRechargeCode>()
-                            .eq(AgentRechargeCode::getCode, code)) > 0);
+            String code = null;
+            for (int guard = 0; guard < 20; guard++) {
+                String candidate = String.format("NEP-%s-%s-%s", face, randBlock(), randBlock());
+                if (codeMapper.selectCount(new LambdaQueryWrapper<AgentRechargeCode>()
+                        .eq(AgentRechargeCode::getCode, candidate)) == 0) {
+                    code = candidate;
+                    break;
+                }
+            }
+            if (code == null) {
+                throw new BusinessException("生成充值码失败，请重试");
+            }
 
             AgentRechargeCode c = new AgentRechargeCode();
             c.setCode(code);
@@ -677,7 +691,8 @@ public class AdminPricingService {
 
             BigDecimal recharge = BigDecimal.ZERO;
             BigDecimal consume = BigDecimal.ZERO;
-            BigDecimal opening = a.getBalance() == null ? BigDecimal.ZERO : a.getBalance();
+            // 期初 = 本月第一笔流水发生前的余额（月初余额）
+            BigDecimal opening = null;
 
             for (AgentLedger l : logs) {
                 if (l.getAmount() == null) continue;
@@ -686,9 +701,19 @@ public class AdminPricingService {
                 } else {
                     consume = consume.add(l.getAmount().abs());
                 }
-                if (l.getBalanceAfter() != null) {
+                if (opening == null && l.getBalanceAfter() != null) {
                     opening = l.getBalanceAfter().subtract(l.getAmount());
                 }
+            }
+            if (opening == null) {
+                // 本月没有流水：月初余额取本月之前最后一条流水的 balance_after，没有则用当前余额
+                AgentLedger before = ledgerMapper.selectOne(new LambdaQueryWrapper<AgentLedger>()
+                        .eq(AgentLedger::getAgentId, a.getId())
+                        .lt(AgentLedger::getCreateTime, start)
+                        .orderByDesc(AgentLedger::getId).last("LIMIT 1"));
+                opening = before != null && before.getBalanceAfter() != null
+                        ? before.getBalanceAfter()
+                        : (a.getBalance() == null ? BigDecimal.ZERO : a.getBalance());
             }
 
             Map<String, Object> m = new LinkedHashMap<>();
@@ -697,7 +722,7 @@ public class AdminPricingService {
             m.put("opening", opening);
             m.put("recharge", recharge);
             m.put("consume", consume);
-            m.put("closing", a.getBalance());
+            m.put("closing", opening.add(recharge).subtract(consume));
             rows.add(m);
         }
 
@@ -709,12 +734,10 @@ public class AdminPricingService {
 
     // ══ 工具 ═══════════════════════════════════════════════════════
 
+    /** 总代理 = 没有上级（parent_id IS NULL），与代理列表 / 代理总览口径一致 */
     private List<Agent> directAgents() {
-        Agent superAdmin = agentMapper.selectOne(new LambdaQueryWrapper<Agent>()
-                .eq(Agent::getUsername, "admin").last("LIMIT 1"));
-        if (superAdmin == null) return List.of();
         return agentMapper.selectList(new LambdaQueryWrapper<Agent>()
-                .eq(Agent::getParentId, superAdmin.getId())
+                .isNull(Agent::getParentId)
                 .orderByDesc(Agent::getBalance));
     }
 

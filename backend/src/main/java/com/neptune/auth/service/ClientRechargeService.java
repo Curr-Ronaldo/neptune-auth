@@ -119,14 +119,16 @@ public class ClientRechargeService {
         LocalDateTime before = user.getExpireTime();
 
         int days = card.getDurationDays() == null ? 0 : card.getDurationDays();
-        if (days <= 0) {
+        int extraHours = card.getDurationHours() == null ? 0 : card.getDurationHours();
+        long totalHours = days * 24L + extraHours;
+        if (totalHours <= 0) {
             fail(card, user, normalized, typeName, machine, ip, "卡密类型有效期异常");
         }
 
         // 5. 卡：标记 occupied（状态枚举不变，仍是 activated），记归属
         card.setStatus("activated");
         card.setActivatedTime(now);
-        card.setExpireTime(now.plusDays(days));
+        card.setExpireTime(now.plusHours(totalHours));
         card.setMachineCode(machine);
         card.setUserId(user.getId());
         card.setRedeemedCount((card.getRedeemedCount() == null ? 0 : card.getRedeemedCount()) + 1);
@@ -134,35 +136,47 @@ public class ClientRechargeService {
         card.setUpdateBy("client");
         cardMapper.updateById(card);
 
-        // 6. 账号：max(now, 旧到期) + 天数
+        // 6. 账号：max(now, 旧到期) + 总小时数
         LocalDateTime base = before == null || before.isBefore(now) ? now : before;
-        LocalDateTime after = base.plusDays(days);
+        LocalDateTime after = base.plusHours(totalHours);
         user.setExpireTime(after);
         if (user.getMachineCode() == null || user.getMachineCode().isBlank()) {
             user.setMachineCode(machine);
         }
         userMapper.updateById(user);
 
+        String durationLabel = durationText(days, extraHours);
         writeOrder(card.getId(), normalized, typeName, card.getCardTypeId(), card.getAgentId(),
-                machine, ip, "ok", "充值入账号 " + user.getUsername() + " 共 " + days + " 天");
+                machine, ip, "ok", "充值入账号 " + user.getUsername() + " 共 " + durationLabel);
         cardLog.log("recharge", "client", card.getId(), normalized, user.getId(), user.getUsername(),
-                ip, machine, null, null, "充值成功 +" + days + " 天", true);
+                ip, machine, null, null, "充值成功 +" + durationLabel, true);
         logService.write("client", "recharge", "info",
-                "账号 " + user.getUsername() + " 充值 " + normalized + " 共 " + days + " 天",
+                "账号 " + user.getUsername() + " 充值 " + normalized + " 共 " + durationLabel,
                 "client", ip);
 
-        long remainDays = java.time.Duration.between(now, after).toDays();
+        long remainMinutes = Math.max(0, java.time.Duration.between(now, after).toMinutes());
 
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         out.put("card_code", normalized);
         out.put("type_name", typeName);
         out.put("add_days", days);
+        out.put("add_hours", totalHours);
+        out.put("duration_hours", extraHours);
+        out.put("total_hours", totalHours);
         out.put("account_expire_before", before);
         out.put("account_expire_after", after);
-        out.put("remain_days", Math.max(0, remainDays));
+        out.put("remain_days", remainMinutes / (24 * 60));
+        out.put("remain_hours", java.math.BigDecimal.valueOf(remainMinutes)
+                .divide(java.math.BigDecimal.valueOf(60), 2, java.math.RoundingMode.HALF_UP));
         out.put("machine_code", machine);
         return out;
+    }
+
+    private static String durationText(int days, int hours) {
+        if (days > 0 && hours > 0) return days + " 天 " + hours + " 小时";
+        if (days > 0) return days + " 天";
+        return hours + " 小时";
     }
 
     /** 卡密状态不达标时的统一出口（写单 + 写日志 + 抛异常） */

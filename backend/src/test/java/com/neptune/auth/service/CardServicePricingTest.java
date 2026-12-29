@@ -52,6 +52,7 @@ class CardServicePricingTest {
         type.setUnitPrice(new BigDecimal("0.5000"));
 
         when(agents.selectById(2L)).thenReturn(root);
+        when(agents.selectOne(any())).thenReturn(root);
         when(types.selectById(9L)).thenReturn(type);
 
         CardService service = new CardService(

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { confirmDialog } from '../composables/useDialog'
 import { copyWithToast } from '../utils/clipboard'
+import { money } from '../utils/money'
+import { cardCodesFileName, downloadTextFile } from '../utils/download'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import type { AgentInfo } from '../api'
@@ -31,8 +33,6 @@ const types = ref<SharedCardType[]>([])
 const showTypeMenu = ref(false)
 const showPageSize = ref(false)
 const typeSelectRef = ref<HTMLElement | null>(null)
-
-const money = (v: number | undefined) => `¥${(Number(v) || 0).toFixed(2)}`
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
 
@@ -179,8 +179,41 @@ async function voidBatch(b: SharedBatch) {
   }
 }
 
-const onDocClick = (e: MouseEvent) => {
-  if (!showTypeMenu.value) return
+/** 正在导出的批次号（防重复点击） */
+const exportingBatch = ref('')
+
+/** 导出该批全部卡密编码为 TXT */
+async function exportBatch(b: SharedBatch) {
+  if (exportingBatch.value) return
+  exportingBatch.value = b.batch_id
+  try {
+    const codes: string[] = []
+    for (let p = 1; p <= 1000; p += 1) {
+      const qs = new URLSearchParams({ page: String(p), page_size: '500', batch_id: b.batch_id })
+      const res = await api.get<{ items: any[]; total: number }>(`/cards?${qs}`)
+      const list = res.items || []
+      for (const c of list) {
+        if (c.code) codes.push(c.code)
+      }
+      const totalCards = Number(res.total) || codes.length
+      if (!list.length || codes.length >= totalCards) break
+    }
+    if (!codes.length) {
+      toastError('该批次没有可导出的卡密')
+      return
+    }
+    const typeName =
+      b.card_type_name || types.value.find((t) => Number(t.id) === Number(b.card_type_id))?.name || '卡密类型'
+    downloadTextFile(cardCodesFileName(typeName, b.created_at), codes.join('\r\n'))
+    toastSuccess(`已导出 ${codes.length} 条卡密`)
+  } catch (e: any) {
+    toastError(e?.message || '导出失败')
+  } finally {
+    exportingBatch.value = ''
+  }
+}
+
+const onDocClick = (e: MouseEvent) => {  if (!showTypeMenu.value) return
   const el = typeSelectRef.value
   if (el && !el.contains(e.target as Node)) showTypeMenu.value = false
 }
@@ -208,9 +241,10 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
   <div class="page">
     <!-- ── 页头 ──────────────────────────────────────────────── -->
     <header class="page-head">
-      <div>
-        <h1 class="page-title">生成批次</h1>
-        <p class="page-desc">
+      <div class="hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> CARD GENERATION</div>
+        <h1 class="a-title">生成批次</h1>
+        <p class="hero-sub">
           按生成批次追踪现存张数、各状态分布与扣款金额；点击任意批次查看该批卡密明细
           <span class="chip chip-plain">共 {{ summary.total_batches }} 个批次</span>
         </p>
@@ -454,7 +488,8 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
                     <path d="M12 8v8M8 12h8" />
                   </svg>
                 </button>
-                <button class="row-icon-btn" title="导出该批">
+                <button class="row-icon-btn" :title="exportingBatch === b.batch_id ? '导出中…' : '导出该批'"
+                        :disabled="exportingBatch === b.batch_id" @click="exportBatch(b)">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />
                   </svg>
@@ -964,6 +999,11 @@ tr:hover .copy-btn {
 .row-icon-btn:hover {
   background: var(--fill-hover);
   color: var(--text-primary);
+}
+
+.row-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: wait;
 }
 
 /* ── 分页 ─────────────────────────────────────────────────── */

@@ -13,6 +13,7 @@ public class ClientAccessSettings {
     public ClientAccessSettings(SystemSettingMapper mapper) { this.mapper = mapper; }
 
     public boolean trialEnabled() { return flag("auth_trial_enabled"); }
+    public boolean clientHashEnforce() { return flag("security_client_hash_enforce"); }
     public int trialMinutes() { return number("auth_trial_minutes", 30, 1, 1440); }
     public boolean guardEnabled() { return flag("auth_login_guard_enabled"); }
     public int maxPerHour() { return number("auth_login_guard_max_per_hour", 10, 1, 10000); }

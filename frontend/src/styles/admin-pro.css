@@ -23,9 +23,7 @@
   padding: 18px 20px;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-card);
-  background:
-    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--accent-blue) 9%, transparent), transparent 44%),
-    var(--bg-container);
+  background: var(--bg-container);
 }
 
 .ax-hero-main {

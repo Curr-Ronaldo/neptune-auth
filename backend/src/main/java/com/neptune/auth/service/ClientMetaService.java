@@ -139,7 +139,8 @@ public class ClientMetaService {
         }
 
         if (value <= 0L) value = defaultHeartbeatMs;
-        return Math.max(30_000L, Math.min(600_000L, value));
+        // 心跳最长 3 分钟：配合客户端的“最近心跳新鲜度”门禁，缩短离线/挂线程窗口。
+        return Math.max(30_000L, Math.min(180_000L, value));
     }
 
     /** 面板「安全配置 → 会话时长」写入的键（单位：分钟） */
@@ -163,7 +164,8 @@ public class ClientMetaService {
 
         final long minimum = heartbeatIntervalMs() / 1000L * 2L + 30L;
         if (seconds < minimum) seconds = minimum;
-        return Math.max(60L, Math.min(24L * 3600L, seconds));
+        // 令牌最长 10 分钟：短 TTL + 高频续期，封禁/踢人更快生效。
+        return Math.max(60L, Math.min(600L, seconds));
     }
 
     /** 在线判定窗口：心跳间隔的 2 倍再加 30 秒（5 分钟心跳 → 11 分钟窗口） */

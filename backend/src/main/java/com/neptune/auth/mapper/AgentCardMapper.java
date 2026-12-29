@@ -20,12 +20,13 @@ public interface AgentCardMapper extends BaseMapper<AgentCard> {
             <script>
             SELECT
               COALESCE(SUM(CASE WHEN c.status = 'unused' THEN 1 ELSE 0 END), 0) AS unused_count,
+              COALESCE(SUM(CASE WHEN c.status IN ('activated', 'expired') THEN 1 ELSE 0 END), 0) AS used_count,
               COALESCE(SUM(CASE WHEN c.status = 'activated' AND c.expire_time &gt; #{now} THEN 1 ELSE 0 END), 0) AS active_count,
               COALESCE(SUM(CASE WHEN c.status = 'activated' AND c.expire_time &gt; #{now}
                                 AND c.expire_time &lt;= DATE_ADD(#{now}, INTERVAL 3 DAY) THEN 1 ELSE 0 END), 0) AS expiring_count,
               COALESCE(SUM(CASE WHEN c.status IN ('disabled', 'void') THEN 1 ELSE 0 END), 0) AS disabled_count,
               COALESCE(SUM(CASE
-                WHEN c.status = 'unused' THEN ROUND(COALESCE(c.unit_price, 0) * COALESCE(c.duration_days, 0) * 24, 2)
+                WHEN c.status = 'unused' THEN ROUND(COALESCE(c.unit_price, 0) * (COALESCE(c.duration_days, 0) * 24 + COALESCE(c.duration_hours, 0)), 2)
                 WHEN c.status = 'activated' AND c.expire_time &gt; #{now}
                   THEN ROUND(COALESCE(c.unit_price, 0) * ROUND(TIMESTAMPDIFF(MINUTE, #{now}, c.expire_time) / 60, 2), 2)
                 ELSE 0 END), 0) AS refundable_value
@@ -55,7 +56,7 @@ public interface AgentCardMapper extends BaseMapper<AgentCard> {
               c.machine_code                                            AS machine_code,
               COUNT(*)                                                  AS card_count,
               MAX(c.expire_time)                                        AS max_expire,
-              SUM(c.unit_price * c.duration_days * 24)                  AS total_fee,
+              SUM(c.unit_price * (COALESCE(c.duration_days, 0) * 24 + COALESCE(c.duration_hours, 0))) AS total_fee,
               MIN(c.activated_time)                                     AS first_activated,
               MAX(c.last_redeem_time)                                   AS last_active,
               MAX(c.activated_time)                                     AS last_activated,

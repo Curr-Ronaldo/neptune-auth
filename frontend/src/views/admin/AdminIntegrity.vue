@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DataPagination from '../../components/DataPagination.vue'
 /**
  * 完整性校验（客户端运行库 DLL 哈希 / 路径 / hook 扫描）
  *
@@ -48,7 +49,7 @@ const saving = ref(false)
 const logs = ref<LogRow[]>([])
 const logsTotal = ref(0)
 const logPage = ref(1)
-const logPageSize = ref(30)
+const logPageSize = ref(10)
 const logFile = ref('')
 const logKind = ref('')
 const logsLoading = ref(false)
@@ -65,6 +66,51 @@ function modeLabel(m: string): string {
 
 function shortHash(h: string): string {
   return h ? h.slice(0, 10) + '…' + h.slice(-6) : '—'
+}
+
+const KIND_LABEL: Record<string, string> = {
+  inline_hook: '导出函数被 inline hook',
+  export_outside_module: '导出函数地址在模块外',
+  unknown_hash: '文件哈希不在白名单',
+  path_mismatch: 'DLL 加载路径异常',
+  text_changed: '自身代码段被修改',
+  unknown: '未知类型',
+}
+
+function kindText(kind: string): string {
+  return KIND_LABEL[kind] || kind || '—'
+}
+
+function detailText(l: LogRow): string {
+  const d = l.detail || ''
+  if (l.kind === 'inline_hook') {
+    const m = d.match(/export=(\S+)\s+first=(.+)/)
+    if (m) {
+      const b = m[2].trim().split(/\s+/)[0].toUpperCase()
+      const hint =
+        b === 'E9' ? 'E9 开头为相对跳转指令' : b === 'EB' ? 'EB 开头为短跳转指令' : b === 'FF' ? 'FF 25 开头为间接跳转指令' : ''
+      return `导出函数 ${m[1]} 入口首字节为 ${m[2].trim()}${hint ? `（${hint}，疑似被 inline hook）` : ''}`
+    }
+  }
+  if (l.kind === 'export_outside_module') {
+    const m = d.match(/export=(\S+)/)
+    if (m) return `导出函数 ${m[1]} 的地址不在模块内存范围内（疑似被转发/劫持）`
+  }
+  if (l.kind === 'unknown_hash') {
+    const mode = d.match(/mode=(\S+)/)?.[1]
+    const allow = d.match(/allow_unknown=(\S+)/)?.[1]
+    return `文件哈希不在白名单（策略：${mode === 'enforce' ? '强制拦截' : '仅上报'}，允许未知哈希：${allow === '1' ? '是' : '否'}）`
+  }
+  if (l.kind === 'path_mismatch') {
+    const m = d.match(/loaded=(.+)/)
+    if (m) return `实际加载路径：${m[1].trim()}`
+  }
+  if (l.kind === 'text_changed') {
+    const b = d.match(/baseline=(\S+)/)?.[1]
+    const n = d.match(/now=(\S+)/)?.[1]
+    if (b && n) return `自身代码段哈希与启动基线不一致（基线 ${b}… / 当前 ${n}…）`
+  }
+  return d || '—'
 }
 
 async function loadPolicies() {
@@ -188,6 +234,12 @@ function goPage(n: number) {
   loadLogs()
 }
 
+function setLogPageSize(n: number) {
+  logPageSize.value = n
+  logPage.value = 1
+  loadLogs()
+}
+
 onMounted(async () => {
   await Promise.all([loadPolicies(), loadLogs()])
 })
@@ -196,9 +248,10 @@ onMounted(async () => {
 <template>
   <div class="admin-page">
     <header class="a-head">
-      <div class="a-head-main">
+      <div class="a-head-main hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> SUPER ADMIN · INTEGRITY CHECK</div>
         <h1 class="a-title">完整性校验</h1>
-        <p class="a-sub">
+        <p class="hero-sub">
           客户端对运行库 DLL 做哈希 / 路径 / hook 扫描，异常静默上报到服务端；策略在线修改，客户端启动与心跳时拉取。
           <span class="chip">leechcore.dll 默认允许替换（仅上报）</span>
         </p>
@@ -211,7 +264,8 @@ onMounted(async () => {
         <h2 class="block-title">校验策略</h2>
         <em class="hint">「强制 + 不允许未知哈希」才会在客户端加载前拦截；其余只记录</em>
       </div>
-      <table class="a-table">
+      <div class="table-wrap">
+        <table class="a-table">
         <thead>
           <tr>
             <th style="width: 180px">文件</th>
@@ -245,7 +299,8 @@ onMounted(async () => {
             <td colspan="7" class="empty">{{ loading ? '加载中…' : '还没有策略' }}</td>
           </tr>
         </tbody>
-      </table>
+        </table>
+      </div>
 
       <div v-if="editing" class="edit-panel">
         <div class="form-grid">
@@ -320,9 +375,9 @@ onMounted(async () => {
               <td class="mono">{{ (l.created_at || '').replace('T', ' ').slice(0, 19) }}</td>
               <td class="mono">{{ l.user_id ?? '—' }}</td>
               <td class="mono">{{ l.file_name }}</td>
-              <td class="mono">{{ l.kind }}</td>
+              <td class="mono" :title="l.kind">{{ kindText(l.kind) }}</td>
               <td class="mono sha">{{ shortHash(l.found_hash) }}</td>
-              <td class="detail">{{ l.detail }}</td>
+              <td class="detail" :title="l.detail">{{ detailText(l) }}</td>
               <td>
                 <span class="pill" :class="l.proof_ok === 1 ? 'is-on' : 'is-bad'">{{ l.proof_ok === 1 ? 'OK' : '失败' }}</span>
               </td>
@@ -333,12 +388,13 @@ onMounted(async () => {
           </tbody>
         </table>
       </div>
-      <div class="pager">
-        <span class="pager-info">共 {{ logsTotal }} 条</span>
-        <button class="btn btn-outline btn-sm" :disabled="logPage <= 1" @click="goPage(logPage - 1)">上一页</button>
-        <span class="pager-num">{{ logPage }} / {{ logTotalPages }}</span>
-        <button class="btn btn-outline btn-sm" :disabled="logPage >= logTotalPages" @click="goPage(logPage + 1)">下一页</button>
-      </div>
+      <DataPagination
+        :total="logsTotal"
+        :page="logPage"
+        :page-size="logPageSize"
+        @update:page="goPage"
+        @update:page-size="setLogPageSize"
+      />
     </section>
   </div>
 </template>
@@ -356,9 +412,9 @@ onMounted(async () => {
 .sha { color: var(--text-tertiary); }
 .detail { color: var(--text-secondary); word-break: break-all; }
 .pill { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; font-size: var(--fs-small); }
-.pill.is-on { background: rgba(18, 183, 106, 0.12); color: #12b76a; }
+.pill.is-on { background: var(--surface-tint-success); color: var(--success-text); }
 .pill.is-off { background: rgba(120, 120, 130, 0.12); color: var(--text-tertiary); }
-.pill.is-bad { background: rgba(240, 68, 56, 0.12); color: #f04438; }
+.pill.is-bad { background: var(--surface-tint-danger); color: var(--danger-text); }
 .edit-panel { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-layout); }
 .form-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 14px; }
 .fld { display: flex; flex-direction: column; gap: 5px; }
@@ -374,4 +430,22 @@ textarea.ipt { height: auto; padding: 8px 10px; resize: vertical; }
 .table-wrap { overflow-x: auto; }
 .pager { display: flex; align-items: center; justify-content: flex-end; gap: 10px; margin-top: 12px; }
 .pager-info, .pager-num { font-size: var(--fs-caption); color: var(--text-tertiary); }
+
+@media (max-width: 720px) {
+  .block-head { align-items: flex-start; flex-wrap: wrap; }
+  .block-head .hint { flex-basis: 100%; }
+  .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .filters { flex-wrap: wrap; }
+  .filters > input { flex: 1 1 180px; min-width: 0; }
+  .form-foot { flex-wrap: wrap; }
+  .pager { flex-wrap: wrap; }
+}
+
+@media (max-width: 480px) {
+  .block { padding: 12px; }
+  .form-grid { grid-template-columns: minmax(0, 1fr); }
+  .form-foot .btn { flex: 1; }
+  .filters > input { flex-basis: 100%; }
+  .col-op .btn + .btn { margin-left: 2px; }
+}
 </style>

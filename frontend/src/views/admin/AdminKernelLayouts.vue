@@ -386,9 +386,10 @@ onMounted(load)
 <template>
   <div class="admin-page kl-page">
     <header class="a-head">
-      <div class="a-head-main">
+      <div class="a-head-main hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> SUPER ADMIN · KERNEL LAYOUTS</div>
         <h1 class="a-title">内核布局</h1>
-        <p class="a-sub">
+        <p class="hero-sub">
           按 ntkrnlmp.pdb 的 GUID + Age 索引 <code>_EPROCESS</code> 偏移表；客户端内置表未命中时按需取单条记录，
           无需随内核更新重编客户端。
         </p>
@@ -579,7 +580,7 @@ onMounted(load)
     </div>
 
     <!-- 编辑 / 新增弹层 -->
-    <div v-if="showEdit" class="a-modal-mask" @click.self="closeEdit">
+    <div v-if="showEdit" class="a-modal-mask">
       <div class="a-modal kl-modal" role="dialog" aria-modal="true">
         <h3 class="a-modal-title">{{ editingId == null ? '新增内核布局' : '编辑内核布局' }}</h3>
         <p class="a-modal-sub">GUID + Age 是主键；保存即按这对键更新或新增。</p>
@@ -661,7 +662,7 @@ onMounted(load)
     </div>
 
     <!-- 批量导入弹层 -->
-    <div v-if="showImport" class="a-modal-mask" @click.self="closeImport">
+    <div v-if="showImport" class="a-modal-mask">
       <div class="a-modal kl-modal" role="dialog" aria-modal="true">
         <h3 class="a-modal-title">批量导入内核布局</h3>
         <p class="a-modal-sub">

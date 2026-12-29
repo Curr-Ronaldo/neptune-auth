@@ -41,7 +41,7 @@ import java.util.Map;
  * GET  /api/v1/client/version         版本 / 强更 / 停服 / 心跳间隔 ?soft=&v=
  * GET  /api/v1/client/bulletin        公告
  *
- * 所有请求都可以带 client_ip，不传则从请求头/连接取。
+ * 所有客户端 API 均从可信代理头或连接来源解析 IP；请求体中的 client_ip 仅为兼容字段，不参与记录或判定。
  */
 @RestController
 @RequestMapping("/api/v1/client")
@@ -82,12 +82,8 @@ public class ClientAuthController {
         return o == null ? null : String.valueOf(o);
     }
 
-    private static String ip(Map<String, Object> body, HttpServletRequest request) {
-        Object raw = body.get("client_ip");
-        if (raw != null) {
-            String value = String.valueOf(raw).trim();
-            if (!value.isEmpty()) return ClientIpUtils.toIpv4(value);
-        }
+    /** 客户端 IP 只取服务端可信请求来源；请求体中的 client_ip 仅作兼容字段，不参与记录或判定。 */
+    private static String ip(HttpServletRequest request) {
         return clientIp(request);
     }
 
@@ -132,7 +128,7 @@ public class ClientAuthController {
         Long userId = null;
         String sessionId = str(body.get("session_id"));
         if (sessionId != null && !sessionId.isBlank()) {
-            ClientSession s = authService.requireSession(sessionId, null, ip(body, request));
+            ClientSession s = authService.requireSession(sessionId, null, ip(request));
             userId = s.getUserId();
         }
         return deviceService.reportPin(
@@ -140,7 +136,7 @@ public class ClientAuthController {
                 str(body.get("pin_set_hash")),
                 str(body.get("cert_spki")),
                 str(body.get("result")),
-                ip(body, request));
+                ip(request));
     }
 
     /**
@@ -166,7 +162,7 @@ public class ClientAuthController {
                 score,
                 body.get("missing"),
                 body.get("items"),
-                ip(body, request));
+                ip(request));
     }
 
     // ══ 账号 ═══════════════════════════════════════════════════════
@@ -179,7 +175,7 @@ public class ClientAuthController {
                 str(body.get("password")),
                 str(body.get("hwid")),
                 str(body.get("card")),
-                ip(body, request),
+                ip(request),
                 request.getHeader("User-Agent"));
     }
 
@@ -187,7 +183,7 @@ public class ClientAuthController {
     public Map<String, Object> trial(@RequestBody Map<String, Object> body,
                                     HttpServletRequest request) {
         return authService.trial(str(body.get("username")), str(body.get("password")),
-                str(body.get("hwid")), ip(body, request), components(body));
+                str(body.get("hwid")), ip(request), components(body));
     }
 
     @PostMapping("/login")
@@ -197,9 +193,10 @@ public class ClientAuthController {
                 str(body.get("username")),
                 str(body.get("password")),
                 str(body.get("hwid")),
-                ip(body, request),
+                clientIp(request),
                 request.getHeader("User-Agent"),
-                components(body));
+                components(body), "1".equals(str(body.get("profile_lease_v"))),
+                str(body.get("device_pubkey")));
     }
 
     @PostMapping("/heartbeat")
@@ -208,7 +205,8 @@ public class ClientAuthController {
         return authService.heartbeat(
                 str(body.get("session_id")),
                 str(body.get("hwid")),
-                ip(body, request));
+                clientIp(request),
+                str(body.get("v")), "1".equals(str(body.get("profile_lease_v"))));
     }
 
     @PostMapping("/logout")
@@ -231,7 +229,7 @@ public class ClientAuthController {
         return unbindService.unbind(
                 str(body.get("username")),
                 str(body.get("password")),
-                ip(body, request));
+                ip(request));
     }
 
     // ══ 卡密 ═══════════════════════════════════════════════════════
@@ -246,7 +244,7 @@ public class ClientAuthController {
     @PostMapping("/recharge")
     public Map<String, Object> recharge(@RequestBody Map<String, Object> body,
                                         HttpServletRequest request) {
-        String ip = ip(body, request);
+        String ip = ip(request);
         String machine = str(body.get("machine_code"));
         String sessionId = str(body.get("session_id"));
 
@@ -276,7 +274,7 @@ public class ClientAuthController {
                                       HttpServletRequest request) {
         String code = str(body.get("code"));
         String machine = str(body.get("machine_code"));
-        String ip = ip(body, request);
+        String ip = ip(request);
         String sessionId = str(body.get("session_id"));
 
         // 有 session 就先校验（拦截被踢/过期/黑名单）
@@ -297,8 +295,21 @@ public class ClientAuthController {
 
     @GetMapping("/version")
     public Map<String, Object> version(@RequestParam(required = false) String soft,
-                                       @RequestParam(required = false) String v) {
-        return metaService.version(soft, v);
+                                       @RequestParam(required = false) String v,
+                                       HttpServletRequest request) {
+        Map<String, Object> out = metaService.version(soft, v);
+        // 客户端 exe 的 SHA-256 与当前发布包完全一致 → 已经是最新，即使 exe 内嵌版本号
+        // 没跟上（发布时漏改 kClientVersion）。否则客户端会把同一个包当作强制更新
+        // 反复下载/替换（进度 100% 后重启再下载），表现为更新卡住。
+        String clientSha = request == null ? null : request.getHeader("X-Np-Client-Sha256");
+        Object latestSha = out.get("sha256");
+        if (clientSha != null && latestSha != null
+                && clientSha.trim().equalsIgnoreCase(String.valueOf(latestSha).trim())) {
+            if (v != null && !v.isBlank()) out.put("latest", v);
+            out.put("force_update", false);
+            out.put("update_available", false);
+        }
+        return out;
     }
 
     @GetMapping("/bulletin")

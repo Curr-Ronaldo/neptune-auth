@@ -3,6 +3,8 @@ import { computed, onMounted, ref } from 'vue'
 import type { AgentInfo } from '../api'
 import { useScope, normalizeCardType, type SharedCardType } from '../api/scope'
 import { toastError, toastSuccess } from '../composables/useToast'
+import { money } from '../utils/money'
+import { cardCodesFileName, downloadTextFile } from '../utils/download'
 
 const props = defineProps<{ agent?: AgentInfo | null }>()
 const emit = defineEmits<{ (e: 'refresh-agent'): void }>()
@@ -10,45 +12,8 @@ const emit = defineEmits<{ (e: 'refresh-agent'): void }>()
 /** 共享组件：作用域由路由 meta.scope 决定（代理端 / 作者端） */
 const { api, isAdmin, link } = useScope()
 
-/* ══ 作者端：代哪个代理生成（代理端不显示）══ */
-interface AgentOpt {
-  id: number
-  username: string
-  discount: number
-  balance: number
-  max_batch: number
-}
-const agentList = ref<AgentOpt[]>([])
-const selectedAgentId = ref<number | null>(null)
-
-/** 统一数据源：作者端用下拉选中的代理，代理端用父组件传入的 agent */
-const agent = computed<AgentInfo | AgentOpt | null>(() => {
-  if (!isAdmin.value) return props.agent ?? null
-  const picked = agentList.value.find((a) => a.id === selectedAgentId.value)
-  if (picked) {
-    return { ...picked, agent_unit_price: 0, unit_price: 0 } as unknown as AgentInfo
-  }
-  return props.agent ?? null
-})
-
-async function loadAgents() {
-  if (!isAdmin.value) return
-  try {
-    const r = await api.get<{ items: any[] }>('/agents?page=1&page_size=200')
-    agentList.value = (r.items || []).map((a) => ({
-      id: a.id,
-      username: a.username,
-      discount: Number(a.discount) || 1,
-      balance: Number(a.balance) || 0,
-      max_batch: Number(a.max_batch) || 500,
-    }))
-    if (!selectedAgentId.value && agentList.value.length) {
-      selectedAgentId.value = agentList.value[0].id
-    }
-  } catch {
-    /* 忽略：拿不到代理列表时保持"请先选择代理"提示 */
-  }
-}
+/** 当前作用域的代理（作者端不传，只用来读折扣/余额/单批上限） */
+const agent = computed<AgentInfo | null>(() => props.agent ?? null)
 
 const types = ref<SharedCardType[]>([])
 const loading = ref(true)
@@ -58,11 +23,22 @@ const batchRemark = ref('')
 const submitting = ref(false)
 const generated = ref<string[]>([])
 const lastBatch = ref('')
+const lastExportMeta = ref<{ typeName: string; generatedAt: number } | null>(null)
 
-const money = (v: number | undefined) => `¥${(Number(v) || 0).toFixed(2)}`
+/** 可制卡的类型：作者端只列平台卡种（agent_id=0），代理端只列自己名下的卡种；
+ *  代理没有卡密类型权限时后端回退平台卡种并标 readonly，这类也要列出来才能制卡 */
+const visibleTypes = computed<SharedCardType[]>(() => {
+  if (isAdmin.value) return types.value.filter((t) => Number(t.agent_id || 0) === 0)
+  const selfId = Number(agent.value?.id)
+  if (!Number.isFinite(selfId) || selfId <= 0) return types.value
+  return types.value.filter(
+    (t) => Number(t.agent_id) === selfId || (Number(t.agent_id || 0) === 0 && t.readonly === true),
+  )
+})
 
 /** 余额可买的最大张数 */
 const maxAffordable = computed(() => {
+  if (isAdmin.value) return 500
   const t = selected.value
   if (!t || !t.price) return 0
   const balance = Number(agent.value?.balance) || 0
@@ -72,12 +48,18 @@ const maxAffordable = computed(() => {
 /** 快捷数量 */
 const quickCounts = [1, 10, 50, 100]
 
-/** 天数文案：1 天 / 7 天 / 1 个月 / 3 个月 / 1 年 */
+/** 时长文案：支持按天、按小时与组合 */
 const daysText = (t: CardType) => {
-  const d = t.duration_days
-  if (d >= 365 && d % 365 === 0) return `${d / 365} 年`
-  if (d >= 30 && d % 30 === 0) return `${d / 30} 个月`
-  return `${d} 天`
+  const d = Number(t.duration_days) || 0
+  const h = Number(t.duration_hours) || 0
+  if (d <= 0 && h <= 0) return '永久'
+  if (d > 0 && h <= 0) {
+    if (d >= 365 && d % 365 === 0) return `${d / 365} 年`
+    if (d >= 30 && d % 30 === 0) return `${d / 30} 个月`
+    return `${d} 天`
+  }
+  if (d <= 0) return `${h} 小时`
+  return `${d} 天 ${h} 小时`
 }
 
 /** 结算单 */
@@ -109,6 +91,10 @@ async function load() {
     const res = await api.get<{ items: any[] }>('/card-types')
     // 只列启用中的卡种：停用的卡种后端会拒绝生成，列出来只会让人点空
     types.value = (res.items || []).map(normalizeCardType).filter((t: any) => Number(t.enabled) === 1)
+    // 平台卡种被停用/移除后，已选中的卡种不再可选
+    if (selected.value && !visibleTypes.value.some((t) => t.id === selected.value?.id)) {
+      selected.value = null
+    }
   } catch (e: any) {
     toastError(e?.message || '加载卡密类型失败')
   } finally {
@@ -123,10 +109,6 @@ function pick(t: SharedCardType) {
 }
 
 async function generate() {
-  if (isAdmin.value && !selectedAgentId.value) {
-    toastError('请先选择要代生成的代理')
-    return
-  }
   if (!selected.value) {
     toastError('请先选择卡种')
     return
@@ -147,21 +129,17 @@ async function generate() {
       balance: number
       codes: string[]
     }>('/generate', {
-      ...(isAdmin.value ? { agent_id: selectedAgentId.value } : {}),
       card_type_id: selected.value.id,
       count: n,
       remark: batchRemark.value.trim() || null,
     })
     generated.value = res.codes || []
     lastBatch.value = res.batch_id
+    lastExportMeta.value = { typeName: selected.value.name || '卡密类型', generatedAt: Date.now() }
     batchRemark.value = ''
     toastSuccess(`已生成 ${res.cards} 张，扣款 ${money(res.amount)}`)
     emit('refresh-agent')
-    if (isAdmin.value) {
-      await Promise.all([load(), loadAgents()])
-    } else {
-      await load()
-    }
+    await load()
   } catch (e: any) {
     toastError(e?.message || '生成失败')
   } finally {
@@ -213,9 +191,21 @@ async function copyAll() {
   }
 }
 
+function exportAll() {
+  if (!generated.value.length) {
+    toastError('当前没有可导出的卡密')
+    return
+  }
+  const meta = lastExportMeta.value
+  downloadTextFile(
+    cardCodesFileName(meta?.typeName || selected.value?.name, meta?.generatedAt),
+    generated.value.join('\r\n'),
+  )
+  toastSuccess(`已导出 ${generated.value.length} 条卡密`)
+}
+
 onMounted(() => {
   load()
-  loadAgents()
 })
 </script>
 
@@ -223,25 +213,17 @@ onMounted(() => {
   <div class="page">
     <!-- ── 页头 ──────────────────────────────────────────────── -->
     <header class="page-head">
-      <div class="head-main">
-        <h1 class="page-title">生成卡密</h1>
-        <p class="page-desc">
+      <div class="head-main hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> CARD GENERATION</div>
+        <h1 class="a-title">生成卡密</h1>
+        <p class="hero-sub">
           选择卡种与数量，右侧实时试算扣款明细，价格变动时自动提醒确认
           <span class="chip chip-plain">单批上限 {{ agent?.max_batch ?? 500 }} 张</span>
-          <span class="chip chip-plain">专属折扣 {{ ((agent?.discount ?? 1) * 10).toFixed(0) }} 折</span>
-          <span class="chip chip-plain">单卡按有效期天数计价</span>
+          <span v-if="!isAdmin" class="chip chip-plain">专属折扣 {{ ((agent?.discount ?? 1) * 10).toFixed(0) }} 折</span>
+          <span class="chip chip-plain">单卡按有效期时长计价</span>
         </p>
       </div>
       <div class="head-actions">
-        <!-- 作者端：选择代哪个代理生成 -->
-        <div v-if="isAdmin" class="agent-pick">
-          <span class="ap-label">代代理生成</span>
-          <select v-model.number="selectedAgentId" class="ap-select">
-            <option v-for="a in agentList" :key="a.id" :value="a.id">
-              {{ a.username }} · {{ (a.discount * 10).toFixed(1) }} 折 · 余额 {{ money(a.balance) }}
-            </option>
-          </select>
-        </div>
         <router-link :to="link('/batches')" class="btn btn-outline btn-sm">
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 2L2 7l10 5 10-5-10-5z" />
@@ -263,7 +245,7 @@ onMounted(() => {
         <div class="section-head">
           <div>
             <h2 class="section-title">1. 选择卡密类型</h2>
-            <p class="section-desc">仅展示已启用卡种，按有效期天数自动折算面额</p>
+            <p class="section-desc">仅展示已启用卡种，按有效期时长自动折算面额</p>
           </div>
           <span class="chip" :class="selected ? 'chip-success' : 'chip-plain'">
             <span v-if="selected" class="chip-dot"></span>
@@ -275,14 +257,14 @@ onMounted(() => {
           <div v-for="i in 4" :key="i" class="card-skeleton skeleton"></div>
         </div>
 
-        <div v-else-if="!types.length" class="empty card">
+        <div v-else-if="!visibleTypes.length" class="empty card">
           <div>还没有可用的卡密类型</div>
           <router-link :to="link('/card-types')" class="btn btn-primary btn-sm">去添加类型</router-link>
         </div>
 
         <div v-else class="grid">
           <button
-            v-for="t in types"
+            v-for="t in visibleTypes"
             :key="t.id"
             class="type-card"
             :class="{ active: selected?.id === t.id }"
@@ -291,7 +273,7 @@ onMounted(() => {
             <!-- 深色头部：前缀 + 有效期 / 天数·点数 -->
             <div class="type-top">
               <span class="type-meta">前缀 {{ t.prefix }} · {{ daysText(t) }}有效</span>
-              <span class="type-badge">{{ t.duration_days }} 天 · {{ t.points_cost }} 点</span>
+              <span class="type-badge">{{ daysText(t) }} · {{ t.points_cost }} 点</span>
             </div>
 
             <!-- 价格 -->
@@ -401,7 +383,7 @@ onMounted(() => {
             <div class="settle-row">
               <span>单卡包含额度</span>
               <span class="settle-value">
-                {{ selected ? `${selected.duration_days} 天（${selected.points_cost} 点）` : '—' }}
+                {{ selected ? `${daysText(selected)}（${selected.points_cost} 点）` : '—' }}
               </span>
             </div>
             <div class="settle-row">
@@ -525,7 +507,10 @@ onMounted(() => {
               生成成功
               <span class="hint mono">{{ lastBatch }}</span>
             </div>
-            <button class="btn btn-outline btn-sm" :class="{ 'is-copied': copied }" @click="copyAll">{{ copied ? '已复制 ✓' : '复制全部' }}</button>
+            <div class="result-actions">
+              <button class="btn btn-outline btn-sm" :class="{ 'is-copied': copied }" @click="copyAll">{{ copied ? '已复制 ✓' : '复制全部' }}</button>
+              <button class="btn btn-outline btn-sm" @click="exportAll">导出 TXT</button>
+            </div>
           </div>
           <div class="code-list">
             <div v-for="c in generated" :key="c" class="code-item mono">{{ c }}</div>
@@ -537,31 +522,6 @@ onMounted(() => {
 </template>
 
 <style scoped>
-/* 作者端：代代理生成下拉（代理端不渲染，样式留着不占位） */
-.agent-pick {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-control);
-  background: var(--bg-container);
-}
-.ap-label {
-  font-size: var(--fs-caption);
-  color: var(--text-tertiary);
-  white-space: nowrap;
-}
-.ap-select {
-  border: none;
-  outline: none;
-  background: transparent;
-  font-size: var(--fs-sm);
-  color: var(--text-primary);
-  cursor: pointer;
-  max-width: 280px;
-}
-
 .page {
   display: flex;
   flex-direction: column;
@@ -1116,6 +1076,15 @@ onMounted(() => {
 /* ── 生成结果 ─────────────────────────────────────────────── */
 .result .card-header {
   margin-bottom: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.result-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
 }
 
 .code-list {
@@ -1171,6 +1140,7 @@ onMounted(() => {
 
   .head-actions {
     justify-content: flex-end;
+    flex-wrap: wrap;
   }
 
   .qty-row {
@@ -1199,8 +1169,8 @@ onMounted(() => {
 }
 /* 复制成功后按钮短暂变绿 */
 .btn.is-copied {
-  border-color: #1a7f3c !important;
-  color: #1a7f3c !important;
-  background: #e8f5ec !important;
+  border-color: var(--border-success) !important;
+  color: var(--success-text) !important;
+  background: var(--surface-tint-success) !important;
 }
 </style>

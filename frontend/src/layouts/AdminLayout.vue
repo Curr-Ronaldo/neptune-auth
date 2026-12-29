@@ -15,6 +15,50 @@ const collapsed = ref(false)
 const mobileOpen = ref(false)
 const showUserMenu = ref(false)
 const loading = ref(true)
+const passwordDialog = ref<HTMLDialogElement | null>(null)
+const passwordForm = ref({ oldPassword: '', newPassword: '', confirmPassword: '' })
+const passwordSubmitting = ref(false)
+const passwordError = ref('')
+const passwordSaved = ref(false)
+
+function openPasswordDialog() {
+  showUserMenu.value = false
+  passwordForm.value = { oldPassword: '', newPassword: '', confirmPassword: '' }
+  passwordError.value = ''
+  passwordSaved.value = false
+  passwordDialog.value?.showModal()
+}
+
+function closePasswordDialog() {
+  if (!passwordSubmitting.value) passwordDialog.value?.close()
+}
+
+function onPasswordClosed() {
+  passwordForm.value = { oldPassword: '', newPassword: '', confirmPassword: '' }
+  passwordError.value = ''
+  if (passwordSaved.value) logout()
+}
+
+async function savePassword() {
+  if (passwordSubmitting.value) return
+  passwordError.value = ''
+  const { oldPassword, newPassword, confirmPassword } = passwordForm.value
+  if (!oldPassword) { passwordError.value = '请输入当前密码'; return }
+  if (newPassword.length < 6) { passwordError.value = '新密码至少 6 位'; return }
+  if (newPassword === oldPassword) { passwordError.value = '新密码需与当前密码不同'; return }
+  if (newPassword !== confirmPassword) { passwordError.value = '两次输入的新密码不一致'; return }
+  passwordSubmitting.value = true
+  try {
+    await adminApi.post('/auth/password', { old_password: oldPassword, new_password: newPassword })
+    passwordSaved.value = true
+    passwordForm.value = { oldPassword: '', newPassword: '', confirmPassword: '' }
+    clearAdminToken()
+  } catch (e: any) {
+    passwordError.value = e?.message || '密码修改失败，请重试'
+  } finally {
+    passwordSubmitting.value = false
+  }
+}
 
 /* ══ 外观设置 ══ */
 const themeMode = ref<'system' | 'light' | 'dark'>('system')
@@ -140,7 +184,7 @@ const navGroups = [
     items: [
       { name: 'adminLogsSystem', label: '系统日志', icon: 'shield', status: '' },
       { name: 'adminLogsAgent', label: '代理日志', icon: 'user', status: '' },
-      { name: 'adminCardLogs', label: '卡密日志', icon: 'ticket', status: '' },
+      { name: 'adminCardLogs', label: '登录日志', icon: 'ticket', status: '' },
       { name: 'adminLogsBackup', label: '备份日志', icon: 'database', status: '' },
     ],
   },
@@ -150,6 +194,7 @@ const navGroups = [
       { name: 'adminReleases', label: '版本发布', icon: 'upload', status: '' },
       { name: 'adminKernelLayouts', label: '内核布局', icon: 'chip', status: '' },
       { name: 'adminIntegrity', label: '完整性校验', icon: 'shield', status: '' },
+      { name: 'adminEnvGuard', label: '环境检测', icon: 'scan', status: '' },
       { name: 'adminConfig', label: '配置', icon: 'gear', status: '' },
       { name: 'adminApiDocs', label: 'API 文档', icon: 'book', status: '' },
     ],
@@ -196,6 +241,7 @@ function logout() {
 
 function onKeydown(e: KeyboardEvent) {
   if (e.key !== 'Escape') return
+  if (passwordDialog.value?.open) return
   if (showUserMenu.value) {
     showUserMenu.value = false
     return
@@ -264,7 +310,7 @@ onBeforeUnmount(() => {
               <div v-if="showUserMenu" class="user-menu">
                 <div class="user-menu-head">{{ roleLabel }}：{{ admin?.username || "—" }}</div>
                 <div class="user-menu-sep"></div>
-                <button class="user-menu-item" @click="showUserMenu = false">
+                <button class="user-menu-item" type="button" @click.stop="openPasswordDialog">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
                     <circle cx="8" cy="15" r="4" />
                     <path d="m10.8 12.2 7.2-7.2 2 2-2 2 2 2-2 2-2-2-1.5 1.5" />
@@ -389,14 +435,69 @@ onBeforeUnmount(() => {
         </router-view>
       </main>
     </div>
+    <Teleport to="body">
+      <dialog ref="passwordDialog" class="admin-password-dialog" aria-labelledby="admin-password-title"
+              @close="onPasswordClosed" @cancel="passwordSubmitting && $event.preventDefault()">
+        <header class="admin-password-head">
+          <h2 id="admin-password-title">修改登录密码</h2>
+          <button type="button" class="admin-password-close" aria-label="关闭" :disabled="passwordSubmitting" @click="closePasswordDialog">×</button>
+        </header>
+        <div v-if="passwordSaved" class="admin-password-success" role="status">
+          <p>登录密码已修改，请使用新密码重新登录。</p>
+          <button type="button" class="admin-password-primary" @click="closePasswordDialog">重新登录</button>
+        </div>
+        <form v-else class="admin-password-form" @submit.prevent="savePassword">
+          <label>
+            <span>当前密码</span>
+            <input v-model="passwordForm.oldPassword" name="current-password" type="password" autocomplete="current-password" required autofocus :disabled="passwordSubmitting" />
+          </label>
+          <label>
+            <span>新密码</span>
+            <input v-model="passwordForm.newPassword" name="new-password" type="password" autocomplete="new-password" minlength="6" required :disabled="passwordSubmitting" />
+          </label>
+          <label>
+            <span>确认新密码</span>
+            <input v-model="passwordForm.confirmPassword" name="confirm-password" type="password" autocomplete="new-password" minlength="6" required :disabled="passwordSubmitting" />
+          </label>
+          <p class="admin-password-hint">至少 6 位，且与当前密码不同。</p>
+          <p v-if="passwordError" class="admin-password-error" role="alert">{{ passwordError }}</p>
+          <footer class="admin-password-actions">
+            <button type="button" class="admin-password-secondary" :disabled="passwordSubmitting" @click="closePasswordDialog">取消</button>
+            <button type="submit" class="admin-password-primary" :disabled="passwordSubmitting">{{ passwordSubmitting ? '保存中…' : '确认修改' }}</button>
+          </footer>
+        </form>
+      </dialog>
+    </Teleport>
   </div>
 </template>
 
 <style scoped>
+.admin-password-dialog { width: min(420px, calc(100% - 32px)); max-height: calc(100dvh - 32px); margin: auto; padding: 0; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-card); background: var(--bg-container); color: var(--text-primary); box-shadow: var(--shadow-dialog); }
+.admin-password-dialog::backdrop { background: rgba(0, 0, 0, .4); }
+.admin-password-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px; border-bottom: 1px solid var(--border-subtle); }
+.admin-password-head h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.admin-password-close { width: 28px; height: 28px; border-radius: var(--radius-small); color: var(--text-tertiary); font-size: 22px; cursor: pointer; }
+.admin-password-close:hover { background: var(--fill-hover); }
+.admin-password-form { display: grid; gap: 14px; padding: 20px; }
+.admin-password-form label { display: grid; gap: 6px; color: var(--text-secondary); font-size: 12px; }
+.admin-password-form input { width: 100%; height: 40px; padding: 0 11px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg-container); color: var(--text-primary); font-size: 16px; }
+.admin-password-form input:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.admin-password-hint, .admin-password-error { margin: 0; font-size: 12px; line-height: 1.5; }
+.admin-password-hint { color: var(--text-tertiary); }
+.admin-password-error { color: var(--danger-text); }
+.admin-password-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
+.admin-password-primary, .admin-password-secondary { min-height: 36px; padding: 0 14px; border: 1px solid var(--border); border-radius: var(--radius-control); font-size: 12px; cursor: pointer; }
+.admin-password-primary { border-color: var(--primary); background: var(--primary); color: var(--btn-primary-text); }
+.admin-password-secondary { background: var(--bg-container); color: var(--text-secondary); }
+.admin-password-dialog button:disabled { opacity: .5; cursor: wait; }
+.admin-password-success { display: grid; justify-items: start; gap: 16px; padding: 20px; font-size: 13px; }
+.admin-password-success p { margin: 0; line-height: 1.6; }
+
 /* ═══ 布局基座（视觉变量由 admin-ui.css 的 .admin-shell 提供）═════ */
 .admin-shell {
   display: flex;
   min-height: 100vh;
+  min-height: 100dvh;
   background: var(--a-bg);
   color: var(--a-ink);
 }
@@ -968,7 +1069,7 @@ onBeforeUnmount(() => {
   .admin-sidebar {
     transform: translateX(-100%);
     width: var(--sidebar-width) !important;
-    padding: 12px 8px 8px;
+    padding: max(12px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom));
     z-index: 100;
     box-shadow: 12px 0 40px rgba(16, 18, 24, 0.14);
   }
@@ -989,13 +1090,13 @@ onBeforeUnmount(() => {
 
 @media (max-width: 768px) {
   .crumb-group, .crumb-sep { display: none; }
-  .admin-topbar { height: 52px; padding: 0 13px; gap: 8px; }
-  .admin-content { padding: 16px; }
+  .admin-topbar { height: 52px; padding: 0 max(13px, env(safe-area-inset-right)) 0 max(13px, env(safe-area-inset-left)); gap: 8px; }
+  .admin-content { padding: 16px max(16px, env(safe-area-inset-right)) 16px max(16px, env(safe-area-inset-left)); }
 }
 
 @media (max-width: 480px) {
-  .admin-content { padding: 13px; }
-  .admin-topbar { padding: 0 10px; }
+  .admin-content { padding: 13px max(13px, env(safe-area-inset-right)) 13px max(13px, env(safe-area-inset-left)); }
+  .admin-topbar { padding: 0 max(10px, env(safe-area-inset-right)) 0 max(10px, env(safe-area-inset-left)); }
 }
 
 @media (prefers-reduced-motion: reduce) {

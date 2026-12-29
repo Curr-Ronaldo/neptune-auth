@@ -23,10 +23,10 @@
   --text-inverse: #ffffff;
 
   /* 四级文字色阶：主值 → 次值 → 标签 → 占位（深浅搭配，避免一片黑或一片灰） */
-  --ink-1: #111111;
-  --ink-2: #52525b;
-  --ink-3: #8a8a8a;
-  --ink-4: #b0b0b0;
+  --ink-1: var(--text-primary);
+  --ink-2: var(--text-secondary);
+  --ink-3: var(--text-tertiary);
+  --ink-4: var(--text-tertiary);
 
   /* 边界线：主边界（侧栏/顶栏/分组）用 --border，卡片内细分隔用 --border-subtle */
   --border: #e4e4e7;
@@ -71,6 +71,8 @@
     "Segoe UI Variable Display", "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
   --font-mono: "Geist Mono", "JetBrains Mono", "Cascadia Code", Consolas, Monaco, monospace;
+  /* 原生密码掩码：系统等宽字体优先，避免移动端自托管字体的掩码字形渲染差异 */
+  --font-password: ui-monospace, "SFMono-Regular", "Roboto Mono", "Segoe UI Mono", "Cascadia Code", Consolas, monospace;
   /* 对齐正版：cv01（单层数字/字符变体）+ tnum（等宽数字）+ kern（字距调整） */
   --font-mono-feature: "cv01", "tnum", "kern";
 
@@ -251,6 +253,11 @@ textarea {
   font-family: inherit;
   font-size: inherit;
   color: inherit;
+}
+
+/* 原生密码控件：系统等宽字体优先，掩码和明文均使用可用字形 */
+input[type='password'] {
+  font-family: var(--font-password);
 }
 
 a {

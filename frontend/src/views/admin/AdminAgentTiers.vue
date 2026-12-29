@@ -49,7 +49,10 @@ const deleteTarget = ref<TierRow | null>(null)
 const nextLevel = computed(() =>
   Math.max(0, ...tiers.value.map((t) => t.level)) + 1
 )
-const maxLevel = computed(() => Math.max(0, ...tiers.value.map((t) => t.level)))
+const maxLevel = computed(() => {
+  const top = [...tiers.value].sort((a, b) => Number(a.discount) - Number(b.discount))[0]
+  return top?.level ?? 0
+})
 const totalAgentCoverage = computed(() =>
   tiers.value.reduce((sum, t) => sum + Number(t.agent_count || 0), 0)
 )
@@ -228,10 +231,10 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
     <!-- 页头 -->
     <header class="ax-hero a-rise">
       <div class="ax-hero-main">
-        <div>
-          <div class="ax-eyebrow">SUPER ADMIN · TIER MATRIX</div>
-          <h1 class="ax-title">代理等级</h1>
-          <p class="ax-desc">总代理累计充值达到门槛后自动升档；等级越高折扣越低，制卡成本同步下降。</p>
+        <div class="hero-copy">
+          <div class="hero-eyebrow"><span class="hero-pulse"></span> SUPER ADMIN · TIER MATRIX</div>
+          <h1 class="a-title">代理等级</h1>
+          <p class="hero-sub">总代理累计充值达到门槛后自动升档；等级越高折扣越低，制卡成本同步下降。</p>
           <div class="ax-hero-meta">
             <span class="ax-chip"><i class="is-green"></i>共 {{ tiers.length }} 个档位</span>
             <span class="ax-chip"><i></i>最高 L{{ maxLevel }}</span>

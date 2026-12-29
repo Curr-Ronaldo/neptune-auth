@@ -135,9 +135,10 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   <div class="admin-page price-page">
     <!-- 页头 -->
     <div class="page-bar a-rise">
-      <div>
-        <h1 class="page-title">平台基准单价</h1>
-        <p class="page-desc">平台基准单价用于结算平台直接添加的总代理</p>
+      <div class="hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> SUPER ADMIN · PRICING</div>
+        <h1 class="a-title">平台基准单价</h1>
+        <p class="hero-sub">平台基准单价用于结算平台直接添加的总代理</p>
       </div>
 
     </div>
@@ -401,7 +402,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   border: 1px solid var(--border);
 }
 .tc-head { display: flex; align-items: center; gap: 8px; }
-.tc-head svg { color: #1d4ed8; flex: none; }
+.tc-head svg { color: var(--info-text); flex: none; }
 .tc-title { margin: 0; font-size: var(--fs-md); font-weight: 600; color: var(--text-primary); }
 .tc-desc { margin: 6px 0 12px; font-size: var(--fs-small); color: var(--text-tertiary); line-height: 1.6; }
 .tc-empty { padding: 24px 0; text-align: center; font-size: var(--fs-caption); color: var(--text-tertiary); }
@@ -427,7 +428,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   background: var(--bg-container);
 }
 .tc-name { font-size: var(--fs-caption); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tc-disc { font-size: var(--fs-small); color: #1d4ed8; text-align: right; }
+.tc-disc { font-size: var(--fs-small); color: var(--info-text); text-align: right; }
 .tc-price { font-size: var(--fs-caption); font-weight: 600; color: var(--text-primary); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tc-price i { font-style: normal; font-size: 10.5px; font-weight: 400; color: var(--text-tertiary); }
 .tc-foot { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border-subtle); }

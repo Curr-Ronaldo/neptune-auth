@@ -113,9 +113,9 @@ public class ApiSignService {
         return responseEnabled && privateKey != null;
     }
 
-    /** 请求验签；约定任何一项不符都抛 ApiCodeException（带 code） */
+    /** 请求验签；约定任何一项不符都抛 ApiCodeException（带 code）。proto2=true 时启用 v2 canonical。 */
     public void verify(String method, String path, String ts, String seq, String nonce,
-                       String hwid, String sig, byte[] body) {
+                       String hwid, String clientSha256, String sig, byte[] body, boolean proto2) {
         if (!enabled) {
             return;
         }
@@ -133,8 +133,11 @@ public class ApiSignService {
         if (Math.abs(Instant.now().getEpochSecond() - tsValue) > skewSeconds) {
             throw new ApiCodeException(ApiCodes.TS_SKEW, "请求时间戳超出窗口，请校准系统时间", 401);
         }
-        checkSeq(hwid, seqValue);
-        String expected = hmacHex(canonical(method, path, ts.trim(), seq.trim(),
+        String expected = hmacHex(proto2
+                ? canonical2(method, path, ts.trim(), seq.trim(),
+                nonce == null ? "" : nonce.trim(), hwid == null ? "" : hwid.trim(),
+                clientSha256 == null ? "" : clientSha256.trim(), sha256Hex(body))
+                : canonical(method, path, ts.trim(), seq.trim(),
                 nonce == null ? "" : nonce.trim(), sha256Hex(body)));
         String actual = sig;
         if (actual == null || !MessageDigest.isEqual(
@@ -142,13 +145,53 @@ public class ApiSignService {
                 actual.toLowerCase().getBytes(StandardCharsets.UTF_8))) {
             throw new ApiCodeException(ApiCodes.SIG_BAD, "请求签名无效", 401);
         }
+        checkSeq(hwid, seqValue);
     }
 
-    /** canonical 的唯一实现：测试脚本必须与这里逐字节一致 */
+    /**
+     * 设备 Ed25519 签名校验（proto3）：pubkeyBase64 为 32 字节裸公钥，signatureBase64 为 64 字节签名，
+     * message 为 v2 canonical（UTF-8）。
+     */
+    public boolean verifyDeviceSignature(String pubkeyBase64, String message, String signatureBase64) {
+        if (pubkeyBase64 == null || message == null || signatureBase64 == null) return false;
+        try {
+            byte[] raw = Base64.getDecoder().decode(pubkeyBase64.trim());
+            byte[] sig = Base64.getDecoder().decode(signatureBase64.trim());
+            if (raw.length != 32 || sig.length != 64) return false;
+            byte[] prefix = {0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, 0x03, 0x21, 0x00};
+            byte[] spki = new byte[prefix.length + raw.length];
+            System.arraycopy(prefix, 0, spki, 0, prefix.length);
+            System.arraycopy(raw, 0, spki, prefix.length, raw.length);
+            java.security.PublicKey pub = KeyFactory.getInstance("Ed25519")
+                    .generatePublic(new X509EncodedKeySpec(spki));
+            Signature verifier = Signature.getInstance("Ed25519");
+            verifier.initVerify(pub);
+            verifier.update(message.getBytes(StandardCharsets.UTF_8));
+            return verifier.verify(sig);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 兼容旧客户端（proto2=false）的 canonical。 */
     public String canonical(String method, String path, String ts, String seq,
                             String challenge, String bodySha256Hex) {
         return String.join("\n", method, path, ts, seq,
                 challenge == null ? "" : challenge, bodySha256Hex);
+    }
+
+    /**
+     * v2 canonical：设备头（hwid）与客户端哈希也进入签名——改这两个头而不重算签名会直接 401。
+     * 签名格式由客户端请求头 X-Np-Proto: 2 选择，旧客户端继续走 v1。
+     */
+    public String canonical2(String method, String path, String ts, String seq,
+                             String challenge, String hwid, String clientSha256,
+                             String bodySha256Hex) {
+        return String.join("\n", method, path, ts, seq,
+                challenge == null ? "" : challenge,
+                hwid == null ? "" : hwid,
+                clientSha256 == null ? "" : clientSha256,
+                bodySha256Hex);
     }
 
     public String sha256Hex(byte[] body) {
@@ -181,6 +224,15 @@ public class ApiSignService {
      * 证明客户端 VMP 保护的派生函数真的执行过；校验失败由调用方记风控。
      */
     public boolean verifySessionProof(String sessionId, String hwid, String itemsSha256Hex, String proof) {
+        return verifySessionProof(sessionId, hwid, itemsSha256Hex, proof, "integrity");
+    }
+
+    /**
+     * 按 scope 校验会话 proof：HMAC(session_key, "<scope>|session|sha256(payload))。
+     * scope=integrity（完整性上报）或 env（环境检测上报，payload = items + deleted）。
+     */
+    public boolean verifySessionProof(String sessionId, String hwid, String itemsSha256Hex, String proof,
+                                      String scope) {
         if (sessionId == null || sessionId.isBlank() || hwid == null || hwid.isBlank()
                 || itemsSha256Hex == null || proof == null || proof.isBlank()) {
             return false;
@@ -189,7 +241,8 @@ public class ApiSignService {
             String keyHex = sessionKeyHex(sessionId, hwid);
             Mac mac = Mac.getInstance("HmacSHA256");
             mac.init(new SecretKeySpec(keyHex.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
-            String data = "integrity|" + sessionId + "|" + itemsSha256Hex;
+            String data = (scope == null || scope.isBlank() ? "integrity" : scope)
+                    + "|" + sessionId + "|" + itemsSha256Hex;
             String expected = hex(mac.doFinal(data.getBytes(StandardCharsets.UTF_8)));
             return MessageDigest.isEqual(
                     expected.getBytes(StandardCharsets.UTF_8),
@@ -212,26 +265,30 @@ public class ApiSignService {
     /** 序号单调：同一 hwid 的 seq 必须严格递增；空闲超过 10 分钟的计数直接重置 */
     private void checkSeq(String hwid, long seq) {
         long now = System.currentTimeMillis();
-        Long touched = lastSeqTouched.get(hwid);
-        if (touched != null && now - touched > 600_000L) {
-            lastSeq.remove(hwid);
-            lastSeqTouched.remove(hwid);
-        }
-        Long prev = lastSeq.get(hwid);
-        if (prev != null && seq <= prev) {
-            throw new ApiCodeException(ApiCodes.SEQ_REGRESS, "请求序号回退，疑似重放", 401);
-        }
-        lastSeq.put(hwid, seq);
-        lastSeqTouched.put(hwid, now);
+        lastSeq.compute(hwid, (key, prev) -> {
+            Long touched = lastSeqTouched.get(key);
+            if (prev != null && (touched == null || now - touched <= 600_000L) && seq <= prev) {
+                throw new ApiCodeException(ApiCodes.SEQ_REGRESS, "请求序号回退，疑似重放", 401);
+            }
+            lastSeqTouched.put(key, now);
+            return seq;
+        });
     }
 
-    /** 响应签名：ts \n echoNonce \n sha256(body) */
-    public String signResponse(long ts, String echoNonce, byte[] body) {
+    /**
+     * 响应签名：proto2 时为 method \n path \n ts \n echoNonce \n sha256(body)
+     * （绑定方法与路径，防跨接口重放）；旧客户端继续用 ts \n echoNonce \n sha256(body)。
+     */
+    public String signResponse(String method, String path, long ts, String echoNonce,
+                               byte[] body, boolean proto2) {
         if (!isResponseEnabled()) {
             return null;
         }
         try {
-            String payload = ts + "\n" + (echoNonce == null ? "" : echoNonce) + "\n" + sha256Hex(body);
+            String payload = proto2
+                    ? (method == null ? "" : method) + "\n" + (path == null ? "" : path) + "\n"
+                    + ts + "\n" + (echoNonce == null ? "" : echoNonce) + "\n" + sha256Hex(body)
+                    : ts + "\n" + (echoNonce == null ? "" : echoNonce) + "\n" + sha256Hex(body);
             Signature signer = Signature.getInstance(switch (algorithm) {
                 case "ecdsa-p256" -> "SHA256withECDSA";
                 case "ed25519" -> "Ed25519";
@@ -247,6 +304,26 @@ public class ApiSignService {
             return Base64.getEncoder().encodeToString(sig);
         } catch (Exception e) {
             log.warn("响应签名失败", e);
+            return null;
+        }
+    }
+
+    /**
+     * 签发会话令牌：Ed25519 签名 payload，返回 base64（客户端用内置 Ed25519 公钥验签）。
+     * payload 由调用方按 "neptune-token-v1|session|HWID|expire_at|features" 拼好。
+     * 只有 ed25519 算法可用；其它算法返回 null（客户端会因缺少令牌而拒绝登录）。
+     */
+    public String signToken(String payload) {
+        if (!isResponseEnabled() || !"ed25519".equals(algorithm) || payload == null) {
+            return null;
+        }
+        try {
+            Signature signer = Signature.getInstance("Ed25519");
+            signer.initSign(privateKey);
+            signer.update(payload.getBytes(StandardCharsets.UTF_8));
+            return Base64.getEncoder().encodeToString(signer.sign());
+        } catch (Exception e) {
+            log.warn("会话令牌签名失败", e);
             return null;
         }
     }

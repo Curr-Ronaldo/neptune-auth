@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import DataPagination from '../../components/DataPagination.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { adminApi } from '../../api/admin'
 import { copyWithToast } from '../../utils/clipboard'
 import FilterSelect from '../../components/FilterSelect.vue'
+import DetailModal from '../../components/DetailModal.vue'
 
 /** 机器码太长：前 12 + … + 后 6，完整值放 title / 复制 */
 function hwidShort(v?: string) {
@@ -43,11 +45,10 @@ const items = ref<LogRow[]>([])
 const total = ref(0)
 const pages = ref(1)
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 const loading = ref(true)
 
 const keyword = ref('')
-const cardCode = ref('')
 const action = ref('')
 const source = ref('')
 const result = ref('')
@@ -72,7 +73,6 @@ const resultOptions = [
   { label: '成功', value: 'ok' },
   { label: '失败', value: 'fail' },
 ]
-const pageSizeOptions = [20, 50, 100].map(value => ({ label: `${value} / page`, value }))
 const from = ref('')
 const to = ref('')
 const pageSuccess = computed(() => items.value.filter((row) => row.result === 'ok').length)
@@ -114,7 +114,6 @@ async function load(showLoading = true) {
     })
     if (userId.value) qs.set('user_id', String(userId.value))
     if (keyword.value.trim()) qs.set('keyword', keyword.value.trim())
-    if (cardCode.value.trim()) qs.set('card_code', cardCode.value.trim())
     if (action.value) qs.set('action', action.value)
     if (source.value) qs.set('source', source.value)
     if (result.value) qs.set('result', result.value)
@@ -141,7 +140,6 @@ function search() {
 
 function reset() {
   keyword.value = ''
-  cardCode.value = ''
   action.value = ''
   source.value = ''
   result.value = ''
@@ -157,6 +155,12 @@ function goPage(p: number) {
   load(false)
 }
 
+function setPageSize(n: number) {
+  pageSize.value = n
+  page.value = 1
+  load()
+}
+
 function dt(s?: string) {
   return s ? s.replace('T', ' ').slice(0, 19) : '—'
 }
@@ -167,6 +171,31 @@ function back() {
   router.push('/admin_panel/users')
 }
 
+/** 说明过长时只显示单行预览 + 「查看详情」，完整内容走弹窗 */
+const DETAIL_LIMIT = 24
+const showDetail = ref(false)
+const detailRow = ref<LogRow | null>(null)
+const detailSubtitle = computed(() => {
+  const r = detailRow.value
+  if (!r) return ''
+  return `${r.card_code || '—'} · ${ACTION_LABEL[r.action] || r.action} · ${dt(r.create_time)}`
+})
+function isLongDetail(v?: string) {
+  return (v || '').length > DETAIL_LIMIT
+}
+/** 长文本只显示首个短标签（冒号前），完整内容放进查看详情弹窗 */
+function shortPreview(v?: string) {
+  const s = (v || '').trim()
+  const i = s.search(/[：:]/)
+  let head = i > 0 ? s.slice(0, i) : s
+  if (head.length > 14) head = head.slice(0, 14) + '…'
+  return head
+}
+function openDetail(l: LogRow) {
+  detailRow.value = l
+  showDetail.value = true
+}
+
 onMounted(() => load())
 </script>
 
@@ -174,10 +203,10 @@ onMounted(() => load())
   <div class="admin-page ax-page card-logs-page">
     <header class="ax-hero a-rise">
       <div class="ax-hero-main">
-        <div>
-          <div class="ax-eyebrow">SUPER ADMIN · CARD AUDIT</div>
-          <h1 class="ax-title">{{ userId ? (userName || `账号 #${userId}`) : '卡密日志' }}</h1>
-          <p class="ax-desc">{{ userId ? '该账号的登录、充值、解绑与状态变更记录' : '全平台卡密操作记录，可按卡号、账号、IP 与时间范围组合筛选' }}</p>
+        <div class="hero-copy">
+          <div class="hero-eyebrow"><span class="hero-pulse"></span> SUPER ADMIN · CARD AUDIT</div>
+          <h1 class="a-title">{{ userId ? (userName || `账号 #${userId}`) : '登录日志' }}</h1>
+          <p class="hero-sub">{{ userId ? '该账号的登录、充值、解绑与状态变更记录' : '全平台登录与操作记录，可按账号、IP、机器码与时间范围组合筛选' }}</p>
           <div class="ax-hero-meta">
             <span class="ax-chip"><i class="is-green"></i>共 {{ total }} 条记录</span>
             <span class="ax-chip"><i class="is-blue"></i>本页 {{ pageCardCount }} 张卡</span>
@@ -202,7 +231,7 @@ onMounted(() => load())
     <nav v-if="!userId" class="audit-nav a-rise" aria-label="日志分类">
       <button @click="$router.push({ name: 'adminLogsSystem' })">系统日志</button>
       <button @click="$router.push({ name: 'adminLogsAgent' })">代理日志</button>
-      <button class="active">卡密日志</button>
+      <button class="active">登录日志</button>
       <button @click="$router.push({ name: 'adminLogsBackup' })">备份日志</button>
     </nav>
 
@@ -240,10 +269,7 @@ onMounted(() => load())
             @keyup.enter="search"
           />
         </div>
-        <div class="fc-field is-mid">
-          <input v-model="cardCode" class="fc-input" placeholder="精确卡号" @keyup.enter="search" />
-        </div>
-        <FilterSelect v-model="action" class="fc-filter-select" :options="actionOptions" aria-label="卡密日志类型" @change="search" />
+        <FilterSelect v-model="action" class="fc-filter-select" :options="actionOptions" aria-label="登录日志类型" @change="search" />
       </div>
 
       <div class="fc-row">
@@ -287,7 +313,7 @@ onMounted(() => load())
     <div class="a-table-wrap a-rise card-logs-table">
       <header class="card-logs-table-head">
         <div>
-          <h2>卡密操作明细</h2>
+          <h2>登录操作明细</h2>
           <p>登录、退出、充值、激活、解绑及管理动作</p>
         </div>
         <span class="ax-pill">{{ page }}/{{ pages }} 页 · {{ total }} 条</span>
@@ -302,7 +328,7 @@ onMounted(() => load())
             <th style="width:120px">IP</th>
             <th style="width:150px">机器码</th>
             <th style="width:70px">结果</th>
-            <th>说明</th>
+            <th style="width:150px">说明</th>
           </tr>
         </thead>
         <tbody>
@@ -317,7 +343,7 @@ onMounted(() => load())
                     <path d="m2 8 10 6 10-6" />
                   </svg>
                 </div>
-                <p class="a-empty-title">暂无卡密日志</p>
+                <p class="a-empty-title">暂无登录日志</p>
                 <p class="a-empty-desc">
                   客户端发生登录、退出、充值、激活后，记录会显示在这里
                 </p>
@@ -360,46 +386,39 @@ onMounted(() => load())
                 {{ l.result === 'ok' ? '成功' : '失败' }}
               </span>
             </td>
-            <td class="a-text-sm">{{ txt(l.detail) }}</td>
+            <td class="a-text-sm detail-cell">
+              <template v-if="l.detail">
+                <template v-if="isLongDetail(l.detail)">
+                  <div class="detail-preview" :title="l.detail">{{ shortPreview(l.detail) }}</div>
+                  <button type="button" class="detail-link" @click="openDetail(l)">查看详情</button>
+                </template>
+                <template v-else>{{ l.detail }}</template>
+              </template>
+              <span v-else class="a-text-xs">—</span>
+            </td>
           </tr>
         </tbody>
       </table>
 
       <!-- 底部 -->
-      <div class="table-foot">
-        <div class="tf-left">
-          <FilterSelect v-model="pageSize" class="tf-size-select" :options="pageSizeOptions" aria-label="每页条数" @change="page = 1; load()" />
-          <span class="tf-info">共 {{ total }} 条，第 {{ page }}/{{ pages }} 页</span>
-        </div>
-        <div class="tf-pager">
-          <button class="tf-btn" :disabled="page === 1" title="首页" @click="goPage(1)">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                 stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m11 17-5-5 5-5M18 17l-5-5 5-5" />
-            </svg>
-          </button>
-          <button class="tf-btn" :disabled="page === 1" title="上一页" @click="goPage(page - 1)">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                 stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m15 18-6-6 6-6" />
-            </svg>
-          </button>
-          <span class="tf-num is-active">{{ page }}</span>
-          <button class="tf-btn" :disabled="page === pages" title="下一页" @click="goPage(page + 1)">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                 stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m9 6 6 6-6 6" />
-            </svg>
-          </button>
-          <button class="tf-btn" :disabled="page === pages" title="末页" @click="goPage(pages)">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                 stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m13 7 5 5-5 5M6 7l5 5-5 5" />
-            </svg>
-          </button>
-        </div>
-      </div>
+      <DataPagination
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        @update:page="goPage"
+        @update:page-size="setPageSize"
+      />
     </div>
+
+    <DetailModal
+      v-model="showDetail"
+      title="操作说明"
+      eyebrow="SUPER ADMIN · CARD LOG DETAIL"
+      :subtitle="detailSubtitle"
+      :text="detailRow?.detail || ''"
+      section-title="说明内容"
+      section-desc="完整内容，长文本自动换行显示"
+    />
   </div>
 </template>
 
@@ -625,6 +644,17 @@ onMounted(() => load())
 /* 机器码：截断显示 + 复制按钮 */
 .hwid-cell { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; }
 .hwid-cell .a-code-sm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 说明列：长文本显示短标签 + 查看详情弹窗，列宽不再撑满右侧 */
+.detail-cell {
+  white-space: normal;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  min-width: 150px;
+  padding-top: 8px !important;
+  padding-bottom: 8px !important;
+  line-height: 1.65;
+}
 .hwid-copy {
   flex: none;
   display: inline-flex;

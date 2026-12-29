@@ -37,6 +37,7 @@ interface GiftType {
   id: number
   name: string
   duration_days: number
+  duration_hours?: number
 }
 const cardTypes = ref<GiftType[]>([])
 
@@ -54,15 +55,27 @@ const authKeys = [
   'auth_login_guard_enabled',
   'auth_login_guard_max_per_hour',
 ]
-const secKeys = ['security_login_rate', 'security_brute_check', 'security_fail_alert']
+const secKeys = [
+  'security_login_rate',
+  'security_brute_check',
+  'security_fail_alert',
+  'security_client_hash_enforce',
+  'profile_lease_image_timestamp',
+  'profile_lease_image_size',
+  'profile_lease_u_world',
+]
 const agentKeys = ['agent_auto_promote']
 const allKeys = [...unbindKeys, ...authKeys, ...secKeys, ...agentKeys]
-const booleanKeys = ['auth_trial_enabled', 'auth_login_guard_enabled']
+const booleanKeys = ['auth_trial_enabled', 'auth_login_guard_enabled', 'security_client_hash_enforce']
 const settingDefaults: Record<string, string> = {
   auth_trial_enabled: '0',
   auth_trial_minutes: '30',
   auth_login_guard_enabled: '0',
   auth_login_guard_max_per_hour: '10',
+  security_client_hash_enforce: '0',
+  profile_lease_image_timestamp: '0x6B1FC8C3',
+  profile_lease_image_size: '0x1DC47000',
+  profile_lease_u_world: '0x15E70B58',
 }
 
 const dirty = computed(() =>
@@ -78,8 +91,8 @@ async function loadCardTypes() {
   try {
     const r = await adminApi.get<{ items: any[] }>('/card-types')
     cardTypes.value = (r.items || [])
-      .filter((x) => x.enabled === 1)
-      .map((x) => ({ id: x.id, name: x.name, duration_days: x.duration_days }))
+      .filter((x) => x.enabled === 1 && !(Number(x.duration_hours) > 0))
+      .map((x) => ({ id: x.id, name: x.name, duration_days: x.duration_days, duration_hours: x.duration_hours }))
   } catch {
     cardTypes.value = []
   }
@@ -109,6 +122,25 @@ async function load() {
 
 async function save() {
   if (saving.value) return
+  const leaseKeys = ['profile_lease_image_timestamp', 'profile_lease_image_size', 'profile_lease_u_world'] as const
+  const leaseValues: Record<string, number> = {}
+  for (const key of leaseKeys) {
+    const raw = String(form.value[key] ?? '').trim()
+    if (!/^(0x[0-9a-fA-F]+|\d+)$/.test(raw)) {
+      error.value = `${key} 需为十进制或 0x 十六进制整数`
+      return
+    }
+    const value = raw.toLowerCase().startsWith('0x') ? parseInt(raw.slice(2), 16) : parseInt(raw, 10)
+    if (!Number.isSafeInteger(value) || value <= 0 || value > 0xffffffff) {
+      error.value = `${key} 需为 1-4294967295`
+      return
+    }
+    leaseValues[key] = value
+  }
+  if (leaseValues.profile_lease_u_world >= leaseValues.profile_lease_image_size) {
+    error.value = 'UWorld 偏移必须小于游戏镜像大小'
+    return
+  }
   for (const [key, enabledKey, label, max] of [
     ['auth_trial_minutes', 'auth_trial_enabled', '试用时长', 1440],
     ['auth_login_guard_max_per_hour', 'auth_login_guard_enabled', '单卡滚动登录次数上限', 10000],
@@ -129,7 +161,18 @@ async function save() {
         payload[k] = booleanKeys.includes(k) ? (toBool(form.value[k]) ? '1' : '0') : String(form.value[k])
       }
     }
-    await adminApi.post('/settings', payload)
+    const result = await adminApi.post<{ ok: boolean; saved: number }>('/settings', payload)
+    if (result.saved !== Object.keys(payload).length) {
+      throw new Error(`配置仅保存 ${result.saved ?? 0}/${Object.keys(payload).length} 项，请重试`)
+    }
+    const persisted = await adminApi.get<any>('/settings')
+    const persistedValues: Record<string, any> = persisted.values || persisted.settings || {}
+    const missing = Object.entries(payload).filter(([key, value]) =>
+      String(persistedValues[key] ?? '') !== String(value)
+    )
+    if (missing.length) {
+      throw new Error(`配置回读校验失败：${missing.map(([key]) => key).join('、')}`)
+    }
     origin.value = { ...form.value }
     savedAt.value = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
   } catch (e: any) {
@@ -153,7 +196,11 @@ onMounted(async () => {
     <!-- 顶部标题行 -->
     <div class="page-bar a-rise">
       <div class="pb-left">
-        <h1 class="pb-title">配置</h1>
+        <div class="hero-copy">
+          <div class="hero-eyebrow"><span class="hero-pulse"></span> SUPER ADMIN · SYSTEM CONFIG</div>
+          <h1 class="a-title">配置</h1>
+          <p class="hero-sub">平台与客户端运行参数、Gitee 发布、风控与安全开关统一在此调整。</p>
+        </div>
         <span v-if="savedAt" class="pb-saved">已保存 {{ savedAt }}</span>
       </div>
       <div class="pb-right">
@@ -285,7 +332,7 @@ onMounted(async () => {
                 <select v-model="form.auth_register_gift_card_type" class="input">
                   <option value="0">不赠送</option>
                   <option v-for="t in cardTypes" :key="t.id" :value="String(t.id)">
-                    {{ t.name }}（{{ t.duration_days }} 天）
+                    {{ t.name }}（{{ t.duration_hours ? `${t.duration_hours} 小时` : `${t.duration_days} 天` }}）
                   </option>
                 </select>
               </div>
@@ -376,6 +423,49 @@ onMounted(async () => {
           />
                 <span class="input-suffix">秒</span>
               </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-col">
+              <label class="field-label">Profile 租约-游戏镜像时间戳</label>
+              <p class="field-hint">游戏 EXE 镜像头中的时间戳，需与客户端编译时内置值一致。支持十进制或 0x 十六进制。</p>
+              <div class="input-line">
+                <input v-model="form.profile_lease_image_timestamp" class="input" type="text" placeholder="0x6B1FC8C3" />
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-col">
+              <label class="field-label">Profile 租约-游戏镜像大小</label>
+              <p class="field-hint">游戏 EXE 的 SizeOfImage。UWorld 偏移必须小于此值。</p>
+              <div class="input-line">
+                <input v-model="form.profile_lease_image_size" class="input" type="text" placeholder="0x1DC47000" />
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-col">
+              <label class="field-label">Profile 租约-UWorld 偏移</label>
+              <p class="field-hint">当前游戏版本的 UWorld 相对地址。新客户端登录并心跳后会验签使用此值。</p>
+              <div class="input-line">
+                <input v-model="form.profile_lease_u_world" class="input" type="text" placeholder="0x15E70B58" />
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <div class="field-main">
+                <label class="field-label">客户端发布包哈希校验</label>
+                <p class="field-hint">默认关闭。启用后每次客户端请求的 EXE SHA-256 必须已在「版本发布」登记。先登记最终加壳产物并完成旧客户端迁移，再启用。</p>
+              </div>
+              <label class="sw">
+                <input v-model="form.security_client_hash_enforce" type="checkbox" true-value="1" false-value="0" />
+                <span class="sw-track"><span class="sw-thumb"></span></span>
+              </label>
             </div>
           </div>
 
@@ -504,7 +594,7 @@ onMounted(async () => {
   gap: 16px;
   margin-bottom: 14px;
 }
-.pb-left { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.pb-left { display: block; min-width: 0; }
 .pb-title {
   margin: 0;
   font-size: 20px;
@@ -513,6 +603,8 @@ onMounted(async () => {
   color: var(--a-ink);
 }
 .pb-saved {
+  display: inline-block;
+  margin-top: 6px;
   font-size: 11.5px;
   color: var(--a-ink-4);
 }

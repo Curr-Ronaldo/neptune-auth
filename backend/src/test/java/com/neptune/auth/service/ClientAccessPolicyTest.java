@@ -97,6 +97,8 @@ class ClientAccessPolicyTest {
     private ClientAuthService auth(ClientUserMapper users) {
         return new ClientAuthService(users,cards,security,mock(ClientCardLogService.class),mock(ClientRechargeService.class),
             mock(ClientMetaService.class),mock(ClientRateLimiter.class),mock(ClientDeviceService.class),access,settings,guard,
+            mock(ClientEnvGuardService.class),
+            mock(ApiSignService.class), mock(ProfileLeaseService.class),
             mock(SystemSettingMapper.class),mock(AgentCardTypeMapper.class),300,false,60);
     }
     @Test void trialRetryReturnsFixedExpiryWithoutExtendingPaidTimeOrCreatingSession() {

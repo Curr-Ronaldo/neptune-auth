@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api, type AgentInfo, type DashboardData } from '../api'
 import { toastError } from '../composables/useToast'
+import { money } from '../utils/money'
 import TrendChart from '../components/charts/TrendChart.vue'
 
 const props = defineProps<{ agent?: AgentInfo | null }>()
@@ -12,8 +13,6 @@ const router = useRouter()
 const data = ref<DashboardData | null>(null)
 const loading = ref(true)
 const trendDays = ref(7)
-
-const money = (v: number | undefined) => `¥${(Number(v) || 0).toFixed(2)}`
 
 /** 5 个统计卡的文案与跳转 */
 const statCards = computed(() => {
@@ -145,9 +144,10 @@ onMounted(load)
   <div class="dash">
     <!-- ── 页头 ─────────────────────────────────────────────── -->
     <div class="page-head">
-      <div>
-        <h1 class="page-title">数据概览</h1>
-        <p class="page-desc">
+      <div class="hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> AGENT OVERVIEW</div>
+        <h1 class="a-title">数据概览</h1>
+        <p class="hero-sub">
           实时掌握账户可用余额、卡密库存状态与近期领取消耗趋势
           <span class="pill">每 15 秒自动同步</span>
           <span class="pill">计费折扣：{{ ((data?.discount ?? 1) * 10).toFixed(0) }} 折</span>
@@ -663,11 +663,7 @@ onMounted(load)
   letter-spacing: -0.3px;
 }
 
-.stock-cell-pct {
-  font-size: 11px;
-  color: var(--text-tertiary);
-}
-
+.stock-cell-pct,
 .stock-cell-desc {
   font-size: 11px;
   color: var(--text-tertiary);
@@ -822,7 +818,7 @@ onMounted(load)
 }
 
 /* 让 TrendChart 的虚线用绿色，与图例一致 */
-.chart-card :deep(.trend) {
+.chart-card .trend {
   --red: var(--accent-green);
   --red-text: var(--success-text);
   --red-soft: color-mix(in srgb, var(--accent-green) 11%, transparent);

@@ -258,14 +258,21 @@ public class ClientSecurityService {
                 .set(ClientUser::getLastHeartbeat, null));
     }
 
-    /** 创建会话（客户端登录成功后调用） */
+    /** 创建会话（客户端登录成功后调用）；devicePubkey 为空表示旧客户端/旧会话。 */
     public ClientSession createSession(Long userId, String username, String hwid, String ip,
                                        String userAgent, Long cardId, long ttlSeconds) {
+        return createSession(userId, username, hwid, ip, userAgent, cardId, ttlSeconds, null);
+    }
+
+    public ClientSession createSession(Long userId, String username, String hwid, String ip,
+                                       String userAgent, Long cardId, long ttlSeconds,
+                                       String devicePubkey) {
         ClientSession s = new ClientSession();
         s.setSessionId(randomToken(32));
         s.setUserId(userId);
         s.setUsername(username);
         s.setHwid(hwid);
+        s.setDevicePubkey(devicePubkey);
         s.setIp(ip);
         s.setUserAgent(userAgent != null && userAgent.length() > 250
                 ? userAgent.substring(0, 250) : userAgent);
@@ -301,9 +308,9 @@ public class ClientSecurityService {
         if (s.getKicked() != null && s.getKicked() == 1) return s;
 
         LocalDateTime now = LocalDateTime.now();
-        LocalDateTime base = s.getExpireAt() == null || s.getExpireAt().isBefore(now)
-                ? now : s.getExpireAt();
-        s.setExpireAt(base.plusSeconds(Math.max(1, ttlSeconds)));
+        // 心跳只把会话延长到“当前时间 + TTL”，不按旧到期时间累加，
+        // 避免长期在线后 session 和租约到期时间无限向后滚。
+        s.setExpireAt(now.plusSeconds(Math.max(1, ttlSeconds)));
         s.setLastSeen(now);
         sessionMapper.updateById(s);
         return s;

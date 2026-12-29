@@ -59,6 +59,13 @@ public class AgentPermissionService {
                         page("领取记录", "redeemOrders", "终端领取与绑定轨迹",
                                 acts(act("查看", "view"), act("导出", "export")))
                 )),
+                group("代理管理", "agent", "tree", pages(
+                        page("下级代理", "subAgents", "发展下级、调价、划拨与启停",
+                                acts(act("查看", "view"), act("新增", "create"), act("调价", "price"),
+                                        act("划拨", "transfer"), act("改上限", "limits"),
+                                        act("重置密码", "resetPwd"), act("启停", "toggle"),
+                                        act("解冻", "unlock")))
+                )),
                 group("资金与日志", "funds", "wallet", pages(
                         page("账户充值", "recharge", "充值码兑换余额",
                                 acts(act("查看", "view"), act("兑换", "create"))),
@@ -195,6 +202,27 @@ public class AgentPermissionService {
         if (!has(agentId, permKey)) {
             throw new BusinessException(message == null ? "无该操作权限" : message, 403);
         }
+    }
+
+    /**
+     * 某页面是否拿到任意一个操作权限（如 cardTypes:view / cardTypes:edit）。
+     * 未配置 → true；显式无权限 → false。
+     */
+    public boolean hasAny(Long agentId, String pageKey) {
+        List<AgentPermission> rows = rows(agentId);
+        if (rows.isEmpty()) {
+            return true;
+        }
+        String prefix = pageKey + ":";
+        for (AgentPermission r : rows) {
+            if (NONE_MARKER.equals(r.getPermKey())) {
+                return false;
+            }
+            if (r.getPermKey() != null && r.getPermKey().startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private List<AgentPermission> rows(Long agentId) {

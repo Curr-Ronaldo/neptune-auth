@@ -20,6 +20,8 @@ const props = withDefaults(defineProps<{
   dots?: boolean
   /** 强制使用折线，不启用稀疏茎叶图 */
   forceLine?: boolean
+  /** 追加到悬停读数里的额外行（如登录次数） */
+  extraRows?: Array<{ label: string; values: number[]; unit?: string }>
   tone?: 'blue' | 'ink'
 }>(), {
   height: 220,
@@ -27,6 +29,7 @@ const props = withDefaults(defineProps<{
   band: null,
   dots: true,
   forceLine: false,
+  extraRows: () => [],
   tone: 'blue',
   primaryLabel: '数值',
   secondaryLabel: '失败',
@@ -272,6 +275,7 @@ watch(() => [props.values, props.secondary], morphTo, { immediate: true })
       <span class="eyebrow">{{ labels[hover] }}</span>
       <span class="trend-tip-row"><i class="tip-key is-primary" />{{ primaryLabel }}<b class="tnum">{{ values[hover] }}{{ unit }}</b></span>
       <span v-if="secondary?.length" class="trend-tip-row"><i class="tip-key is-secondary" />{{ secondaryLabel }}<b class="tnum">{{ secondary[hover] }}{{ unit }}</b></span>
+      <span v-for="row in extraRows" :key="row.label" class="trend-tip-row"><i class="tip-key is-extra" />{{ row.label }}<b class="tnum">{{ row.values[hover] }}{{ row.unit ?? unit }}</b></span>
     </div>
   </div>
 </template>

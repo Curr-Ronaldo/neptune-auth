@@ -52,6 +52,16 @@ public class AgentSubAgentService {
         return a != null && a.getParentId() == null;
     }
 
+    /** 实际计费单价：总代理 = 单价 × 折扣，下级 = 自己单价（与 CardService.billingUnitPrice 一致） */
+    private static BigDecimal billingUnitPrice(Agent agent) {
+        BigDecimal unitPrice = agent.getUnitPrice() == null ? BigDecimal.ZERO : agent.getUnitPrice();
+        if (agent.getParentId() == null || agent.getParentId() <= 1L) {
+            BigDecimal discount = agent.getDiscount() == null ? BigDecimal.ONE : agent.getDiscount();
+            return unitPrice.multiply(discount).setScale(4, RoundingMode.HALF_UP);
+        }
+        return unitPrice;
+    }
+
     /** 直接下级列表 */
     public Map<String, Object> list(Long agentId) {
         List<Agent> kids = agentMapper.selectList(new LambdaQueryWrapper<Agent>()
@@ -194,6 +204,7 @@ public class AgentSubAgentService {
         Map<String, Object> account = new LinkedHashMap<>();
         account.put("id", target.getId());
         account.put("username", target.getUsername());
+        account.put("discount", target.getDiscount());
         account.put("unit_price", target.getUnitPrice());
         account.put("balance", target.getBalance());
         account.put("enabled", target.getEnabled());
@@ -230,6 +241,7 @@ public class AgentSubAgentService {
             m.put("card_type_name", b.getTypeName());
             m.put("cards", b.getCards());
             m.put("days_each", b.getDaysEach());
+            m.put("hours_each", b.getHoursEach());
             m.put("unit_price", b.getUnitPrice());
             m.put("amount", b.getAmount());
             m.put("remark", b.getRemark());
@@ -300,7 +312,7 @@ public class AgentSubAgentService {
     /**
      * 创建下级代理。
      *
-     * @param subUnitPrice 下级的提卡单价（元/小时），必须高于自己
+     * @param subUnitPrice 下级的提卡单价（元/小时），不能低于自己
      */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> create(Long parentId, String username, String password,
@@ -324,9 +336,9 @@ public class AgentSubAgentService {
             throw new BusinessException("账号「" + username.trim() + "」已存在");
         }
 
-        BigDecimal selfPrice = parent.getUnitPrice() == null ? BigDecimal.ZERO : parent.getUnitPrice();
-        if (subUnitPrice == null || subUnitPrice.compareTo(selfPrice) <= 0) {
-            throw new BusinessException("下级提卡价必须高于你的提卡价 ¥" + selfPrice + "/小时");
+        BigDecimal selfPrice = billingUnitPrice(parent);
+        if (subUnitPrice == null || subUnitPrice.compareTo(selfPrice) < 0) {
+            throw new BusinessException("下级提卡价不能低于你的提卡价 ¥" + selfPrice + "/小时");
         }
 
         Agent a = new Agent();
@@ -368,13 +380,16 @@ public class AgentSubAgentService {
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException("划拨金额必须大于 0");
         }
-        Agent self = agentMapper.selectById(agentId);
-        if (self == null) {
-            throw new BusinessException("代理不存在", 404);
-        }
-        Agent sub = agentMapper.selectById(subId);
+        // 与制卡分账保持同一加锁顺序：先锁下级（子），再锁上级（父）
+        Agent sub = agentMapper.selectOne(new LambdaQueryWrapper<Agent>()
+                .eq(Agent::getId, subId).last("FOR UPDATE"));
         if (sub == null || sub.getDeleted() != null && sub.getDeleted() == 1) {
             throw new BusinessException("下级代理不存在", 404);
+        }
+        Agent self = agentMapper.selectOne(new LambdaQueryWrapper<Agent>()
+                .eq(Agent::getId, agentId).last("FOR UPDATE"));
+        if (self == null) {
+            throw new BusinessException("代理不存在", 404);
         }
         if (sub.getParentId() == null || !sub.getParentId().equals(agentId)) {
             throw new BusinessException("只能给自己的直接下级划拨", 403);
@@ -436,12 +451,12 @@ public class AgentSubAgentService {
     public Map<String, Object> updatePrice(Long agentId, Long subId, BigDecimal unitPrice) {
         Agent self = requireEnabledActor(agentId);
         Agent sub = requireDirectChild(agentId, subId);
-        BigDecimal selfPrice = self.getUnitPrice() == null ? BigDecimal.ZERO : self.getUnitPrice();
+        BigDecimal selfPrice = billingUnitPrice(self);
         if (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) <= 0) {
             throw new BusinessException("提卡价必须大于 0");
         }
-        if (unitPrice.compareTo(selfPrice) <= 0) {
-            throw new BusinessException("下级提卡价必须高于你的提卡价 ¥" + selfPrice + "/小时");
+        if (unitPrice.compareTo(selfPrice) < 0) {
+            throw new BusinessException("下级提卡价不能低于你的提卡价 ¥" + selfPrice + "/小时");
         }
 
         List<Agent> children = agentMapper.selectList(new LambdaQueryWrapper<Agent>()
@@ -454,8 +469,8 @@ public class AgentSubAgentService {
                 minChildPrice = child.getUnitPrice();
             }
         }
-        if (minChildPrice != null && unitPrice.compareTo(minChildPrice) >= 0) {
-            throw new BusinessException("新提卡价必须低于下级代理的最低提卡价 ¥" + minChildPrice + "/小时");
+        if (minChildPrice != null && unitPrice.compareTo(minChildPrice) > 0) {
+            throw new BusinessException("新提卡价不能高于下级代理的最低提卡价 ¥" + minChildPrice + "/小时");
         }
 
         sub.setUnitPrice(unitPrice);

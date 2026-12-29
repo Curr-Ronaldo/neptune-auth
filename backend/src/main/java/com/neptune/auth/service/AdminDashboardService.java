@@ -113,16 +113,22 @@ public class AdminDashboardService {
         Map<LocalDate, Map<String, Object>> ledgerDays = byDay(dashboardMapper.ledgerTrend(start, tomorrowStart));
         Map<LocalDate, Map<String, Object>> registrationDays = byDay(dashboardMapper.registrationTrend(start, tomorrowStart));
         Map<LocalDate, Map<String, Object>> activationDays = byDay(dashboardMapper.activationTrend(start, tomorrowStart));
+        Map<LocalDate, Map<String, Object>> onlineDays = byDay(dashboardMapper.onlineTrend(start, tomorrowStart));
+        Map<LocalDate, Map<String, Object>> loginDays = byDay(dashboardMapper.loginTrend(start, tomorrowStart));
         List<Map<String, Object>> result = new ArrayList<>(30);
         for (int i = 0; i < 30; i++) {
             LocalDate date = startDate.plusDays(i);
             Map<String, Object> ledger = ledgerDays.getOrDefault(date, Map.of());
+            Map<String, Object> online = onlineDays.getOrDefault(date, Map.of());
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("date", date.toString());
             row.put("revenue", decimal(ledger.get("revenue")));
             row.put("recharge", decimal(ledger.get("recharge")));
             row.put("registrations", zero(registrationDays.getOrDefault(date, Map.of()).get("registrations")));
             row.put("activations", zero(activationDays.getOrDefault(date, Map.of()).get("activations")));
+            row.put("online_peak", zero(online.get("peak")));
+            row.put("online_avg", zero(online.get("avg_online")));
+            row.put("logins", zero(loginDays.getOrDefault(date, Map.of()).get("logins")));
             result.add(row);
         }
         return result;

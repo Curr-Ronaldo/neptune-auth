@@ -94,7 +94,7 @@ public class AdminLogCenterService {
         return List.of(
                 meta("system", "系统日志", "管理员的增删改与配置变更"),
                 meta("agent", "代理日志", "代理制卡、折扣、余额、权限动作"),
-                meta("card", "卡密日志", "终端充值、激活、设备与卡密操作"),
+                meta("card", "登录日志", "终端充值、激活、设备与卡密操作"),
                 meta("login", "登录日志", "终端登录成败、设备与 IP"),
                 meta("unbind", "解绑日志", "自助解绑（扣时长）与代理解绑（免费）"),
                 meta("risk", "风控日志", "设备异常、证书异常、信任分不足"),

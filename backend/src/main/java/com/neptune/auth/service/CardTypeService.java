@@ -2,10 +2,12 @@ package com.neptune.auth.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.neptune.auth.common.BusinessException;
+import com.neptune.auth.domain.entity.Agent;
 import com.neptune.auth.domain.entity.AgentCardType;
 import com.neptune.auth.domain.entity.AgentCard;
 import com.neptune.auth.mapper.AgentCardMapper;
 import com.neptune.auth.mapper.AgentCardTypeMapper;
+import com.neptune.auth.mapper.AgentMapper;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -21,24 +23,40 @@ public class CardTypeService {
 
     private final AgentCardTypeMapper mapper;
     private final AgentCardMapper cardMapper;
+    private final AgentMapper agentMapper;
 
-    public CardTypeService(AgentCardTypeMapper mapper, AgentCardMapper cardMapper) {
+    public CardTypeService(AgentCardTypeMapper mapper, AgentCardMapper cardMapper, AgentMapper agentMapper) {
         this.mapper = mapper;
         this.cardMapper = cardMapper;
+        this.agentMapper = agentMapper;
+    }
+
+    /** 当前代理实际提卡单价：总代理 = 单价 × 折扣，下级 = 自己单价（与 CardService.billingUnitPrice 一致）。 */
+    private java.math.BigDecimal effectiveUnitPrice(Long agentId) {
+        if (agentId == null || agentId <= 1L) return null;
+        Agent a = agentMapper.selectById(agentId);
+        if (a == null || a.getUnitPrice() == null) return null;
+        return CardService.billingUnitPrice(a);
     }
 
     /**
      * 可见类型。
      * <ul>
      *   <li>agentId = null：管理端视角，返回全部代理自建的卡型</li>
-     *   <li>agentId 非 null：只返回该代理自己建的卡型</li>
+     *   <li>agentId 非 null 且 ownVisible=true：只返回该代理自己建的卡型</li>
+     *   <li>agentId 非 null 且 ownVisible=false：该代理没有卡密类型权限，回退为平台卡型（agent_id=0，只读）</li>
      * </ul>
-     * 平台不再预置固定卡型，卡型全部由各代理自行创建。
      */
     public Map<String, Object> list(Long agentId) {
-        LambdaQueryWrapper<AgentCardType> tq = new LambdaQueryWrapper<AgentCardType>()
-                .eq(AgentCardType::getEnabled, 1);
-        if (agentId != null) {
+        return list(agentId, true);
+    }
+
+    public Map<String, Object> list(Long agentId, boolean ownVisible) {
+        boolean fallback = agentId != null && !ownVisible;
+        LambdaQueryWrapper<AgentCardType> tq = new LambdaQueryWrapper<>();
+        if (fallback) {
+            tq.and(w -> w.eq(AgentCardType::getAgentId, 0L).or().isNull(AgentCardType::getAgentId));
+        } else if (agentId != null) {
             tq.eq(AgentCardType::getAgentId, agentId);
         }
         tq.orderByAsc(AgentCardType::getSortOrder)
@@ -48,7 +66,7 @@ public class CardTypeService {
         // 统计每个卡种下的可用库存（unused 状态的卡密数）
         LambdaQueryWrapper<AgentCard> cq = new LambdaQueryWrapper<AgentCard>()
                 .eq(AgentCard::getStatus, "unused");
-        if (agentId != null) {
+        if (agentId != null && !fallback) {
             cq.eq(AgentCard::getAgentId, agentId);
         }
         List<AgentCard> cards = cardMapper.selectList(cq);
@@ -58,19 +76,24 @@ public class CardTypeService {
         }
 
         List<Map<String, Object>> items = new ArrayList<>();
+        java.math.BigDecimal effective = effectiveUnitPrice(agentId);
         for (AgentCardType t : all) {
-            Map<String, Object> m = toMap(t);
+            Map<String, Object> m = toMap(t, effective);
             m.put("stock", stockMap.getOrDefault(t.getId(), 0L));
+            // 平台卡型对代理只读：不能改、不能启停
+            m.put("readonly", fallback);
             items.add(m);
         }
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("items", items);
+        out.put("platform_fallback", fallback);
         return out;
     }
 
     /** 新增类型（代理商自建） */
     public Map<String, Object> create(Long agentId, String name, String prefix,
-                                      Integer durationDays, java.math.BigDecimal pointsPerDay,
+                                      Integer durationDays, Integer durationHours,
+                                      java.math.BigDecimal pointsPerDay,
                                       java.math.BigDecimal unitPrice, String remark,
                                       boolean enabled) {
         if (name == null || name.isBlank()) {
@@ -80,7 +103,20 @@ public class CardTypeService {
             throw new BusinessException("前缀不能为空");
         }
         if (durationDays == null || durationDays < 0) {
-            throw new BusinessException("有效期天数不能为负（0 表示永久有效）");
+            throw new BusinessException("有效期天数不能为负（0 表示不按天计）");
+        }
+        if (durationHours != null && durationHours < 0) {
+            throw new BusinessException("有效期小时数不能为负");
+        }
+        long totalHours = durationDays * 24L + (durationHours == null ? 0 : durationHours);
+        if (totalHours <= 0) {
+            throw new BusinessException("有效期必须大于 0");
+        }
+        if (pointsPerDay != null && pointsPerDay.compareTo(java.math.BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("每小时点数必须大于 0");
+        }
+        if (unitPrice != null && unitPrice.compareTo(java.math.BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("单价必须大于 0");
         }
         String cleanPrefix = prefix.trim().toUpperCase();
         if (!cleanPrefix.matches("[A-Z0-9]{1,8}")) {
@@ -98,6 +134,7 @@ public class CardTypeService {
         t.setName(name.trim());
         t.setPrefix(cleanPrefix);
         t.setDurationDays(durationDays);
+        t.setDurationHours(durationHours == null ? 0 : durationHours);
         t.setPointsPerDay(pointsPerDay == null ? java.math.BigDecimal.ONE : pointsPerDay);
         t.setUnitPrice(unitPrice == null ? new java.math.BigDecimal("1.40") : unitPrice);
         t.setOriginalPrice(new java.math.BigDecimal("2.00"));
@@ -110,7 +147,7 @@ public class CardTypeService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         out.put("id", t.getId());
-        out.put("item", toMap(t));
+        out.put("item", toMap(t, effectiveUnitPrice(agentId)));
         return out;
     }
 
@@ -135,7 +172,8 @@ public class CardTypeService {
 
     /** 修改类型（只能改自己创建的；平台公共类型不可改） */
     public Map<String, Object> update(Long agentId, Long id, String name, String prefix,
-                                      Integer durationDays, java.math.BigDecimal pointsPerDay,
+                                      Integer durationDays, Integer durationHours,
+                                      java.math.BigDecimal pointsPerDay,
                                       java.math.BigDecimal unitPrice, String remark,
                                       Boolean enabled) {
         AgentCardType t = mapper.selectById(id);
@@ -149,7 +187,23 @@ public class CardTypeService {
             throw new BusinessException("类型名称不能为空");
         }
         if (durationDays != null && durationDays < 0) {
-            throw new BusinessException("有效期天数不能为负（0 表示永久有效）");
+            throw new BusinessException("有效期天数不能为负（0 表示不按天计）");
+        }
+        if (durationHours != null && durationHours < 0) {
+            throw new BusinessException("有效期小时数不能为负");
+        }
+        int nextDays = durationDays != null ? durationDays : (t.getDurationDays() == null ? 0 : t.getDurationDays());
+        int nextHours = durationHours != null ? durationHours : (t.getDurationHours() == null ? 0 : t.getDurationHours());
+        if (nextDays * 24L + nextHours <= 0) {
+            throw new BusinessException("有效期必须大于 0");
+        }
+        java.math.BigDecimal nextPoints = pointsPerDay != null ? pointsPerDay : t.getPointsPerDay();
+        if (nextPoints != null && nextPoints.compareTo(java.math.BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("每小时点数必须大于 0");
+        }
+        java.math.BigDecimal nextPrice = unitPrice != null ? unitPrice : t.getUnitPrice();
+        if (nextPrice != null && nextPrice.compareTo(java.math.BigDecimal.ZERO) <= 0) {
+            throw new BusinessException("单价必须大于 0");
         }
         // 前缀变更时校验唯一性（排除自己）
         if (prefix != null && !prefix.isBlank()) {
@@ -170,6 +224,9 @@ public class CardTypeService {
         if (durationDays != null) {
             t.setDurationDays(durationDays);
         }
+        if (durationHours != null) {
+            t.setDurationHours(durationHours);
+        }
         if (pointsPerDay != null) {
             t.setPointsPerDay(pointsPerDay);
         }
@@ -188,32 +245,34 @@ public class CardTypeService {
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         out.put("id", t.getId());
-        out.put("item", toMap(t));
+        out.put("item", toMap(t, effectiveUnitPrice(agentId)));
         return out;
     }
 
-    private Map<String, Object> toMap(AgentCardType t) {
+    private Map<String, Object> toMap(AgentCardType t, java.math.BigDecimal effectiveUnitPrice) {
         Map<String, Object> m = new LinkedHashMap<>();
-        java.math.BigDecimal days = java.math.BigDecimal.valueOf(t.getDurationDays());
+        int days = t.getDurationDays() == null ? 0 : t.getDurationDays();
+        int extraHours = t.getDurationHours() == null ? 0 : t.getDurationHours();
+        java.math.BigDecimal totalHours = java.math.BigDecimal.valueOf(days * 24L + extraHours);
+        java.math.BigDecimal unitPrice = effectiveUnitPrice != null ? effectiveUnitPrice : t.getUnitPrice();
         m.put("id", t.getId());
         m.put("agent_id", t.getAgentId());
         m.put("name", t.getName());
         m.put("prefix", t.getPrefix());
-        m.put("duration_days", t.getDurationDays());
+        m.put("duration_days", days);
+        m.put("duration_hours", extraHours);
+        m.put("total_hours", totalHours);
         m.put("points_per_day", t.getPointsPerDay());
-        // 点数额度按小时计价：1 点/小时 → 30 天 = 1 × 24 × 30 = 720 点
-        m.put("points_cost", t.getPointsPerDay()
-                .multiply(java.math.BigDecimal.valueOf(24))
-                .multiply(days)
+        // 点数额度按小时计价：每小时点数 × 总小时数
+        m.put("points_cost", t.getPointsPerDay().multiply(totalHours)
                 .setScale(2, java.math.RoundingMode.HALF_UP));
         m.put("points_per_hour", t.getPointsPerDay());
-        m.put("unit_price", t.getUnitPrice());
+        m.put("unit_price", unitPrice);
         m.put("original_price", t.getOriginalPrice());
-        // 整卡价按小时计价：天数 × 24 小时 × 每小时单价
-        java.math.BigDecimal hours = days.multiply(java.math.BigDecimal.valueOf(24));
-        m.put("price", t.getUnitPrice().multiply(hours)
+        // 整卡价按小时计价：总小时数 × 当前实际提卡单价
+        m.put("price", unitPrice.multiply(totalHours)
                 .setScale(2, java.math.RoundingMode.HALF_UP));
-        m.put("original_total", t.getOriginalPrice().multiply(hours)
+        m.put("original_total", t.getOriginalPrice().multiply(totalHours)
                 .setScale(2, java.math.RoundingMode.HALF_UP));
         m.put("enabled", t.getEnabled());
         m.put("sort_order", t.getSortOrder());

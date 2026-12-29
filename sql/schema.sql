@@ -178,7 +178,8 @@ CREATE TABLE `agent_card` (
   `status` varchar(16) NOT NULL DEFAULT 'unused' COMMENT '状态：unused 未激活 / activated 已激活 / expired 已过期 / disabled 已作废',
   `batch_id` varchar(48) NOT NULL DEFAULT '' COMMENT '生成批次号：batch_{16位十六进制}',
   `duration_days` int NOT NULL COMMENT '快照：生成时的有效期天数',
-  `unit_price` decimal(12,4) NOT NULL COMMENT '快照：生成时的单价（元/天）',
+  `duration_hours` int NOT NULL DEFAULT '0' COMMENT '快照：生成时的额外有效期小时数',
+  `unit_price` decimal(12,4) NOT NULL COMMENT '快照：生成时的单价（元/小时）',
   `points_cost` decimal(12,2) NOT NULL COMMENT '快照：生成时消耗的点数（天数×每天点数）',
   `activated_time` datetime DEFAULT NULL COMMENT '首次激活时间',
   `expire_time` datetime DEFAULT NULL COMMENT '到期时间 = 激活时间 + 有效期天数',
@@ -210,9 +211,10 @@ CREATE TABLE `agent_card_type` (
   `name` varchar(64) NOT NULL COMMENT '类型名称，例如「月卡-30天」',
   `prefix` varchar(8) NOT NULL COMMENT '卡密前缀，例如 NEP',
   `duration_days` int NOT NULL COMMENT '有效期天数',
-  `points_per_day` decimal(12,2) NOT NULL DEFAULT '1.00' COMMENT '每天消耗点数（决定单张卡密消耗的总点数）',
-  `unit_price` decimal(12,4) NOT NULL DEFAULT '1.4000' COMMENT '代理商单价（元/天）',
-  `original_price` decimal(12,4) NOT NULL DEFAULT '2.0000' COMMENT '平台基准单价（元/天），仅用于展示划线价',
+  `duration_hours` int NOT NULL DEFAULT '0' COMMENT '额外有效期小时数（支持纯小时卡种）',
+  `points_per_day` decimal(12,2) NOT NULL DEFAULT '1.00' COMMENT '每小时消耗点数（决定单张卡密消耗的总点数）',
+  `unit_price` decimal(12,4) NOT NULL DEFAULT '1.4000' COMMENT '代理商单价（元/小时）',
+  `original_price` decimal(12,4) NOT NULL DEFAULT '2.0000' COMMENT '平台基准单价（元/小时），仅用于展示划线价',
   `enabled` tinyint NOT NULL DEFAULT '1' COMMENT '是否启用：1 启用，0 停用',
   `sort_order` int NOT NULL DEFAULT '0' COMMENT '排序值，越小越靠前',
   `remark` varchar(255) DEFAULT NULL COMMENT '备注',
@@ -237,7 +239,8 @@ CREATE TABLE `agent_generate_batch` (
   `type_name` varchar(64) NOT NULL DEFAULT '' COMMENT '快照：类型名称',
   `cards` int NOT NULL COMMENT '本批张数',
   `days_each` int NOT NULL COMMENT '每张卡密的天数',
-  `unit_price` decimal(12,4) NOT NULL COMMENT '快照：单价（元/天）',
+  `hours_each` int NOT NULL DEFAULT '0' COMMENT '每张卡密的额外小时数',
+  `unit_price` decimal(12,4) NOT NULL COMMENT '快照：单价（元/小时）',
   `amount` decimal(12,2) NOT NULL COMMENT '本批总扣款（元）',
   `remark` varchar(255) DEFAULT NULL COMMENT '批次备注',
   `deleted` tinyint NOT NULL DEFAULT '0' COMMENT '删除标记：1 删除，0 正常',
@@ -432,6 +435,7 @@ CREATE TABLE `client_session` (
   `last_seen` datetime DEFAULT NULL COMMENT '最后心跳',
   `kicked` tinyint NOT NULL DEFAULT '0',
   `kick_reason` varchar(255) DEFAULT NULL,
+  `env_report_at` datetime(6) DEFAULT NULL,
   `create_time` datetime DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_session` (`session_id`),
@@ -638,6 +642,7 @@ INSERT INTO system_setting(k,v,label) VALUES('auth_trial_minutes','30','试用�
 INSERT INTO system_setting(k,v,label) VALUES('auth_login_guard_enabled','false','启用每小时登录频率封卡') ON DUPLICATE KEY UPDATE k=VALUES(k);
 
 INSERT INTO system_setting(k,v,label) VALUES('auth_login_guard_max_per_hour','10','每张卡滚动一小时最大登录次数（1-10000）') ON DUPLICATE KEY UPDATE k=VALUES(k);
+INSERT INTO system_setting(k,v,label) VALUES('security_client_hash_enforce','0','客户端发布包哈希校验') ON DUPLICATE KEY UPDATE k=VALUES(k);
 
 -- Durable manual card lock identity, independent of automatic login-frequency locks.
 CREATE TABLE IF NOT EXISTS client_manual_card_lock (
@@ -708,4 +713,51 @@ CREATE TABLE IF NOT EXISTS client_integrity_log (
   created_at DATETIME(6) NOT NULL,
   KEY idx_integrity_log_user (user_id, created_at),
   KEY idx_integrity_log_file (file_name, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS client_env_rule (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  match_type VARCHAR(24) NOT NULL,
+  pattern VARCHAR(128) NOT NULL,
+  label VARCHAR(128) NULL,
+  enabled TINYINT NOT NULL DEFAULT 1,
+  auto_delete TINYINT NOT NULL DEFAULT 0,
+  note VARCHAR(255) NULL,
+  created_at DATETIME(6) NOT NULL,
+  updated_at DATETIME(6) NOT NULL,
+  UNIQUE KEY uk_env_rule_type_pattern (match_type, pattern)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS client_env_report (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT NULL,
+  session_id VARCHAR(128) NULL,
+  username VARCHAR(64) NULL,
+  hwid VARCHAR(128) NULL,
+  ip VARCHAR(64) NULL,
+  items MEDIUMTEXT NULL,
+  items_sha CHAR(64) NULL,
+  hit_count INT NOT NULL DEFAULT 0,
+  exempt_hits INT NOT NULL DEFAULT 0,
+  banned TINYINT NOT NULL DEFAULT 0,
+  whitelisted TINYINT NOT NULL DEFAULT 0,
+  proof_ok TINYINT NOT NULL DEFAULT 1,
+  self_sha256 CHAR(64) NULL,
+  delete_receipt MEDIUMTEXT NULL,
+  created_at DATETIME(6) NOT NULL,
+  KEY idx_env_report_user (user_id, created_at),
+  KEY idx_env_report_hwid (hwid, created_at),
+  KEY idx_env_report_sha (user_id, hwid, items_sha, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS client_env_whitelist (
+  id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  hwid VARCHAR(128) NOT NULL,
+  rule_id BIGINT NULL,
+  rule_type VARCHAR(24) NOT NULL DEFAULT '',
+  rule_pattern VARCHAR(128) NOT NULL DEFAULT '',
+  note VARCHAR(255) NULL,
+  created_by VARCHAR(64) NULL,
+  created_at DATETIME(6) NOT NULL,
+  UNIQUE KEY uk_env_whitelist_scope (hwid, rule_type, rule_pattern)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

@@ -31,7 +31,9 @@ public class AgentCard {
     private String batchId;
     /** 快照：生成时的有效期天数 */
     private Integer durationDays;
-    /** 快照：生成时的单价（元/天） */
+    /** 快照：生成时的额外有效期小时数 */
+    private Integer durationHours;
+    /** 快照：生成时的单价（元/小时） */
     private BigDecimal unitPrice;
     /** 快照：生成时消耗的点数 */
     private BigDecimal pointsCost;
@@ -83,6 +85,14 @@ public class AgentCard {
     public void setBatchId(String batchId) { this.batchId = batchId; }
     public Integer getDurationDays() { return durationDays; }
     public void setDurationDays(Integer durationDays) { this.durationDays = durationDays; }
+    public Integer getDurationHours() { return durationHours; }
+    public void setDurationHours(Integer durationHours) { this.durationHours = durationHours; }
+    /** 总有效期（小时）= 天数×24 + 额外小时 */
+    public int totalHours() {
+        int d = durationDays == null ? 0 : durationDays;
+        int h = durationHours == null ? 0 : durationHours;
+        return d * 24 + h;
+    }
     public BigDecimal getUnitPrice() { return unitPrice; }
     public void setUnitPrice(BigDecimal unitPrice) { this.unitPrice = unitPrice; }
     public BigDecimal getPointsCost() { return pointsCost; }

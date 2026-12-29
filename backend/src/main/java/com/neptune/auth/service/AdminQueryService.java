@@ -88,8 +88,7 @@ public class AdminQueryService {
                         .or().eq(AgentCard::getStatus, "activated")
                         .le(AgentCard::getExpireTime, now));
             } else if ("activated".equals(status)) {
-                qw.eq(AgentCard::getStatus, "activated")
-                        .gt(AgentCard::getExpireTime, now.plusDays(3));
+                qw.in(AgentCard::getStatus, List.of("activated", "expired"));
             } else if ("disabled".equals(status)) {
                 qw.in(AgentCard::getStatus, List.of("disabled", "void"));
             } else {
@@ -122,28 +121,32 @@ public class AdminQueryService {
             }
             m.put("status", cardStatus);
             m.put("agent_id", c.getAgentId());
-            m.put("agent_name", agents.getOrDefault(c.getAgentId(), "#" + c.getAgentId()));
+            m.put("agent_name", agentLabel(agents, c.getAgentId()));
             m.put("type_name", types.getOrDefault(c.getCardTypeId(), "—"));
             m.put("batch_id", c.getBatchId());
             m.put("duration_days", c.getDurationDays());
+            m.put("duration_hours", c.getDurationHours());
             m.put("unit_price", c.getUnitPrice());
             m.put("machine_code", c.getMachineCode());
             m.put("redeemed_count", c.getRedeemedCount());
             m.put("user_id", c.getUserId());
             m.put("activated_time", c.getActivatedTime());
             m.put("expire_time", c.getExpireTime());
-            long remainDays;
+            BigDecimal remainHours;
             if (c.getActivatedTime() == null) {
-                remainDays = c.getDurationDays() == null ? 0 : Math.max(0, c.getDurationDays());
+                remainHours = BigDecimal.valueOf(c.totalHours());
             } else if (c.getExpireTime() != null) {
-                remainDays = Math.max(0, java.time.Duration.between(now, c.getExpireTime()).toDays());
+                long minutes = java.time.Duration.between(now, c.getExpireTime()).toMinutes();
+                remainHours = minutes <= 0 ? BigDecimal.ZERO
+                        : BigDecimal.valueOf(minutes).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
             } else {
-                remainDays = 0;
+                remainHours = BigDecimal.ZERO;
             }
+            long remainDays = remainHours.divide(BigDecimal.valueOf(24), 0, RoundingMode.DOWN).longValue();
             m.put("remain_days", remainDays);
+            m.put("remain_hours", remainHours);
             BigDecimal unitPrice = c.getUnitPrice() == null ? BigDecimal.ZERO : c.getUnitPrice();
-            m.put("residual_value", unitPrice.multiply(BigDecimal.valueOf(remainDays))
-                    .multiply(BigDecimal.valueOf(24)).setScale(2, RoundingMode.HALF_UP));
+            m.put("residual_value", unitPrice.multiply(remainHours).setScale(2, RoundingMode.HALF_UP));
             m.put("last_redeem_time", c.getLastRedeemTime());
             m.put("disabled_reason", c.getDisabledReason());
             m.put("disabled_by", c.getDisabledBy());
@@ -169,7 +172,15 @@ public class AdminQueryService {
     // ══ 卡密类型（平台级）════════════════════════════════════════
 
     public Map<String, Object> cardTypes(String keyword) {
+        return cardTypes(keyword, false);
+    }
+
+    /** platformOnly=true 时只返回平台自有卡型（agent_id=0），供管理端卡密类型页使用 */
+    public Map<String, Object> cardTypes(String keyword, boolean platformOnly) {
         LambdaQueryWrapper<AgentCardType> qw = new LambdaQueryWrapper<>();
+        if (platformOnly) {
+            qw.and(w -> w.eq(AgentCardType::getAgentId, 0L).or().isNull(AgentCardType::getAgentId));
+        }
         if (keyword != null && !keyword.isBlank()) {
             qw.and(w -> w.like(AgentCardType::getName, keyword.trim())
                     .or().like(AgentCardType::getPrefix, keyword.trim()));
@@ -196,6 +207,8 @@ public class AdminQueryService {
             m.put("name", t.getName());
             m.put("prefix", t.getPrefix());
             m.put("duration_days", t.getDurationDays());
+            m.put("duration_hours", t.getDurationHours());
+            m.put("total_hours", t.totalHours());
             m.put("points_per_day", t.getPointsPerDay());
             m.put("unit_price", t.getUnitPrice());
             m.put("original_price", t.getOriginalPrice());
@@ -205,10 +218,9 @@ public class AdminQueryService {
             m.put("stock", stockMap.getOrDefault(t.getId(), 0L));
             m.put("create_time", t.getCreateTime());
 
-            // 与代理端 CardTypeService.toMap 保持一致：整卡价 = 单价 × 天数 × 24 小时
-            if (t.getDurationDays() != null && t.getUnitPrice() != null) {
-                java.math.BigDecimal days = java.math.BigDecimal.valueOf(t.getDurationDays());
-                java.math.BigDecimal hours = days.multiply(java.math.BigDecimal.valueOf(24));
+            // 与代理端 CardTypeService.toMap 保持一致：整卡价 = 单价 × 总小时数
+            if (t.getUnitPrice() != null) {
+                java.math.BigDecimal hours = java.math.BigDecimal.valueOf(t.totalHours());
                 m.put("price", t.getUnitPrice().multiply(hours)
                         .setScale(2, java.math.RoundingMode.HALF_UP));
                 if (t.getOriginalPrice() != null) {
@@ -217,8 +229,7 @@ public class AdminQueryService {
                 }
                 if (t.getPointsPerDay() != null) {
                     m.put("points_cost", t.getPointsPerDay()
-                            .multiply(java.math.BigDecimal.valueOf(24))
-                            .multiply(days)
+                            .multiply(hours)
                             .setScale(2, java.math.RoundingMode.HALF_UP));
                 }
             }
@@ -241,6 +252,8 @@ public class AdminQueryService {
 
         IPage<AgentGenerateBatch> p = batchMapper.selectPage(new Page<>(page, pageSize), qw);
         Map<Long, String> agents = agentNames();
+        Map<Long, String> types = typeMapper.selectList(new LambdaQueryWrapper<>()).stream()
+                .collect(Collectors.toMap(AgentCardType::getId, AgentCardType::getName, (a, b) -> a, LinkedHashMap::new));
 
         List<Map<String, Object>> items = new ArrayList<>();
         for (AgentGenerateBatch b : p.getRecords()) {
@@ -248,10 +261,12 @@ public class AdminQueryService {
             m.put("id", b.getId());
             m.put("batch_id", b.getBatchId());
             m.put("agent_id", b.getAgentId());
-            m.put("agent_name", agents.getOrDefault(b.getAgentId(), "#" + b.getAgentId()));
+            m.put("agent_name", agentLabel(agents, b.getAgentId()));
             m.put("card_type_id", b.getCardTypeId());
+            m.put("card_type_name", types.getOrDefault(b.getCardTypeId(), ""));
             m.put("count", b.getCards());
             m.put("duration_days", b.getDaysEach());
+            m.put("hours_each", b.getHoursEach());
             m.put("unit_price", b.getUnitPrice());
             m.put("total_cost", b.getAmount());
             m.put("remark", b.getRemark());
@@ -362,7 +377,7 @@ public class AdminQueryService {
             m.put("last_redeem_time", c.getLastRedeemTime());
             m.put("expire_time", c.getExpireTime());
             m.put("status", c.getStatus());
-            m.put("agent_name", agents.getOrDefault(c.getAgentId(), "#" + c.getAgentId()));
+            m.put("agent_name", agentLabel(agents, c.getAgentId()));
             long mins = c.getExpireTime() == null ? 0
                     : java.time.Duration.between(now, c.getExpireTime()).toMinutes();
             m.put("remain_minutes", Math.max(0, mins));
@@ -377,6 +392,14 @@ public class AdminQueryService {
     }
 
     // ══ 工具 ═══════════════════════════════════════════════════════
+
+    /** 与作者端平台卡密约定一致：不存在代理记录的平台/作者端卡密显示为“平台” */
+    private static String agentLabel(Map<Long, String> agents, Long agentId) {
+        if (agentId == null || agentId == 0L) return "平台";
+        String name = agents.get(agentId);
+        if (name != null) return name;
+        return agentId == 1L ? "平台" : "#" + agentId;
+    }
 
     private static LocalDateTime parseTime(String s) {
         if (s == null || s.isBlank()) return null;

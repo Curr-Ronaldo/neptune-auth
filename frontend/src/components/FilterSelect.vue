@@ -166,5 +166,8 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onOutside))
 .filter-select.is-disabled .filter-select-trigger { cursor: not-allowed; }
 .filter-select-pop-enter-active, .filter-select-pop-leave-active { transition: opacity .12s ease, transform .12s ease; }
 .filter-select-pop-enter-from, .filter-select-pop-leave-to { opacity: 0; transform: translateY(-4px) scale(.99); }
+@media (max-width: 640px) {
+  .filter-select-menu { min-width: 0; max-width: calc(100vw - 24px); }
+}
 @media (prefers-reduced-motion: reduce) { .filter-select-pop-enter-active, .filter-select-pop-leave-active { transition: none; } }
 </style>

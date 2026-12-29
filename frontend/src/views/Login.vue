@@ -205,6 +205,7 @@ async function changeInitialPassword() {
 <style scoped>
 .login-page {
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -377,7 +378,7 @@ async function changeInitialPassword() {
 /* ── 窄屏：卡片铺满，去掉固定 400px ─────────────────────────── */
 @media (max-width: 480px) {
   .login-page {
-    padding: 0 var(--space-3);
+    padding: max(16px, env(safe-area-inset-top)) var(--space-3) max(16px, env(safe-area-inset-bottom));
   }
 
   .login-card {
@@ -403,9 +404,8 @@ async function changeInitialPassword() {
   }
 
   .footer {
-    left: var(--space-3);
-    right: var(--space-3);
-    bottom: var(--space-3);
+    position: static;
+    margin-top: 24px;
     font-size: 11px;
     gap: var(--space-2);
     flex-wrap: wrap;

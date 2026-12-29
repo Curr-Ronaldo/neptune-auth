@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DataPagination from '../../components/DataPagination.vue'
 import { alertDialog, confirmDialog } from '../../composables/useDialog'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { adminApi } from '../../api/admin'
@@ -34,7 +35,7 @@ interface TierRow {
 const items = ref<AgentRow[]>([])
 const total = ref(0)
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 const keyword = ref('')
 const statusFilter = ref<'all' | 'enabled' | 'disabled'>('all')
 const loading = ref(true)
@@ -105,11 +106,11 @@ function toggleDrop(mode: Exclude<DropMode, ''>, e: MouseEvent) {
   ddMode.value = mode
 }
 
-/** 下拉列表：新增用升序（低→高），改折扣用降序（高→低，最高档在最上面） */
+/** 下拉列表：新增用低→高（折扣从高到低），改折扣用高→低（最高档在最上面，折扣从低到高） */
 const sortedTiersAdvanced = computed(() =>
   ddMode.value === 'discount'
-    ? [...tiers.value].sort((a, b) => b.level - a.level)
-    : [...tiers.value].sort((a, b) => a.level - b.level)
+    ? [...tiers.value].sort((a, b) => Number(a.discount) - Number(b.discount))
+    : [...tiers.value].sort((a, b) => Number(b.discount) - Number(a.discount))
 )
 
 /** 下拉面板里某一项是否当前选中 */
@@ -175,12 +176,14 @@ function tierOf(a: AgentRow): TierRow | null {
   return hit || null
 }
 
-/** 下一档（累计充值还差多少能升） */
+/** 下一档（累计充值还差多少能升）：档位高低以折扣为准，折扣越低等级越高（L1 最高） */
 function nextTier(a: AgentRow): { level: number; name: string; need: number } | null {
   const cur = tierOf(a)
-  const curLevel = cur?.level ?? 0
-  const sorted = [...tiers.value].sort((x, y) => x.level - y.level)
-  const next = sorted.find((t) => t.level > curLevel)
+  if (!cur) return null
+  // 比当前档更高级的档位中，选折扣最接近的下一档（折扣降序取第一个低于当前折扣的）
+  const next = [...tiers.value]
+    .filter((t) => Number(t.discount) < Number(cur.discount) - 0.0001)
+    .sort((x, y) => Number(y.discount) - Number(x.discount))[0]
   if (!next) return null
   const have = Number(a.total_recharge || 0)
   const need = Math.max(0, Number(next.threshold) - have)
@@ -230,6 +233,18 @@ async function load(showLoading = true) {
   }
 }
 
+function goPage(p: number) {
+  if (p < 1 || p > Math.max(1, Math.ceil(total.value / pageSize.value))) return
+  page.value = p
+  load(false)
+}
+
+function setPageSize(n: number) {
+  pageSize.value = n
+  page.value = 1
+  load()
+}
+
 async function loadMeta() {
   try {
     const p = await adminApi.get<any>('/pricing')
@@ -248,7 +263,15 @@ async function openDetail(a: AgentRow) {
   detailLoading.value = true
   showDetail.value = true
   try {
-    detail.value = await adminApi.get<any>(`/agents/${a.id}/detail`)
+    const [currentDetail, pricing] = await Promise.all([
+      adminApi.get<any>(`/agents/${a.id}/detail`),
+      adminApi.get<any>('/pricing'),
+    ])
+    if (!showDetail.value || detailTarget.value?.id !== a.id) return
+    basePrice.value = Number(pricing.base_price || 0)
+    const row = items.value.find((item) => item.id === a.id)
+    if (row) row.discount = Number(currentDetail.account.discount)
+    detail.value = currentDetail
   } catch (e: any) {
     detailError.value = e?.message || '读取详情失败'
   } finally {
@@ -270,7 +293,7 @@ function search() {
 
 /* ══ 新增 ══ */
 function openCreate() {
-  const lowest = [...tiers.value].sort((a, b) => a.level - b.level)[0]
+  const lowest = [...tiers.value].sort((a, b) => Number(b.discount) - Number(a.discount))[0]
   createForm.value = {
     username: '',
     password: randomPwd(),
@@ -490,10 +513,10 @@ onBeforeUnmount(() => {
     <!-- 页头 -->
     <header class="ax-hero a-rise">
       <div class="ax-hero-main">
-        <div>
-          <div class="ax-eyebrow">SUPER ADMIN · AGENT NETWORK</div>
-          <h1 class="ax-title">代理列表</h1>
-          <p class="ax-desc">管理总代理账号、等级折扣、余额与权限；所有总代理直接归属超级管理员。</p>
+        <div class="hero-copy">
+          <div class="hero-eyebrow"><span class="hero-pulse"></span> SUPER ADMIN · AGENT NETWORK</div>
+          <h1 class="a-title">代理列表</h1>
+          <p class="hero-sub">管理总代理账号、等级折扣、余额与权限；所有总代理直接归属超级管理员。</p>
           <div class="ax-hero-meta">
             <span class="ax-chip"><i class="is-green"></i>共 {{ total }} 个总代理</span>
             <span class="ax-chip"><i></i>基准单价 {{ price(basePrice) }}/小时</span>
@@ -730,14 +753,14 @@ onBeforeUnmount(() => {
         </table>
       </div>
 
-      <div v-if="total > pageSize" class="pager">
-        <span class="pager-info">共 {{ total }} 条</span>
-        <div class="pager-btns">
-          <button class="pager-btn" :disabled="page === 1" @click="page--; load(false)">‹</button>
-          <span class="pager-current">{{ page }}</span>
-          <button class="pager-btn" :disabled="page * pageSize >= total" @click="page++; load(false)">›</button>
-        </div>
-      </div>
+      <DataPagination
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        @update:page="goPage"
+        @update:page-size="setPageSize"
+      />
+
     </section>
 
     <!-- ══ 新增总代理 ══ -->
@@ -980,7 +1003,7 @@ onBeforeUnmount(() => {
 
     <!-- ══ 代理详情 ══ -->
     <Transition name="fade">
-      <div v-if="showDetail" class="modal-mask create-agent-mask detail-mask" @click.self="closeDetail">
+      <div v-if="showDetail" class="modal-mask create-agent-mask detail-mask">
         <section class="modal detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-modal-title">
           <header class="create-agent-head operation-head">
             <div class="create-agent-heading">
@@ -995,7 +1018,9 @@ onBeforeUnmount(() => {
             <div v-else-if="detailError" class="detail-state is-error">{{ detailError }}</div>
             <template v-else-if="detail">
               <section class="detail-summary">
-                <div><span>提卡价</span><strong>{{ money(detail.account.unit_price) }}<small>/小时</small></strong></div>
+                <div><span>提卡价</span><strong>{{ price(payPrice(detail.account.discount)) }}<small>/小时</small></strong></div>
+                <div><span>日卡（24 小时）</span><strong>{{ price(payPrice(detail.account.discount) * 24) }}</strong></div>
+                <div><span>月卡（30 天）</span><strong>{{ money(payPrice(detail.account.discount) * 720) }}</strong></div>
                 <div><span>账户余额</span><strong>{{ money(detail.account.balance) }}</strong></div>
                 <div><span>单批上限</span><strong>{{ detail.account.max_batch || 500 }}<small>张</small></strong></div>
                 <div><span>直接下级</span><strong>{{ detail.account.direct_children }}<small>位</small></strong></div>
@@ -1004,6 +1029,7 @@ onBeforeUnmount(() => {
               </section>
 
               <div class="detail-chips">
+                <span class="chip chip-neutral">{{ discountText(detail.account.discount) }}</span>
                 <span v-if="detail.account.enabled === 1" class="chip chip-success">启用中</span>
                 <span v-else class="chip chip-neutral">已停用</span>
                 <span v-if="detail.account.login_frozen" class="chip chip-danger">登录冻结</span>
@@ -1240,8 +1266,8 @@ onBeforeUnmount(() => {
   max-width: 118px;
   padding: 1px 8px;
   border-radius: var(--radius-pill);
-  background: #eef4ff;
-  color: #1d4ed8;
+  background: var(--surface-tint-info);
+  color: var(--info-text);
   font-size: var(--fs-small);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1584,8 +1610,8 @@ select.input { cursor: pointer; }
 .create-agent-input { height: 39px; border-radius: 9px; font-size: 12px; }
 .create-agent-input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent); }
 .create-agent-field .field-hint { min-height: 14px; font-size: 10px; line-height: 1.4; }
-.create-hint-ok { color: #16845b; }
-.create-hint-error { color: #b54747; }
+.create-hint-ok { color: var(--success-text); }
+.create-hint-error { color: var(--danger-text); }
 .create-password-line { gap: 4px; height: 40px; border-radius: 9px; }
 .create-password-line:focus-within { border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent); }
 .create-password-line .input { min-width: 50px; font-size: 12px; }
@@ -1623,7 +1649,7 @@ select.input { cursor: pointer; }
 .create-agent-success { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,.85fr); gap: 14px; padding: 21px 25px 18px; }
 .create-success-credentials, .create-success-price { padding: 15px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-container); }
 .create-success-credentials .section-heading { display: flex; align-items: center; gap: 10px; margin: 0 0 13px; }
-.create-success-credentials .section-index { display: grid; width: 27px; height: 27px; place-items: center; border-radius: 8px; background: color-mix(in srgb, #16845b 10%, transparent); color: #16845b; font-size: 14px; }
+.create-success-credentials .section-index { display: grid; width: 27px; height: 27px; place-items: center; border-radius: 8px; background: color-mix(in srgb, var(--success-text) 10%, transparent); color: var(--success-text); font-size: 14px; }
 .create-success-credentials h4, .create-success-price h4 { margin: 0; color: var(--text-primary); font-size: 13px; }
 .create-success-credentials .section-heading p { margin: 3px 0 0; color: var(--text-tertiary); font-size: 10px; }
 .success-credential-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border-subtle); }
@@ -1638,7 +1664,7 @@ select.input { cursor: pointer; }
 .create-success-price p { margin: 7px 0 0; color: var(--text-secondary); font-size: 10px; }
 @media (max-width: 720px) {
   .create-agent-mask { place-items: start center; padding: 12px; }
-  .create-agent-modal { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); }
+  .create-agent-modal { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
   .create-agent-head { padding: 17px; }
   .create-agent-grid { grid-template-columns: 1fr; gap: 18px; padding: 18px 17px; }
   .create-tier-section { padding: 17px 0 0; border-top: 1px solid var(--border-subtle); border-left: 0; }
@@ -1703,7 +1729,7 @@ select.input { cursor: pointer; }
 
 @media (max-width: 720px) {
   .operation-mask { place-items: start center; padding: 12px; }
-  .operation-modal { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); }
+  .operation-modal { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
   .operation-head { padding: 17px; }
   .operation-body { padding: 15px 17px 17px; }
   .operation-foot { padding: 12px 17px 15px; }
@@ -1715,8 +1741,8 @@ select.input { cursor: pointer; }
 .detail-modal { width: min(900px, calc(100vw - 32px)); max-width: 900px; max-height: calc(100vh - 40px); overflow: auto; border-radius: 18px; border-color: color-mix(in srgb, var(--border) 72%, transparent); box-shadow: 0 28px 90px rgba(15, 23, 42, .25); }
 .detail-body { display: grid; gap: 14px; padding: 18px 25px; }
 .detail-state { padding: 34px 0; color: var(--text-tertiary); text-align: center; font-size: var(--fs-caption); }
-.detail-state.is-error { color: #b54747; }
-.detail-summary { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.detail-state.is-error { color: var(--danger-text); }
+.detail-summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .detail-summary > div { display: grid; gap: 5px; padding: 11px 12px; border: 1px solid var(--border-subtle); border-radius: 11px; background: var(--bg-layout); }
 .detail-summary span { color: var(--text-tertiary); font-size: 10px; }
 .detail-summary strong { color: var(--text-primary); font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -1743,13 +1769,13 @@ select.input { cursor: pointer; }
 .detail-table tr:last-child td { border-bottom: 0; }
 .detail-code { max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono, monospace); color: var(--accent-blue); }
 .detail-empty { padding: 18px 8px; color: var(--text-tertiary); text-align: center; }
-.detail-up { color: #16845b; font-weight: 600; }
+.detail-up { color: var(--success-text); font-weight: 600; }
 .detail-down { color: var(--text-primary); font-weight: 600; }
 .detail-remark { max-width: 220px; color: var(--text-tertiary); overflow-wrap: anywhere; }
 
 @media (max-width: 720px) {
   .detail-mask { place-items: start center; padding: 12px; }
-  .detail-modal { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); }
+  .detail-modal { width: min(560px, calc(100vw - 24px)); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); }
   .detail-body { padding: 15px 17px; }
   .detail-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .detail-grid { grid-template-columns: 1fr; }

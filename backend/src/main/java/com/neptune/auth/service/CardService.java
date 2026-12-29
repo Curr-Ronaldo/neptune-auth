@@ -102,8 +102,7 @@ public class CardService {
      */
     private static BigDecimal hoursLeft(AgentCard c, LocalDateTime now) {
         if (c.getActivatedTime() == null) {
-            int days = c.getDurationDays() == null ? 0 : c.getDurationDays();
-            return BigDecimal.valueOf(days).multiply(BigDecimal.valueOf(24));
+            return BigDecimal.valueOf(c.totalHours());
         }
         if (c.getExpireTime() == null) {
             return BigDecimal.ZERO;
@@ -119,7 +118,7 @@ public class CardService {
     // ── 工具 ────────────────────────────────────────────────────────────────
 
     /** 解析代理当前实际计费单价：总代理按折扣结算，下级使用上级设定的单价。 */
-    private static BigDecimal billingUnitPrice(Agent agent) {
+    public static BigDecimal billingUnitPrice(Agent agent) {
         BigDecimal unitPrice = agent.getUnitPrice() == null ? BigDecimal.ZERO : agent.getUnitPrice();
         if (agent.getUsername() != null && "admin".equalsIgnoreCase(agent.getUsername())) {
             return unitPrice;
@@ -144,7 +143,8 @@ public class CardService {
         Long parentId = child.getParentId();
         int guard = 0;
         while (parentId != null && guard++ < 16) {
-            Agent parent = agentMapper.selectById(parentId);
+            Agent parent = agentMapper.selectOne(new LambdaQueryWrapper<Agent>()
+                    .eq(Agent::getId, parentId).last("FOR UPDATE"));
             if (parent == null) {
                 break;
             }
@@ -204,20 +204,39 @@ public class CardService {
         return generate(agentId, typeId, count, remark, false);
     }
 
+    /** 作者端（平台）卡密的归属代理 ID，沿用注册赠送卡密的约定 */
+    private static final long PLATFORM_AGENT_ID = 1L;
+
+    /** 作者端生成平台卡密：只允许平台卡种，不扣任何代理余额 */
+    @Transactional(rollbackFor = Exception.class)
+    public Map<String, Object> generatePlatform(Long typeId, int count, String remark) {
+        return generateInternal(PLATFORM_AGENT_ID, typeId, count, remark, true, true);
+    }
+
     /**
      * @param unbilled true = 作者端（超级管理员）生成：不校验余额、不扣款、不记扣费流水
      */
     @Transactional(rollbackFor = Exception.class)
     public Map<String, Object> generate(Long agentId, Long typeId, int count, String remark, boolean unbilled) {
+        return generateInternal(agentId, typeId, count, remark, unbilled, false);
+    }
+
+    private Map<String, Object> generateInternal(Long agentId, Long typeId, int count, String remark,
+                                                 boolean unbilled, boolean platform) {
         if (count <= 0) {
             throw new BusinessException("生成张数必须大于 0");
         }
 
-        Agent agent = agentMapper.selectById(agentId);
-        if (agent == null || agent.getEnabled() == null || agent.getEnabled() != 1) {
-            throw new BusinessException("代理商不存在或已停用");
+        Agent agent = null;
+        int maxBatch = 500;
+        if (!platform) {
+            agent = agentMapper.selectOne(new LambdaQueryWrapper<Agent>()
+                    .eq(Agent::getId, agentId).last("FOR UPDATE"));
+            if (agent == null || agent.getEnabled() == null || agent.getEnabled() != 1) {
+                throw new BusinessException("代理商不存在或已停用");
+            }
+            maxBatch = agent.getMaxBatch() == null ? 500 : agent.getMaxBatch();
         }
-        int maxBatch = agent.getMaxBatch() == null ? 500 : agent.getMaxBatch();
         if (count > maxBatch) {
             throw new BusinessException("单批次最多 " + maxBatch + " 张");
         }
@@ -226,21 +245,37 @@ public class CardService {
         if (type == null || type.getEnabled() == null || type.getEnabled() != 1) {
             throw new BusinessException("卡密类型不存在或已停用");
         }
-        // 归属校验：平台公共类型（agentId=0）所有代理商可用，否则只能用自己的
-        // 作者端生成不受此限（超级管理员可以用任何卡种）
-        if (!unbilled && type.getAgentId() != null && type.getAgentId() != 0
+        if (platform) {
+            if (type.getAgentId() != null && type.getAgentId() != 0) {
+                throw new BusinessException("只能使用平台卡密类型");
+            }
+        } else if (type.getAgentId() != null && type.getAgentId() != 0
                 && !type.getAgentId().equals(agentId)) {
+            // 归属校验：平台公共类型（agentId=0）所有代理商可用，否则只能用自己的；
+            // 作者端代生成（unbilled）同样受此限制，不能越权使用其他代理的卡种
             throw new BusinessException("无权使用该卡密类型");
         }
 
+        Long ownerAgentId = platform ? PLATFORM_AGENT_ID : agentId;
+        String operator = platform ? "admin" : "agent:" + agent.getUsername();
+
         // 提卡价：总代理按基准价×等级折扣结算，分代理按上级设定价结算
-        BigDecimal unitPrice = agent.getUnitPrice() != null
-                ? billingUnitPrice(agent) : type.getUnitPrice();
-        int days = type.getDurationDays();
+        BigDecimal unitPrice = platform
+                ? type.getUnitPrice()
+                : (agent.getUnitPrice() != null ? billingUnitPrice(agent) : type.getUnitPrice());
+        int days = type.getDurationDays() == null ? 0 : type.getDurationDays();
+        int extraHours = type.getDurationHours() == null ? 0 : type.getDurationHours();
+        long totalHours = days * 24L + extraHours;
+        if (totalHours <= 0) {
+            throw new BusinessException("卡密有效期必须大于 0");
+        }
+        if (!platform && (unitPrice == null || unitPrice.compareTo(BigDecimal.ZERO) <= 0)) {
+            throw new BusinessException("计费单价异常，无法生成卡密");
+        }
         BigDecimal pointsPerHour = type.getPointsPerDay() == null ? BigDecimal.ONE : type.getPointsPerDay();
 
-        // 统一按小时计价：天数 → 小时
-        BigDecimal hours = BigDecimal.valueOf(days).multiply(BigDecimal.valueOf(24));
+        // 统一按小时计价：总有效期小时数
+        BigDecimal hours = BigDecimal.valueOf(totalHours);
         BigDecimal perCardAmount = unitPrice.multiply(hours)
                 .setScale(2, RoundingMode.HALF_UP);
         BigDecimal totalAmount = perCardAmount.multiply(BigDecimal.valueOf(count))
@@ -248,7 +283,8 @@ public class CardService {
         BigDecimal perCardPoints = pointsPerHour.multiply(hours)
                 .setScale(2, RoundingMode.HALF_UP);
 
-        BigDecimal balanceAfter = agent.getBalance() == null ? BigDecimal.ZERO : agent.getBalance();
+        BigDecimal balanceAfter = platform || agent.getBalance() == null
+                ? BigDecimal.ZERO : agent.getBalance();
         if (!unbilled) {
             if (balanceAfter.compareTo(totalAmount) < 0) {
                 throw new BusinessException("余额不足：需要 ¥" + totalAmount + "，当前 ¥" + balanceAfter);
@@ -264,15 +300,16 @@ public class CardService {
         String batchId = "batch_" + randomHex(8).toLowerCase(Locale.ROOT);
         AgentGenerateBatch batch = new AgentGenerateBatch();
         batch.setBatchId(batchId);
-        batch.setAgentId(agentId);
+        batch.setAgentId(ownerAgentId);
         batch.setCardTypeId(typeId);
         batch.setTypeName(type.getName());
         batch.setCards(count);
         batch.setDaysEach(days);
+        batch.setHoursEach(extraHours);
         batch.setUnitPrice(unitPrice);
         batch.setAmount(totalAmount);
         batch.setRemark(remark == null || remark.isBlank() ? null : remark.trim());
-        batch.setCreateBy("agent:" + agent.getUsername());
+        batch.setCreateBy(operator);
         batchMapper.insert(batch);
 
         // 3. 卡密
@@ -282,16 +319,17 @@ public class CardService {
             String code = type.getPrefix() + "-" + randomHex(16);
             AgentCard card = new AgentCard();
             card.setCardTypeId(typeId);
-            card.setAgentId(agentId);
+            card.setAgentId(ownerAgentId);
             card.setCode(code);
             card.setStatus("unused");
             card.setBatchId(batchId);
             card.setDurationDays(days);
+            card.setDurationHours(extraHours);
             card.setUnitPrice(unitPrice);
             card.setPointsCost(perCardPoints);
             card.setMachineCode("");
             card.setRedeemedCount(0);
-            card.setCreateBy("agent:" + agent.getUsername());
+            card.setCreateBy(operator);
             card.setCreateTime(now);
             cardMapper.insert(card);
             codes.add(code);
@@ -300,30 +338,35 @@ public class CardService {
         // 4. 流水
         // 上级分账：下级生成卡时，把「下级单价 − 上级单价」的差额回流给每一级上级
         // 例：平台 0.5 → 总代理 0.5 → 分代理 0.7，分代理生成 1 小时卡：分代理扣 0.7，总代理得 0.2，平台净得 0.5
-        shareToAncestors(agent, unitPrice, hours, BigDecimal.valueOf(count), now);
+        // 作者端代生成（unbilled）不扣任何人余额，也不能给上级分账
+        if (!platform && !unbilled) {
+            shareToAncestors(agent, unitPrice, hours, BigDecimal.valueOf(count), now);
+        }
 
         if (!unbilled) {
             AgentLedger ledger = new AgentLedger();
-            ledger.setAgentId(agentId);
+            ledger.setAgentId(ownerAgentId);
             ledger.setAmount(totalAmount.negate());
             ledger.setBalanceAfter(balanceAfter);
             ledger.setBizType("generate");
             ledger.setUnitPrice(unitPrice);
             ledger.setRef(batchId);
             ledger.setRemark("生成 " + count + " 张「" + type.getName() + "」");
-            ledger.setOperator("agent:" + agent.getUsername());
+            ledger.setOperator(operator);
             ledgerMapper.insert(ledger);
         }
 
         logService.write(unbilled ? "admin" : "agent", "generate", "info",
                 "生成 " + count + " 张「" + type.getName() + "」"
                         + (unbilled ? "（作者端生成，不扣代理余额）" : "，扣款 ¥" + totalAmount),
-                unbilled ? "admin" : "agent:" + agent.getUsername(), "");
+                unbilled ? "admin" : operator, "");
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("batch_id", batchId);
         result.put("cards", count);
         result.put("days_each", days);
+        result.put("hours_each", extraHours);
+        result.put("total_hours", totalHours);
         result.put("unit_price", unitPrice);
         result.put("amount", totalAmount);
         result.put("unbilled", unbilled);
@@ -383,6 +426,7 @@ public class CardService {
             m.put("batch_id", b.getBatchId());
             m.put("cards", b.getCards());
             m.put("days_each", b.getDaysEach());
+            m.put("hours_each", b.getHoursEach());
             m.put("amount", b.getAmount());
             m.put("unit_price", b.getUnitPrice());
             m.put("card_type_id", b.getCardTypeId());
@@ -532,7 +576,7 @@ public class CardService {
             m.put("id", c.getId());
             m.put("code", c.getCode());
             m.put("agent_id", c.getAgentId());
-            m.put("agent_name", agentNames.getOrDefault(c.getAgentId(), "#" + c.getAgentId()));
+            m.put("agent_name", platformLabel(agentNames, c.getAgentId()));
             m.put("can_unlock", allowUnlock && loginGuard.canUnlock(agentId, c));
             m.put("can_disable", allowDisable && !Integer.valueOf(1).equals(c.getLoginGuardLocked())
                     && !"disabled".equals(c.getStatus()) && !"void".equals(c.getStatus())
@@ -542,6 +586,7 @@ public class CardService {
             m.put("status", effectiveStatus(c, now));
             m.put("batch_id", c.getBatchId());
             m.put("duration_days", c.getDurationDays());
+            m.put("duration_hours", c.getDurationHours());
             m.put("unit_price", c.getUnitPrice());
             m.put("points_cost", c.getPointsCost());
             m.put("machine_code", c.getMachineCode());
@@ -558,23 +603,24 @@ public class CardService {
             m.put("login_guard_by", c.getLoginGuardBy());
             m.put("created_at", c.getCreateTime());
 
-            // 剩余天数与剩余价值（前端进度条 / 退款估算用）
-            long remainDays;
+            // 剩余时长与剩余价值（前端进度条 / 退款估算用）
+            BigDecimal remainHours;
             if (c.getActivatedTime() == null) {
-                remainDays = c.getDurationDays() == null ? 0 : Math.max(0, c.getDurationDays());
+                remainHours = BigDecimal.valueOf(c.totalHours());
             } else if (c.getExpireTime() != null) {
-                remainDays = java.time.Duration.between(now, c.getExpireTime()).toDays();
-                if (remainDays < 0) remainDays = 0;
+                long minutes = java.time.Duration.between(now, c.getExpireTime()).toMinutes();
+                remainHours = minutes <= 0 ? BigDecimal.ZERO
+                        : BigDecimal.valueOf(minutes).divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
             } else {
-                remainDays = 0;
+                remainHours = BigDecimal.ZERO;
             }
+            long remainDays = remainHours.divide(BigDecimal.valueOf(24), 0, RoundingMode.DOWN).longValue();
             m.put("remain_days", remainDays);
-            // 剩余价值 = 剩余天数 × 24 小时 × 每小时单价（与按小时计价一致）
+            m.put("remain_hours", remainHours);
+            // 剩余价值 = 剩余小时数 × 每小时单价
             java.math.BigDecimal residual = c.getUnitPrice() == null
                     ? java.math.BigDecimal.ZERO
-                    : c.getUnitPrice()
-                        .multiply(java.math.BigDecimal.valueOf(remainDays))
-                        .multiply(java.math.BigDecimal.valueOf(24))
+                    : c.getUnitPrice().multiply(remainHours)
                         .setScale(2, java.math.RoundingMode.HALF_UP);
             m.put("residual_value", residual);
             items.add(m);
@@ -639,7 +685,8 @@ public class CardService {
             throw new BusinessException("单次最多处理 500 张");
         }
 
-        Agent agent = agentMapper.selectById(agentId);
+        Agent agent = agentMapper.selectOne(new LambdaQueryWrapper<Agent>()
+                .eq(Agent::getId, agentId).last("FOR UPDATE"));
         if (agent == null) {
             throw new BusinessException("代理商不存在", 404);
         }
@@ -805,5 +852,13 @@ public class CardService {
         out.put("resume_unit_price", resumeUnitPrice);
         out.put("balance", balanceAfter);
         return out;
+    }
+
+    /** 与作者端平台卡约定一致：不存在代理记录的平台卡（agent_id=1）统一显示为「平台」 */
+    private static String platformLabel(Map<Long, String> agents, Long agentId) {
+        if (agentId == null || agentId == 0L) return "平台";
+        String name = agents.get(agentId);
+        if (name != null) return name;
+        return agentId == PLATFORM_AGENT_ID ? "平台" : "#" + agentId;
     }
 }

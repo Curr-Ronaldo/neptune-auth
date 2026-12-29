@@ -28,7 +28,9 @@ public class AgentGenerateBatch {
     private Integer cards;
     /** 每张卡密的天数 */
     private Integer daysEach;
-    /** 快照：单价（元/天） */
+    /** 每张卡密的额外小时数 */
+    private Integer hoursEach;
+    /** 快照：单价（元/小时） */
     private BigDecimal unitPrice;
     /** 本批总扣款（元） */
     private BigDecimal amount;
@@ -59,6 +61,8 @@ public class AgentGenerateBatch {
     public void setCards(Integer cards) { this.cards = cards; }
     public Integer getDaysEach() { return daysEach; }
     public void setDaysEach(Integer daysEach) { this.daysEach = daysEach; }
+    public Integer getHoursEach() { return hoursEach; }
+    public void setHoursEach(Integer hoursEach) { this.hoursEach = hoursEach; }
     public BigDecimal getUnitPrice() { return unitPrice; }
     public void setUnitPrice(BigDecimal unitPrice) { this.unitPrice = unitPrice; }
     public BigDecimal getAmount() { return amount; }

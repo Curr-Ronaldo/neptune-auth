@@ -130,7 +130,7 @@ public class RedeemService {
             card.setStatus("activated");
             card.setMachineCode(machine);
             card.setActivatedTime(now);
-            card.setExpireTime(now.plusDays(card.getDurationDays()));
+            card.setExpireTime(now.plusHours(card.totalHours()));
             card.setRedeemedCount((card.getRedeemedCount() == null ? 0 : card.getRedeemedCount()) + 1);
             card.setLastRedeemTime(now);
             card.setUpdateBy("client");
@@ -188,14 +188,19 @@ public class RedeemService {
         m.put("card_code", card.getCode());
         m.put("type_name", typeName);
         m.put("duration_days", card.getDurationDays());
+        m.put("duration_hours", card.getDurationHours());
+        m.put("total_hours", card.totalHours());
         m.put("activated_at", card.getActivatedTime());
         m.put("expire_at", card.getExpireTime());
         long remainDays = 0;
+        long remainMinutes = 0;
         if (card.getExpireTime() != null) {
-            remainDays = java.time.Duration.between(now, card.getExpireTime()).toDays();
-            if (remainDays < 0) remainDays = 0;
+            remainMinutes = Math.max(0, java.time.Duration.between(now, card.getExpireTime()).toMinutes());
+            remainDays = remainMinutes / (24 * 60);
         }
         m.put("remain_days", remainDays);
+        m.put("remain_hours", java.math.BigDecimal.valueOf(remainMinutes)
+                .divide(java.math.BigDecimal.valueOf(60), 2, java.math.RoundingMode.HALF_UP));
         m.put("first_activation", firstActivation);
         m.put("machine_code", card.getMachineCode());
         return m;
@@ -232,14 +237,19 @@ public class RedeemService {
         m.put("type_name", type == null ? "" : type.getName());
         m.put("status", card.getStatus());
         m.put("duration_days", card.getDurationDays());
+        m.put("duration_hours", card.getDurationHours());
+        m.put("total_hours", card.totalHours());
         m.put("activated_at", card.getActivatedTime());
         m.put("expire_at", card.getExpireTime());
         long remain = 0;
+        long remainMinutes = 0;
         if (card.getExpireTime() != null) {
-            remain = java.time.Duration.between(now, card.getExpireTime()).toDays();
-            if (remain < 0) remain = 0;
+            remainMinutes = Math.max(0, java.time.Duration.between(now, card.getExpireTime()).toMinutes());
+            remain = remainMinutes / (24 * 60);
         }
         m.put("remain_days", remain);
+        m.put("remain_hours", java.math.BigDecimal.valueOf(remainMinutes)
+                .divide(java.math.BigDecimal.valueOf(60), 2, java.math.RoundingMode.HALF_UP));
         m.put("machine_code", card.getMachineCode());
         m.put("redeemed_count", card.getRedeemedCount());
         return m;

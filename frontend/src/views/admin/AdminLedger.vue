@@ -4,6 +4,7 @@ import { copyText } from '../../utils/clipboard'
 import { computed, onMounted, ref } from 'vue'
 import { adminApi } from '../../api/admin'
 import FilterSelect from '../../components/FilterSelect.vue'
+import DataPagination from '../../components/DataPagination.vue'
 
 interface LedgerRow {
   id: number
@@ -52,7 +53,7 @@ const mode = ref<'agents' | 'flow' | 'monthly'>('agents')
 const items = ref<LedgerRow[]>([])
 const total = ref(0)
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 const keyword = ref('')
 const agentFilter = ref<number>(0)
 const bizFilter = ref('')
@@ -76,18 +77,26 @@ const agentTotals = ref<any>({ charged: 0, spent: 0, refunded: 0, net: 0, balanc
 const agentLoading = ref(false)
 const agentPage = ref(1)
 const agentPageSize = ref(10)
-const showPageSize = ref(false)
 
 function setAgentPageSize(n: number) {
   agentPageSize.value = n
   agentPage.value = 1
-  showPageSize.value = false
 }
 function setFlowPageSize(n: number) {
   pageSize.value = n
   page.value = 1
-  showPageSize.value = false
   load()
+}
+
+function goPage(p: number) {
+  if (p < 1 || p > flowTotalPages.value) return
+  page.value = p
+  load(false)
+}
+
+function setAgentPage(n: number) {
+  if (n < 1 || n > agentTotalPages.value) return
+  agentPage.value = n
 }
 
 /** 代理对账：前端分页（代理数量有限，接口返回全量） */
@@ -562,9 +571,10 @@ onMounted(() => {
   <div class="admin-page lg-page">
     <!-- ══ 页头 ══ -->
     <header class="page-head a-rise">
-      <div class="head-main">
-        <h1 class="page-title">余额流水</h1>
-        <p class="page-desc">
+      <div class="head-main hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> SUPER ADMIN · BALANCE LEDGER</div>
+        <h1 class="a-title">余额流水</h1>
+        <p class="hero-sub">
           对账视角：我们发放给代理多少额度、代理消耗多少、各自还剩多少
           <span class="chip">{{ mode === 'monthly' ? '按自然月对账' : '统计区间：' + rangeLabel() }}</span>
           <span class="chip">{{ countLabel() }}</span>
@@ -749,56 +759,13 @@ onMounted(() => {
           </table>
         </div>
 
-        <div class="table-foot">
-          <span class="tf-info">共 {{ agentRows.length }} 个代理</span>
-          <div class="tf-right">
-            <div class="pager">
-              <button class="pg-btn" :disabled="agentPage === 1" title="上一页" @click="agentPage--">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                     stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="m15 18-6-6 6-6" />
-                </svg>
-              </button>
-              <span class="pg-current">{{ agentPage }}</span>
-              <button
-                class="pg-btn"
-                :disabled="agentPage >= agentTotalPages"
-                title="下一页"
-                @click="agentPage++"
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                     stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="m9 18 6-6-6-6" />
-                </svg>
-              </button>
-            </div>
-            <div class="page-size">
-              <button class="page-size-btn" @click.stop="showPageSize = !showPageSize">
-                {{ agentPageSize }} / page
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                     :style="{ transform: showPageSize ? 'rotate(180deg)' : 'none', transition: 'transform .16s ease' }">
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </button>
-              <div v-if="showPageSize" class="page-size-menu">
-                <button
-                  v-for="n in [10, 20, 50, 100]"
-                  :key="n"
-                  class="page-size-item"
-                  :class="{ active: agentPageSize === n }"
-                  @click="setAgentPageSize(n)"
-                >
-                  {{ n }} / page
-                  <svg v-if="agentPageSize === n" width="13" height="13" viewBox="0 0 24 24" fill="none"
-                       stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M20 6 9 17l-5-5" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <DataPagination
+          :total="agentRows.length"
+          :page="agentPage"
+          :page-size="agentPageSize"
+          @update:page="setAgentPage"
+          @update:page-size="setAgentPageSize"
+        />
       </div>
     </template>
 
@@ -962,56 +929,13 @@ onMounted(() => {
           </table>
         </div>
 
-        <div class="table-foot">
-          <span class="tf-info">共 {{ total }} 条记录</span>
-          <div class="tf-right">
-            <div class="pager">
-              <button class="pg-btn" :disabled="page === 1" title="上一页" @click="page--; load(false)">
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                     stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="m15 18-6-6 6-6" />
-                </svg>
-              </button>
-              <span class="pg-current">{{ page }}</span>
-              <button
-                class="pg-btn"
-                :disabled="page >= flowTotalPages"
-                title="下一页"
-                @click="page++; load(false)"
-              >
-                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                     stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="m9 18 6-6-6-6" />
-                </svg>
-              </button>
-            </div>
-            <div class="page-size">
-              <button class="page-size-btn" @click.stop="showPageSize = !showPageSize">
-                {{ pageSize }} / page
-                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                     stroke-width="2" stroke-linecap="round" stroke-linejoin="round"
-                     :style="{ transform: showPageSize ? 'rotate(180deg)' : 'none', transition: 'transform .16s ease' }">
-                  <path d="m6 9 6 6 6-6" />
-                </svg>
-              </button>
-              <div v-if="showPageSize" class="page-size-menu">
-                <button
-                  v-for="n in [10, 20, 50, 100]"
-                  :key="n"
-                  class="page-size-item"
-                  :class="{ active: pageSize === n }"
-                  @click="setFlowPageSize(n)"
-                >
-                  {{ n }} / page
-                  <svg v-if="pageSize === n" width="13" height="13" viewBox="0 0 24 24" fill="none"
-                       stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M20 6 9 17l-5-5" />
-                  </svg>
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <DataPagination
+          :total="total"
+          :page="page"
+          :page-size="pageSize"
+          @update:page="goPage"
+          @update:page-size="setFlowPageSize"
+        />
       </div>
     </template>
 
@@ -1224,18 +1148,18 @@ onMounted(() => {
   --fs-sm: 12px;
   --fs-2xs: 11px;
 
-  --lb-text: #1f1f1f;
-  --lb-text-2: #666666;
-  --lb-text-3: #8a8a8a;
-  --lb-text-4: #b0b0b0;
-  --lb-border: #e3e3e3;
-  --lb-border-2: #eeeeee;
-  --lb-fill: #0000001f;
-  --lb-fill-2: #0000000f;
-  --lb-fill-3: #00000008;
-  --lb-fill-4: #00000004;
-  --lb-bg: #ffffff;
-  --lb-bg-layout: #f8f8f8;
+  --lb-text: var(--text-primary);
+  --lb-text-2: var(--text-secondary);
+  --lb-text-3: var(--text-tertiary);
+  --lb-text-4: var(--text-tertiary);
+  --lb-border: var(--border);
+  --lb-border-2: var(--border-subtle);
+  --lb-fill: var(--fill-active);
+  --lb-fill-2: var(--fill-hover);
+  --lb-fill-3: var(--bg-hover);
+  --lb-fill-4: var(--bg-hover);
+  --lb-bg: var(--bg-container);
+  --lb-bg-layout: var(--bg-layout);
 
   --lb-radius: 8px;
   --lb-radius-sm: 6px;
@@ -1307,7 +1231,7 @@ onMounted(() => {
   gap: 2px;
   padding: 3px;
   border-radius: 10px;
-  background: #f4f4f5;
+  background: var(--surface-soft);
 }
 .mode-switch button {
   height: 28px;
@@ -1341,7 +1265,7 @@ onMounted(() => {
   cursor: pointer;
   transition: background var(--dur) var(--ease-standard), color var(--dur) var(--ease-standard);
 }
-.btn-line:hover { background: #fafafa; color: var(--lb-text); }
+.btn-line:hover { background: var(--fill-hover); color: var(--lb-text); }
 
 .btn-icon {
   display: grid;
@@ -1355,7 +1279,7 @@ onMounted(() => {
   cursor: pointer;
   transition: background var(--dur) var(--ease-standard), color var(--dur) var(--ease-standard);
 }
-.btn-icon:hover { background: #fafafa; color: var(--lb-text); }
+.btn-icon:hover { background: var(--fill-hover); color: var(--lb-text); }
 .btn-icon.is-spinning svg { animation: spin 0.6s linear; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -1382,12 +1306,12 @@ onMounted(() => {
 .stat-card {
   padding: 14px 16px 13px;
   border-radius: 12px;
-  border: 1px solid #ebebeb;
+  border: 1px solid var(--border-subtle);
   background: var(--lb-bg);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .stat-card:hover {
-  border-color: #c8e6d4;
+  border-color: var(--border-success);
   box-shadow: 0 1px 4px rgba(0, 134, 78, 0.06);
 }
 
@@ -1412,8 +1336,8 @@ onMounted(() => {
   display: inline-grid;
   place-items: center;
   border-radius: 50%;
-  border: 1px solid #d4d4d4;
-  color: #b0b0b0;
+  border: 1px solid var(--lb-border);
+  color: var(--lb-text-4);
   font-size: 9px;
   cursor: help;
   flex: none;
@@ -1431,7 +1355,7 @@ onMounted(() => {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
 }
-.sc-value.is-in { color: #00864e; }
+.sc-value.is-in { color: var(--success-text); }
 .sc-value.is-out { color: var(--lb-text); }
 
 .sc-foot {
@@ -1462,7 +1386,7 @@ onMounted(() => {
   color: var(--lb-text-3);
   transition: border-color 0.15s ease;
 }
-.fb-search:focus-within { border-color: #cccccc; color: var(--lb-text-2); }
+.fb-search:focus-within { border-color: var(--border-strong); color: var(--lb-text-2); }
 .fb-search input {
   flex: 1;
   min-width: 0;
@@ -1494,7 +1418,7 @@ onMounted(() => {
   height: 40px;
   padding: 3px;
   border-radius: 10px;
-  background: #f4f4f5;
+  background: var(--surface-soft);
 }
 .status-tab {
   height: 34px;
@@ -1529,8 +1453,8 @@ onMounted(() => {
   cursor: pointer;
   transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
-.more-btn:hover { background: #fafafa; color: var(--lb-text); }
-.more-btn.is-open { background: #f4f4f5; border-color: #e0e0e0; color: var(--lb-text); }
+.more-btn:hover { background: var(--fill-hover); color: var(--lb-text); }
+.more-btn.is-open { background: var(--surface-subtle); border-color: var(--border); color: var(--lb-text); }
 
 .more-panel {
   display: flex;
@@ -1538,7 +1462,7 @@ onMounted(() => {
   gap: 14px;
   padding: 12px 16px;
   margin-bottom: 10px;
-  background: #fafafa;
+  background: var(--bg-layout);
   border: 1px solid var(--lb-border-2);
   border-radius: 10px;
   flex-wrap: wrap;
@@ -1610,7 +1534,7 @@ onMounted(() => {
   gap: 2px;
   padding: 2px;
   border-radius: 8px;
-  background: #f4f4f5;
+  background: var(--surface-soft);
 }
 .range-switch button {
   height: 24px;
@@ -1641,7 +1565,7 @@ onMounted(() => {
 }
 .axis-text {
   font-size: 11px;
-  fill: #9a9a9a;
+  fill: var(--text-tertiary);
   font-family: "Geist Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
 }
 .chart-empty {
@@ -1660,7 +1584,7 @@ onMounted(() => {
   padding: 11px 13px 10px;
   border-radius: 10px;
   background: var(--lb-bg);
-  border: 1px solid #e8e8e8;
+  border: 1px solid var(--lb-border);
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.1), 0 2px 6px rgba(0, 0, 0, 0.05);
   pointer-events: none;
   animation: tip-in 0.12s ease-out;
@@ -1676,7 +1600,7 @@ onMounted(() => {
   color: var(--lb-text);
   font-family: "Geist Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
   padding-bottom: 8px;
-  border-bottom: 1px solid #f0f0f0;
+  border-bottom: 1px solid var(--lb-border-2);
 }
 
 .ct-body {
@@ -1709,14 +1633,14 @@ onMounted(() => {
   color: var(--lb-text);
   flex: none;
 }
-.ct-val.is-in { color: #00864e; }
+.ct-val.is-in { color: var(--success-text); }
 .ct-val.is-out { color: var(--lb-text); }
 
 .ct-foot {
   font-size: 11px;
   color: var(--lb-text-4);
   padding-top: 7px;
-  border-top: 1px solid #f0f0f0;
+  border-top: 1px solid var(--lb-border-2);
   font-family: "Geist Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;
 }
@@ -1766,8 +1690,8 @@ onMounted(() => {
   font-size: 13px;
   font-weight: 500;
   color: var(--lb-text-2);
-  background: #fafafa;
-  border-bottom: 1px solid #e8e8e8;
+  background: var(--bg-layout);
+  border-bottom: 1px solid var(--border-subtle);
   white-space: nowrap;
 }
 .lg-table thead th.col-op { text-align: right; padding-right: 18px; }
@@ -1775,7 +1699,7 @@ onMounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   padding: 12px 14px;
-  border-bottom: 1px solid #0000000a;
+  border-bottom: 1px solid var(--border-subtle);
   white-space: nowrap;
   vertical-align: middle;
   color: var(--lb-text);
@@ -1783,7 +1707,7 @@ onMounted(() => {
 }
 .lg-table tbody tr:last-child td { border-bottom: none; }
 .lg-table tbody tr { transition: background var(--dur) var(--ease-standard); }
-.lg-table tbody tr:hover { background: #00000008; }
+.lg-table tbody tr:hover { background: var(--surface-row-hover); }
 .lg-table tbody td.col-op { text-align: right; padding-right: 18px; }
 
 .date-line {
@@ -1805,12 +1729,12 @@ onMounted(() => {
   letter-spacing: 0;
 }
 .amount { font-size: 13px; font-weight: 600; }
-.amount.is-in { color: #00864e; }
+.amount.is-in { color: var(--success-text); }
 .amount.is-out { color: var(--lb-text); }
 .balance { font-size: 12.5px; color: var(--lb-text-2); }
 .unit { font-size: 12.5px; color: var(--lb-text-3); }
 .num { font-size: 12.5px; color: var(--lb-text); }
-.num.is-in { color: #00864e; }
+.num.is-in { color: var(--success-text); }
 .num.is-out { color: var(--lb-text); }
 .num.strong { font-weight: 600; }
 .num.muted { color: var(--lb-text-4); }
@@ -1862,19 +1786,19 @@ onMounted(() => {
   white-space: nowrap;
 }
 .badge.is-ok {
-  background: #f8fbf1;
-  box-shadow: inset 0 0 0 1px #d4eccc;
-  color: #00864e;
+  background: var(--surface-tint-success);
+  box-shadow: inset 0 0 0 1px var(--border-success);
+  color: var(--success-text);
 }
 .badge.is-info {
-  background: #f8f9ff;
-  box-shadow: inset 0 0 0 1px #d7e6ff;
-  color: #0060cc;
+  background: var(--surface-tint-info);
+  box-shadow: inset 0 0 0 1px var(--border-info);
+  color: var(--info-text);
 }
 .badge.is-warn {
-  background: #fff8f3;
-  box-shadow: inset 0 0 0 1px #ffe1b3;
-  color: #d78f00;
+  background: var(--surface-tint-warning);
+  box-shadow: inset 0 0 0 1px var(--border-warning);
+  color: var(--warning-text);
 }
 .badge.is-idle {
   background: var(--lb-fill-4);
@@ -1916,8 +1840,8 @@ onMounted(() => {
 .lg-table tfoot td {
   height: 46px;
   padding: 0 14px;
-  background: #fafafa;
-  border-top: 1px solid #e8e8e8;
+  background: var(--bg-layout);
+  border-top: 1px solid var(--border-subtle);
   font-size: 13px;
   font-weight: 600;
   color: var(--lb-text);
@@ -1941,7 +1865,7 @@ onMounted(() => {
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
-.month-chip:hover { background: #f4f4f5; border-color: #d8d8d8; }
+.month-chip:hover { background: var(--surface-soft); border-color: var(--border-strong); }
 
 .link-btn {
   display: inline-flex;
@@ -2034,14 +1958,14 @@ onMounted(() => {
   transition: background 0.12s ease, color 0.12s ease;
 }
 .pg-btn:hover:not(:disabled) {
-  background: #f2f2f3;
-  border-color: #cccccc;
-  color: #000;
+  background: var(--bg-layout);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
 }
 .pg-btn:disabled {
-  color: #7a7a7a;
-  border-color: #dcdcdc;
-  background: #f7f7f7;
+  color: var(--text-tertiary);
+  border-color: var(--border);
+  background: var(--bg-layout);
   cursor: not-allowed;
 }
 
@@ -2079,8 +2003,8 @@ onMounted(() => {
   transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 .page-size-btn:hover {
-  background: #fafafa;
-  border-color: #d6d6d6;
+  background: var(--fill-hover);
+  border-color: var(--border-strong);
   color: var(--lb-text);
 }
 
@@ -2094,7 +2018,7 @@ onMounted(() => {
   padding: 4px;
   border-radius: 8px;
   background: var(--lb-bg);
-  border: 1px solid #ececec;
+  border: 1px solid var(--lb-border-2);
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.09), 0 1px 4px rgba(0, 0, 0, 0.05);
 }
 
@@ -2112,12 +2036,12 @@ onMounted(() => {
   cursor: pointer;
   transition: background 0.1s ease, color 0.1s ease;
 }
-.page-size-item:hover { background: #f4f4f5; color: var(--lb-text); }
+.page-size-item:hover { background: var(--fill-hover); color: var(--lb-text); }
 .page-size-item.active {
   color: var(--lb-text);
   font-weight: 500;
 }
-.page-size-item.active svg { color: #00864e; flex: none; }
+.page-size-item.active svg { color: var(--success-text); flex: none; }
 
 @media (max-width: 1200px) {
   .lg-table { min-width: 1080px; }
@@ -2127,5 +2051,7 @@ onMounted(() => {
   .fb-search { flex: 1 1 100%; }
   .status-tabs { flex-wrap: wrap; height: auto; }
   .more-btn { width: 100%; justify-content: center; }
+  .mp-field { flex: 1 1 100%; max-width: 100%; }
+  .mp-filter-select { flex: 1 1 150px; width: auto; min-width: 0; max-width: 180px; }
 }
 </style>

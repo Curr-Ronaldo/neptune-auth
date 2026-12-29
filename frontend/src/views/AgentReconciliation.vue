@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, type LedgerReconciliation, type LedgerReconciliationRow, type LedgerScopeAgent } from '../api'
 import { toastError, toastSuccess } from '../composables/useToast'
+import { money } from '../utils/money'
 import TrendChart from '../components/charts/TrendChart.vue'
 
 const route = useRoute()
@@ -38,7 +39,6 @@ function currentMonth() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
 }
 
-const money = (v: number | undefined) => `¥${(Number(v) || 0).toFixed(2)}`
 const signed = (v: number | undefined) => {
   const n = Number(v) || 0
   return `${n >= 0 ? '+' : '-'}${money(Math.abs(n))}`
@@ -176,10 +176,10 @@ onMounted(async () => {
             <path d="M8 7h8M8 11h2M12 11h4M8 15h2M12 15h4" />
           </svg>
         </span>
-        <div>
-          <div class="eyebrow">AGENT RECONCILIATION</div>
-          <h1 class="page-title">代理对账</h1>
-          <p class="page-desc">总代理看整条线，下级队长看自己的子树；期初 + 本期入账 - 本期出账 = 期末。</p>
+        <div class="hero-copy">
+          <div class="hero-eyebrow"><span class="hero-pulse"></span> AGENT RECONCILIATION</div>
+          <h1 class="a-title">代理对账</h1>
+          <p class="hero-sub">总代理看整条线，下级队长看自己的子树；期初 + 本期入账 - 本期出账 = 期末。</p>
         </div>
       </div>
       <div class="head-actions">
@@ -529,6 +529,7 @@ onMounted(async () => {
 .filter-select {
   height: 34px;
   min-width: 150px;
+  max-width: 100%;
   padding: 0 28px 0 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-control);
@@ -714,7 +715,7 @@ onMounted(async () => {
 }
 
 .table th {
-  padding: 8px 8px;
+  padding: 8px;
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-tertiary);
   font-size: 11px;
@@ -878,6 +879,11 @@ onMounted(async () => {
   .toolbar-note {
     width: 100%;
     margin-left: 0;
+  }
+
+  .filter-select {
+    width: 180px;
+    max-width: 100%;
   }
 
   .section-head {

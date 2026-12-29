@@ -50,6 +50,9 @@ public class ClientAuthService {
     private final ClientAccessMapper access;
     private final ClientAccessSettings accessSettings;
     private final ClientLoginGuardService loginGuard;
+    private final ClientEnvGuardService envGuard;
+    private final ApiSignService signService;
+    private final ProfileLeaseService profileLease;
     private final com.neptune.auth.mapper.SystemSettingMapper settingMapper;
     private final com.neptune.auth.mapper.AgentCardTypeMapper cardTypeMapper;
     private final boolean trustEnabled;
@@ -70,6 +73,9 @@ public class ClientAuthService {
                              ClientAccessMapper access,
                              ClientAccessSettings accessSettings,
                              ClientLoginGuardService loginGuard,
+                             ClientEnvGuardService envGuard,
+                             ApiSignService signService,
+                             ProfileLeaseService profileLease,
                              com.neptune.auth.mapper.SystemSettingMapper settingMapper,
                              com.neptune.auth.mapper.AgentCardTypeMapper cardTypeMapper,
                              @Value("${neptune.auth.client-session-ttl-seconds:300}") long ttlSeconds,
@@ -86,6 +92,9 @@ public class ClientAuthService {
         this.access = access;
         this.accessSettings = accessSettings;
         this.loginGuard = loginGuard;
+        this.envGuard = envGuard;
+        this.signService = signService;
+        this.profileLease = profileLease;
         this.settingMapper = settingMapper;
         this.cardTypeMapper = cardTypeMapper;
         this.ttlSeconds = Math.max(60, ttlSeconds);
@@ -148,7 +157,10 @@ public class ClientAuthService {
                 AgentCardType gift = cardTypeMapper.selectById(giftType);
                 if (gift != null) {
                     int days = gift.getDurationDays() == null ? 0 : gift.getDurationDays();
+                    int hours = gift.getDurationHours() == null ? 0 : gift.getDurationHours();
                     out.put("gift_days", days);
+                    out.put("gift_hours", hours);
+                    out.put("gift_total_hours", gift.totalHours());
                     out.put("gift_type_name", gift.getName());
                 }
                 out.put("gift_expire_at", u.getExpireTime());
@@ -193,7 +205,10 @@ public class ClientAuthService {
         if (type == null || type.getEnabled() == null || type.getEnabled() != 1) return;
         LocalDateTime now = LocalDateTime.now();
         int days = type.getDurationDays() == null ? 0 : type.getDurationDays();
-        LocalDateTime expire = now.plusDays(Math.max(1, days));
+        int extraHours = type.getDurationHours() == null ? 0 : type.getDurationHours();
+        int totalHours = type.totalHours();
+        if (totalHours <= 0) totalHours = 24;
+        LocalDateTime expire = now.plusHours(totalHours);
 
         com.neptune.auth.domain.entity.AgentCard c = new com.neptune.auth.domain.entity.AgentCard();
         c.setCardTypeId(typeId);
@@ -203,6 +218,7 @@ public class ClientAuthService {
         c.setStatus("activated");
         c.setBatchId("REG-GIFT");
         c.setDurationDays(days);
+        c.setDurationHours(extraHours);
         c.setUnitPrice(type.getUnitPrice());
         c.setPointsCost(java.math.BigDecimal.ZERO);
         c.setActivatedTime(now);
@@ -218,9 +234,10 @@ public class ClientAuthService {
         u.setExpireTime(expire);
         userMapper.updateById(u);
 
+        String durationLabel = extraHours > 0 || days <= 0 ? totalHours + " 小时" : days + " 天";
         cardLog.log("gift", "client", c.getId(), c.getCode(), u.getId(), u.getUsername(),
                 u.getRegisterIp(), machine, null, null,
-                "注册赠送 " + days + " 天（类型 " + type.getName() + "）", true);
+                "注册赠送 " + durationLabel + "（类型 " + type.getName() + "）", true);
     }
 
     /** 赠送卡号：与正常生成的卡密同格式 —— <卡密类型前缀>-<32 位十六进制> */
@@ -232,11 +249,63 @@ public class ClientAuthService {
     }
     // ══ 登录 ═══════════════════════════════════════════════════════
 
+    /**
+     * 会话令牌：服务端 Ed25519 私钥签发，客户端本地验签后才放行（docs/94 P0-3）。
+     * 未绑定设备密钥：v1 = "neptune-token-v1|session_id|HWID(大写)|expire_at(unix秒)|features"。
+     * 已绑定设备密钥：v2 在末尾追加 |device_pubkey（base64），换机/换密钥验签失败。
+     * 令牌有效期与会话 TTL 一致，每次心跳滚动续期时重新签发。
+     */
+    private void putSessionToken(Map<String, Object> out, String sessionId, String hwid,
+                                 long ttlSeconds, String devicePubkey) {
+        long expireAt = System.currentTimeMillis() / 1000L + Math.max(60L, ttlSeconds);
+        String payload;
+        if (devicePubkey != null && !devicePubkey.isBlank()) {
+            payload = "neptune-token-v2|" + sessionId + "|" + hwid + "|" + expireAt + "|all|" + devicePubkey;
+        } else {
+            payload = "neptune-token-v1|" + sessionId + "|" + hwid + "|" + expireAt + "|all";
+        }
+        String token = signService.signToken(payload);
+        if (token != null) {
+            out.put("session_token", token);
+            out.put("token_expire_at", expireAt);
+            out.put("token_features", "all");
+            out.put("token_version", devicePubkey != null && !devicePubkey.isBlank() ? 2 : 1);
+        }
+    }
+
+    public Map<String, Object> login(String username, String password, String hwid,
+                                     String ip, String userAgent,
+                                     Map<String, String> components) {
+        return login(username, password, hwid, ip, userAgent, components, false, null);
+    }
+
+    public Map<String, Object> login(String username, String password, String hwid,
+                                     String ip, String userAgent,
+                                     Map<String, String> components, boolean profileLeaseRequested) {
+        return login(username, password, hwid, ip, userAgent, components, profileLeaseRequested, null);
+    }
+
+    /** 校验设备公钥（base64 32 字节裸 Ed25519 公钥）；格式不对返回 null。 */
+    private static String cleanDevicePubkey(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String s = raw.trim();
+        try {
+            byte[] b = java.util.Base64.getDecoder().decode(s);
+            if (b.length != 32) return null;
+        } catch (Exception e) {
+            return null;
+        }
+        return s;
+    }
+
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED,
             noRollbackFor = LoginFrequencyLockedException.class)
     public Map<String, Object> login(String username, String password, String hwid,
                                      String ip, String userAgent,
-                                     Map<String, String> components) {
+                                     Map<String, String> components, boolean profileLeaseRequested,
+                                     String devicePubkeyRaw) {
+        if (profileLeaseRequested) profileLease.requireAvailable();
+        String devicePubkey = cleanDevicePubkey(devicePubkeyRaw);
         if (username == null || username.isBlank() || password == null || password.isBlank()) {
             throw new BusinessException("请输入用户名和密码");
         }
@@ -337,7 +406,8 @@ public class ClientAuthService {
 
         // 建会话
         ClientSession session = security.createSession(
-                u.getId(), u.getUsername(), machine, ip, userAgent, null, meta.sessionTtlSeconds());
+                u.getId(), u.getUsername(), machine, ip, userAgent, null, meta.sessionTtlSeconds(),
+                devicePubkey);
 
         security.logLogin(u.getId(), name, hwid, ip, userAgent, true, "登录成功");
         cardLog.log("login", "client", null, null, u.getId(), u.getUsername(),
@@ -351,6 +421,10 @@ public class ClientAuthService {
         out.put("expire_at", session.getExpireAt());
         out.put("ttl_seconds", meta.sessionTtlSeconds());
         out.put("heartbeat_interval_ms", meta.heartbeatIntervalMs());
+        // 会话令牌：客户端本地验签后才放行（服务端 Ed25519 私钥签名）
+        putSessionToken(out, session.getSessionId(), session.getHwid(), meta.sessionTtlSeconds(),
+                session.getDevicePubkey());
+        if (profileLeaseRequested) profileLease.issue(out, session, accountExpire);
 
         Map<String, Object> account = new LinkedHashMap<>();
         account.put("id", u.getId());
@@ -470,6 +544,16 @@ public class ClientAuthService {
      * 而不是停在登录界面反复重试。
      */
     public Map<String, Object> heartbeat(String sessionId, String hwid, String ip) {
+        return heartbeat(sessionId, hwid, ip, null);
+    }
+
+    public Map<String, Object> heartbeat(String sessionId, String hwid, String ip, String clientVersion) {
+        return heartbeat(sessionId, hwid, ip, clientVersion, false);
+    }
+
+    public Map<String, Object> heartbeat(String sessionId, String hwid, String ip,
+                                         String clientVersion, boolean profileLeaseRequested) {
+        if (profileLeaseRequested) profileLease.requireAvailable();
         if (sessionId == null || sessionId.isBlank()) {
             throw new BusinessException("缺少 session_id");
         }
@@ -514,6 +598,8 @@ public class ClientAuthService {
             security.kickUser(u.getId(), banReason);
             throw new ClientExitException(banReason, "banned", 403);
         }
+        // 环境检测缺报检查（只对带 env 能力的新版本做；命中即封/只记风控由后台开关决定）
+        if (envGuard != null) envGuard.checkHeartbeat(s, u, clientVersion, meta.heartbeatIntervalMs());
 
         LocalDateTime accountExpire = effectiveExpire(u);
         if (accountExpire == null || accountExpire.isBefore(LocalDateTime.now())) {
@@ -534,7 +620,12 @@ public class ClientAuthService {
         out.put("remain_seconds", remainSeconds(accountExpire));
         out.put("remain_days", Math.max(0, Duration.between(LocalDateTime.now(), accountExpire).toDays()));
         out.put("heartbeat_interval_ms", meta.heartbeatIntervalMs());
+        out.put("ttl_seconds", meta.sessionTtlSeconds());
         out.put("force_exit", false);
+        // 每次心跳滚动续期时重新签发会话令牌（客户端验签失败即退出登录流程）
+        putSessionToken(out, s.getSessionId(), s.getHwid(), meta.sessionTtlSeconds(),
+                s.getDevicePubkey());
+        if (profileLeaseRequested) profileLease.issue(out, renewed, accountExpire);
 
         // 兼容老客户端字段
         out.put("expire_at", renewed == null ? null : renewed.getExpireAt());
@@ -711,8 +802,12 @@ public class ClientAuthService {
             m.put("code", c.getCode());
             m.put("expire_time", c.getExpireTime());
             m.put("duration_days", c.getDurationDays());
+            m.put("duration_hours", c.getDurationHours());
+            m.put("total_hours", c.totalHours());
             long mins = Duration.between(now, c.getExpireTime()).toMinutes();
             m.put("remain_minutes", Math.max(0, mins));
+            m.put("remain_hours", java.math.BigDecimal.valueOf(Math.max(0, mins))
+                    .divide(java.math.BigDecimal.valueOf(60), 2, java.math.RoundingMode.HALF_UP));
             out.add(m);
         }
         return out;

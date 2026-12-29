@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DataPagination from '../../components/DataPagination.vue'
 /**
  * 日志中心（通用页）
  *
@@ -10,6 +11,7 @@ import { useRoute } from 'vue-router'
 import { adminApi as api } from '../../api/admin'
 import { toastError, toastSuccess } from '../../composables/useToast'
 import FilterSelect from '../../components/FilterSelect.vue'
+import DetailModal from '../../components/DetailModal.vue'
 
 interface Col {
   key: string
@@ -33,8 +35,8 @@ const TYPE_META: Record<string, { title: string; sub: string; columns: Col[]; fi
       { key: 'action', label: '动作', mono: true, width: '160px' },
       { key: 'target', label: '对象', width: '140px' },
       { key: 'before', label: '变更前', ellipsis: true },
-      { key: 'after', label: '变更后', ellipsis: true },
       { key: 'ip', label: 'IP', mono: true, width: '130px' },
+      { key: 'after', label: '变更后', ellipsis: true, width: '200px' },
     ],
   },
   agent: {
@@ -46,8 +48,8 @@ const TYPE_META: Record<string, { title: string; sub: string; columns: Col[]; fi
       { key: 'action', label: '动作', mono: true, width: '160px' },
       { key: 'level', label: '级别', chip: true, width: '90px' },
       { key: 'operator', label: '操作人', width: '160px' },
-      { key: 'message', label: '说明', ellipsis: true },
       { key: 'ip', label: 'IP', mono: true, width: '130px' },
+      { key: 'message', label: '说明', ellipsis: true, width: '240px' },
     ],
     filters: {
       label: '级别',
@@ -67,7 +69,7 @@ const TYPE_META: Record<string, { title: string; sub: string; columns: Col[]; fi
       { key: 'hwid', label: '机器码', mono: true, ellipsis: true },
       { key: 'ip', label: 'IP', mono: true, width: '130px' },
       { key: 'result', label: '结果', chip: true, width: '90px' },
-      { key: 'message', label: '说明', ellipsis: true },
+      { key: 'message', label: '说明', ellipsis: true, width: '220px' },
     ],
     filters: {
       label: '结果',
@@ -88,7 +90,7 @@ const TYPE_META: Record<string, { title: string; sub: string; columns: Col[]; fi
       { key: 'mode', label: '方式', chip: true, width: '90px' },
       { key: 'deduct_hours', label: '扣时长', width: '90px' },
       { key: 'result', label: '结果', chip: true, width: '90px' },
-      { key: 'message', label: '说明', ellipsis: true },
+      { key: 'message', label: '说明', ellipsis: true, width: '200px' },
     ],
   },
   risk: {
@@ -99,7 +101,7 @@ const TYPE_META: Record<string, { title: string; sub: string; columns: Col[]; fi
       { key: 'rule', label: '规则', mono: true, width: '170px' },
       { key: 'level', label: '级别', chip: true, width: '90px' },
       { key: 'subject', label: '主体', width: '110px' },
-      { key: 'detail', label: '详情', ellipsis: true },
+      { key: 'detail', label: '详情', ellipsis: true, width: '240px' },
       { key: 'handled', label: '已处理', width: '90px' },
     ],
     filters: {
@@ -132,7 +134,7 @@ const TYPE_META: Record<string, { title: string; sub: string; columns: Col[]; fi
       { key: 'old_price', label: '原价', mono: true, width: '110px' },
       { key: 'new_price', label: '新价', mono: true, width: '110px' },
       { key: 'effective_at', label: '生效时间', mono: true, width: '165px' },
-      { key: 'note', label: '备注', ellipsis: true },
+      { key: 'note', label: '备注', ellipsis: true, width: '200px' },
     ],
   },
   release: {
@@ -146,7 +148,7 @@ const TYPE_META: Record<string, { title: string; sub: string; columns: Col[]; fi
       { key: 'file_size', label: '大小', width: '100px' },
       { key: 'result', label: '结果', chip: true, width: '90px' },
       { key: 'is_current', label: '当前版本', width: '100px' },
-      { key: 'note', label: '备注', ellipsis: true },
+      { key: 'note', label: '备注', ellipsis: true, width: '200px' },
     ],
     filters: {
       label: '渠道/结果',
@@ -187,7 +189,7 @@ const TYPE_META: Record<string, { title: string; sub: string; columns: Col[]; fi
       { key: 'mode', label: '方式', chip: true, width: '120px' },
       { key: 'result', label: '结果', chip: true, width: '90px' },
       { key: 'operator', label: '操作人', width: '130px' },
-      { key: 'message', label: '说明', ellipsis: true },
+      { key: 'message', label: '说明', ellipsis: true, width: '200px' },
     ],
     filters: {
       label: '结果',
@@ -209,7 +211,7 @@ const filterOptions = computed(() => meta.value.filters
 const items = ref<Row[]>([])
 const total = ref(0)
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 const keyword = ref('')
 const filter = ref('')
 const loading = ref(false)
@@ -233,7 +235,79 @@ function fmt(v: any, col: Col): string {
   if (col.key === 'is_current') return Number(v) === 1 ? '当前' : '—'
   if (col.key === 'handled') return Number(v) === 1 ? '已处理' : '未处理'
   if (col.key === 'time' || col.key === 'effective_at') return String(v).replace('T', ' ').slice(0, 19)
-  return String(v)
+  let s = String(v)
+  if (type.value === 'system') s = systemText(col, s)
+  return s
+}
+
+/* 系统日志：把英文 action / 设置 key 翻译成能看懂的中文 */
+const SYSTEM_ACTION: Record<string, string> = {
+  'settings.save': '修改系统设置',
+  'notice.publish': '发布公告',
+  'notice.delete': '删除公告',
+  'risk.handle': '处理风控预警',
+  'ban.add': '新增封禁',
+  'ban.remove': '解除封禁',
+  'session.kick': '踢下线（会话）',
+  'session.kickUser': '强制用户下线',
+  'extend.execute': '执行续期',
+  'extend.revert': '撤销续期',
+  'pricing.set': '调整平台定价',
+  'recharge.generate': '生成充值码',
+  'admin.create': '新增管理员',
+  'admin.update': '修改管理员',
+  'admin.delete': '删除管理员',
+  'user.create': '新增用户',
+  'user.update': '修改用户',
+  'user.card_ban': '封禁用户卡密',
+  'user.card_extend': '延长用户卡密',
+}
+const SYSTEM_TARGET: Record<string, string> = {
+  system: '系统设置',
+  platform: '平台基准价',
+  batch: '充值批次',
+}
+const SETTING_LABEL: Record<string, string> = {
+  'client.latest_version': '客户端最新版本',
+  'client.force_update': '强制更新',
+  'client.soft_stop': '停服开关',
+  'client.download_url': '更新下载地址',
+  'client.changelog': '更新说明',
+  'client.heartbeat_interval_ms': '心跳间隔（毫秒）',
+  'client.bulletin_title': '公告标题',
+  'client.bulletin_content': '公告内容',
+  'auth_register_gift_card_type': '注册赠送卡密类型',
+  'gitee.owner': 'Gitee 用户名',
+  'gitee.repo': 'Gitee 发布仓库',
+  'gitee.token': 'Gitee 私人令牌',
+  'gitee.api': 'Gitee API 基址',
+  'auth_trial_enabled': '启用设备一次性试用',
+  'auth_trial_minutes': '试用时长（分钟）',
+  'auth_login_guard_enabled': '启用每小时登录频率封卡',
+  'auth_login_guard_max_per_hour': '每小时最大登录次数',
+  'pricing_sync_backfill_10': '价格同步一次性补齐',
+  'client.env_guard_enabled': '环境检测总开关',
+  'client.env_guard_auto_ban': '命中即封账号',
+  'client.env_guard_missing_ban': '连续缺报自动封账号',
+  'client.env_guard_hash_ban': '客户端哈希不符自动封账号',
+  'client.env_guard_auto_delete': '命中后自删除本程序',
+  'migration.ipv4_cleanup': '历史 IPv6 地址清理',
+  'security_login_rate': '登录安全限流',
+  'auth_heartbeat_interval': '心跳间隔',
+  'auth_session_ttl': '会话有效期',
+  'auth_bind_ip': '绑定 IP 校验',
+}
+function systemText(col: Col, v: string): string {
+  if (col.key === 'action') return SYSTEM_ACTION[v] || v
+  if (col.key === 'target') {
+    if (v.startsWith('user#')) return `用户 #${v.slice(5)}`
+    return SYSTEM_TARGET[v] || v
+  }
+  if (col.key === 'after' && v.startsWith('keys=[') && v.endsWith(']')) {
+    return v.slice(6, -1).split(',').map(s => s.trim()).filter(Boolean)
+      .map(k => SETTING_LABEL[k] || k).join('、')
+  }
+  return v
 }
 
 function chipClass(col: Col, v: any): string {
@@ -245,6 +319,31 @@ function chipClass(col: Col, v: any): string {
   if (['fail', 'error', 'high', 'rollback'].includes(s)) return 'is-danger'
   if (['warn', 'medium', 'netdisk', 'scheduled'].includes(s)) return 'is-warn'
   return 'is-neutral'
+}
+
+/* 长文本列：单行预览 + 「查看详情」弹窗（与卡密日志同一套组件/样式） */
+const DETAIL_LIMIT = 24
+const showDetail = ref(false)
+const detailInfo = ref<{ title: string; subtitle: string; text: string } | null>(null)
+function isLongCell(r: Row, c: Col) {
+  if (!c.ellipsis || c.mono || c.chip) return false
+  return fmt(r[c.key], c).length > DETAIL_LIMIT
+}
+/** 长文本只显示首个短标签（冒号前），完整内容放进查看详情弹窗 */
+function shortPreview(v: string) {
+  const s = (v || '').trim()
+  const i = s.search(/[：:]/)
+  let head = i > 0 ? s.slice(0, i) : s
+  if (head.length > 14) head = head.slice(0, 14) + '…'
+  return head
+}
+function openCellDetail(c: Col, r: Row) {
+  detailInfo.value = {
+    title: c.label,
+    subtitle: `${meta.value.title} · 第 ${page.value}/${pages.value} 页`,
+    text: fmt(r[c.key], c),
+  }
+  showDetail.value = true
 }
 
 async function load() {
@@ -272,6 +371,12 @@ function search() {
 function goPage(p: number) {
   if (p < 1 || p > pages.value) return
   page.value = p
+  load()
+}
+
+function setPageSize(n: number) {
+  pageSize.value = n
+  page.value = 1
   load()
 }
 
@@ -311,10 +416,10 @@ onMounted(load)
   <div class="admin-page ax-page logs-page">
     <header class="ax-hero a-rise">
       <div class="ax-hero-main">
-        <div>
-          <div class="ax-eyebrow">SUPER ADMIN · AUDIT CENTER</div>
-          <h1 class="ax-title">{{ meta.title }}</h1>
-          <p class="ax-desc">{{ meta.sub }}</p>
+        <div class="hero-copy">
+          <div class="hero-eyebrow"><span class="hero-pulse"></span> SUPER ADMIN · AUDIT CENTER</div>
+          <h1 class="a-title">{{ meta.title }}</h1>
+          <p class="hero-sub">{{ meta.sub }}</p>
           <div class="ax-hero-meta">
             <span class="ax-chip"><i class="is-green"></i>共 {{ total }} 条记录</span>
             <span class="ax-chip"><i></i>第 {{ page }}/{{ pages }} 页</span>
@@ -336,7 +441,7 @@ onMounted(load)
     <nav class="audit-nav a-rise" aria-label="日志分类">
       <button :class="{ active: type === 'system' }" @click="$router.push({ name: 'adminLogsSystem' })">系统日志</button>
       <button :class="{ active: type === 'agent' }" @click="$router.push({ name: 'adminLogsAgent' })">代理日志</button>
-      <button @click="$router.push({ name: 'adminCardLogs' })">卡密日志</button>
+      <button @click="$router.push({ name: 'adminCardLogs' })">登录日志</button>
       <button :class="{ active: type === 'backup' }" @click="$router.push({ name: 'adminLogsBackup' })">备份日志</button>
       <button v-if="type === 'pin'" class="active" @click="$router.push({ name: 'adminLogsPin' })">证书 Pin</button>
     </nav>
@@ -346,7 +451,7 @@ onMounted(load)
         class="log-tab"
         :class="{ on: type === 'card' }"
         @click="$router.push({ name: 'adminCardLogs' })"
-      >卡密日志</button>
+      >登录日志</button>
       <button
         class="log-tab"
         :class="{ on: type === 'pin' }"
@@ -398,22 +503,25 @@ onMounted(load)
           <tr v-if="loading"><td :colspan="meta.columns.length" class="empty">加载中…</td></tr>
           <tr v-else-if="!items.length"><td :colspan="meta.columns.length" class="empty">暂无日志</td></tr>
           <tr v-for="(r, i) in items" :key="i">
-            <td v-for="c in meta.columns" :key="c.key" :class="{ 'is-mono': c.mono, 'is-clip': c.ellipsis }">
+            <td v-for="c in meta.columns" :key="c.key" :class="{ 'is-mono': c.mono, 'is-clip': c.ellipsis && !isLongCell(r, c) }">
               <span v-if="c.chip" class="chip" :class="chipClass(c, r[c.key])">{{ fmt(r[c.key], c) }}</span>
+              <template v-else-if="isLongCell(r, c)">
+                <div class="detail-preview" :title="fmt(r[c.key], c)">{{ shortPreview(fmt(r[c.key], c)) }}</div>
+                <button type="button" class="detail-link" @click="openCellDetail(c, r)">查看详情</button>
+              </template>
               <template v-else>{{ fmt(r[c.key], c) }}</template>
             </td>
           </tr>
         </tbody>
       </table>
 
-      <div class="table-foot">
-        <span class="tf-info">共 {{ total }} 条 · 第 {{ page }}/{{ pages }} 页</span>
-        <div class="pager">
-          <button class="tf-btn" :disabled="page === 1" @click="goPage(page - 1)">‹</button>
-          <span class="tf-num is-active">{{ page }}</span>
-          <button class="tf-btn" :disabled="page >= pages" @click="goPage(page + 1)">›</button>
-        </div>
-      </div>
+      <DataPagination
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        @update:page="goPage"
+        @update:page-size="setPageSize"
+      />
     </div>
 
     <!-- 发布登记 -->
@@ -445,6 +553,16 @@ onMounted(load)
         </div>
       </div>
     </Teleport>
+
+    <DetailModal
+      v-model="showDetail"
+      :title="detailInfo?.title || '查看详情'"
+      eyebrow="SUPER ADMIN · LOG DETAIL"
+      :subtitle="detailInfo?.subtitle || ''"
+      :text="detailInfo?.text || ''"
+      section-title="完整内容"
+      section-desc="长文本自动换行显示"
+    />
   </div>
 </template>
 
@@ -492,7 +610,7 @@ onMounted(load)
 }
 .logs-table-head h2 { margin: 0; color: var(--text-primary); font-size: var(--fs-md); font-weight: 600; }
 .logs-table-head p { margin: 3px 0 0; color: var(--text-tertiary); font-size: var(--fs-caption); }
-.logs-table-card > .a-table { min-width: 860px; }
+.logs-table-card > .a-table { min-width: 1080px; }
 .logs-table-card .a-table thead th { height: 40px; }
 .logs-table-card .a-table tbody td { height: 48px; }
 .err-note { margin: 0; padding: 10px 14px; border-radius: var(--radius-control); background: var(--surface-tint-danger); color: var(--danger-text); font-size: var(--fs-caption); }
@@ -511,7 +629,7 @@ onMounted(load)
 .chip.is-neutral { background: var(--bg-muted); color: var(--text-secondary); }
 
 .mask { position: fixed; inset: 0; z-index: 1200; display: grid; place-items: center; background: rgba(24,24,27,0.28); }
-.modal { width: 420px; max-width: 92vw; background: var(--bg-container); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: 0 18px 48px rgba(24,24,27,0.18); }
+.modal { width: 420px; max-width: 92vw; max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; background: var(--bg-container); border: 1px solid var(--border); border-radius: var(--radius-card); box-shadow: 0 18px 48px rgba(24,24,27,0.18); }
 .modal-head { padding: 16px 18px 8px; }
 .modal-head h2 { margin: 0; font-size: var(--fs-subtitle); font-weight: 600; }
 .modal-body { padding: 4px 18px 14px; display: flex; flex-direction: column; gap: 10px; }
@@ -521,6 +639,7 @@ onMounted(load)
 .input { height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-control); background: var(--bg-container); color: var(--text-primary); font-size: var(--fs-body); }
 
 @media (max-width: 720px) {
+  .log-filter-select { flex: 0 1 180px; width: 180px; max-width: 100%; min-width: 0; }
   .logs-table-head { padding: 12px 14px; }
   .logs-table-head .ax-pill { display: none; }
   .audit-nav { overflow-x: auto; flex-wrap: nowrap; }

@@ -130,6 +130,7 @@ class LoginGuardBypassPreventionTest {
         a.setBalance(new BigDecimal("1000.00"));
         a.setDiscount(BigDecimal.ONE);
         when(agents.selectById(OWNER)).thenReturn(a);
+        when(agents.selectOne(any())).thenReturn(a);
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
@@ -263,23 +264,25 @@ class LoginGuardBypassPreventionTest {
 
     @ParameterizedTest
     @ValueSource(booleans = {true, false})
-    void adminUserStateChangeRejectsLockBeforeUserBanOrCardSideEffects(boolean banned) {
+    void adminUserStateChangeIgnoresCardLockAndKeepsCardsUntouched(boolean banned) {
         ClientUser u = user();
-        AgentCard normal = card(1L, "activated", false);
-        when(users.selectById(USER)).thenReturn(u);
         when(users.selectOne(any())).thenReturn(u);
-        when(cards.selectList(any())).thenReturn(List.of(normal, card(2L, "disabled", true)));
+        when(users.selectById(USER)).thenReturn(u);
+        if (!banned) when(cards.selectList(any())).thenReturn(List.of());
 
-        assertThrows(BusinessException.class,
-                () -> adminUsers.setBanned(USER, banned, "manual", "2030-01-01T00:00:00"));
+        adminUsers.setBanned(USER, banned, "manual", "2030-01-01T00:00:00");
 
-        assertEquals("banned", u.getStatus());
-        assertEquals(0, u.getEnabled());
-        assertEquals("activated", normal.getStatus());
-        verify(users, never()).updateById(any(ClientUser.class));
-        verifyNoInteractions(bans);
+        // 账号封禁/解封只动账号：账号维度与卡密维度已解耦，卡密锁不再阻断账号操作
+        assertEquals(banned ? "banned" : "active", u.getStatus());
+        assertEquals(Integer.valueOf(banned ? 0 : 1), u.getEnabled());
+        verify(users).updateById(any(ClientUser.class));
         assertNoCardMutation();
-        assertLockedListRead();
+        if (banned) {
+            verify(cards, never()).selectList(any());
+        } else {
+            // 解封只查一次「随账号封禁被禁用的历史卡」，不会因卡密锁抛错
+            verify(cards).selectList(any());
+        }
     }
 
     @ParameterizedTest
@@ -427,23 +430,25 @@ class LoginGuardBypassPreventionTest {
     }
 
     @Test
-    void userUnbanDoesNotBypassManualCardBanAuthority() {
+    void userUnbanRestoresAccountOnlyAndLeavesManualCardBan() {
         ClientUser u = user();
         AgentCard c = card(1L, "disabled", false);
         c.setDisabledBy("agent");
         c.setDisabledByAgentId(3L);
         when(users.selectById(USER)).thenReturn(u);
         when(users.selectOne(any())).thenReturn(u);
-        when(cards.selectList(any())).thenReturn(List.of(c));
+        // 手动/代理封的卡不会进入「随账号封禁被禁用」这条 SQL 的查询结果
+        when(cards.selectList(any())).thenReturn(List.of());
 
-        assertThrows(BusinessException.class, () -> adminUsers.setBanned(USER, false, null, null));
+        Map<String, Object> out = adminUsers.setBanned(USER, false, null, null);
 
+        // 账号解封只恢复账号；代理/管理员单独封的卡不会被顺带解封
+        assertEquals("active", u.getStatus());
+        assertEquals(Integer.valueOf(1), u.getEnabled());
+        assertEquals(0, out.get("affected_cards"));
         assertEquals("disabled", c.getStatus());
         assertEquals(3L, c.getDisabledByAgentId());
-        assertEquals("banned", u.getStatus());
-        verify(users, never()).updateById(any(ClientUser.class));
         assertNoCardMutation();
-        assertLockedListRead();
     }
 
     @ParameterizedTest
@@ -588,9 +593,9 @@ class LoginGuardBypassPreventionTest {
         ClientUser u = user();
         when(users.selectOne(any())).thenReturn(u);
         when(users.selectById(USER)).thenReturn(u);
-        when(cards.selectList(any())).thenReturn(List.of(card(1L, "disabled", true)));
+        when(cards.selectList(any())).thenReturn(List.of());
 
-        assertThrows(BusinessException.class, () -> adminUsers.setBanned(USER, false, null, null));
+        adminUsers.setBanned(USER, false, null, null);
 
         var order = org.mockito.Mockito.inOrder(users, cards);
         ArgumentCaptor<Wrapper<ClientUser>> userQuery = ArgumentCaptor.forClass((Class) Wrapper.class);

@@ -1,5 +1,7 @@
 package com.neptune.auth.controller;
 
+import com.neptune.auth.common.ClientIpUtils;
+
 import com.neptune.auth.common.BusinessException;
 import com.neptune.auth.config.AdminAuthInterceptor;
 import com.neptune.auth.service.AdminAuthService;
@@ -38,16 +40,7 @@ public class AdminAuthController {
     }
 
     private static String clientIp(HttpServletRequest request) {
-        String ip = request.getHeader("X-Forwarded-For");
-        if (ip != null && !ip.isBlank()) {
-            int comma = ip.indexOf(',');
-            return comma > 0 ? ip.substring(0, comma).trim() : ip.trim();
-        }
-        ip = request.getHeader("X-Real-IP");
-        if (ip != null && !ip.isBlank()) {
-            return ip.trim();
-        }
-        return request.getRemoteAddr();
+        return ClientIpUtils.ipv4(request);
     }
 
     @PostMapping("/login")

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import DataPagination from '../../components/DataPagination.vue'
 import { alertDialog, confirmDialog } from '../../composables/useDialog'
 import { copyWithToast } from '../../utils/clipboard'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
@@ -12,7 +13,16 @@ interface CardBrief {
   code: string
   type_name: string
   duration_days: number
+  duration_hours?: number
   expire_time?: string
+}
+
+const durationText = (days?: number, hours?: number) => {
+  const d = Number(days) || 0
+  const h = Number(hours) || 0
+  if (d > 0 && h > 0) return `${d} 天 ${h} 小时`
+  if (h > 0) return `${h} 小时`
+  return `${d} 天`
 }
 
 interface UserRow {
@@ -59,7 +69,7 @@ const summary = ref<UserSummary>({
 const total = ref(0)
 const pages = ref(1)
 const page = ref(1)
-const pageSize = ref(20)
+const pageSize = ref(10)
 const loading = ref(true)
 
 /* ── 勾选 ── */
@@ -149,30 +159,12 @@ const visibleCols = ref<Set<string>>(
 )
 
 const SUMMARY_CARDS = [
-  {
-    key: 'total', label: '总用户', hint: '全部注册账号', tone: 'is-total', filter: '',
-    icon: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 7a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75',
-  },
-  {
-    key: 'online', label: '当前在线', hint: '最近有客户端心跳', tone: 'is-online', filter: 'online',
-    icon: 'M5 12.55a11 11 0 0 1 14.08 0M1.42 9a16 16 0 0 1 21.16 0M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01',
-  },
-  {
-    key: 'offline', label: '离线用户', hint: '超过心跳窗口', tone: 'is-offline', filter: 'offline',
-    icon: 'M1 1l22 22M16.72 11.06A10.94 10.94 0 0 1 19 12.55M5 12.55a10.94 10.94 0 0 1 5.17-2.39M10.71 5.05A16 16 0 0 1 22.58 9M1.42 9a15.91 15.91 0 0 1 4.7-2.88M8.53 16.11a6 6 0 0 1 6.95 0M12 20h.01',
-  },
-  {
-    key: 'active', label: '有效会员', hint: '仍有可用卡密', tone: 'is-active', filter: 'active',
-    icon: 'M12 2 4 6v6c0 5 3.5 8.5 8 10 4.5-1.5 8-5 8-10V6l-8-4zM9 12l2 2 4-4',
-  },
-  {
-    key: 'expired', label: '已过期', hint: '卡密权益已失效', tone: 'is-expired', filter: 'expired',
-    icon: 'M12 8v4l3 2M3.05 11a9 9 0 1 1 .5 4M3 3v5h5',
-  },
-  {
-    key: 'banned', label: '已封禁', hint: '禁止登录使用', tone: 'is-banned', filter: 'banned',
-    icon: 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM4.93 4.93l14.14 14.14',
-  },
+  { key: 'total', label: '总用户', filter: '' },
+  { key: 'online', label: '当前在线', filter: 'online' },
+  { key: 'offline', label: '离线用户', filter: 'offline' },
+  { key: 'active', label: '有效会员', filter: 'active' },
+  { key: 'expired', label: '已过期', filter: 'expired' },
+  { key: 'banned', label: '已封禁', filter: 'banned' },
 ] as const
 
 /* 弹窗 */
@@ -249,17 +241,6 @@ const statusClass: Record<string, string> = {
   idle: 'is-idle',
 }
 
-const pageNumbers = computed(() => {
-  const tp = pages.value
-  const cur = page.value
-  if (tp <= 5) return Array.from({ length: tp }, (_, i) => i + 1)
-  const out: number[] = []
-  let start = Math.max(1, cur - 2)
-  const end = Math.min(tp, start + 4)
-  start = Math.max(1, end - 4)
-  for (let i = start; i <= end; i++) out.push(i)
-  return out
-})
 
 const hasFilter = computed(() =>
   !!idQuery.value || !!keyword.value || !!status.value ||
@@ -652,6 +633,12 @@ function goPage(p: number) {
   load(false)
 }
 
+function setPageSize(n: number) {
+  pageSize.value = n
+  page.value = 1
+  load()
+}
+
 /* ── 操作 ── */
 async function openDetail(u: UserRow) {
   showDetail.value = true
@@ -781,11 +768,11 @@ async function doBan() {
   if (submitting.value || !banTarget.value) return
   submitting.value = true
   try {
-    const r = await adminApi.post<any>(`/users/${banTarget.value.id}/ban`, {
+    await adminApi.post<any>(`/users/${banTarget.value.id}/ban`, {
       reason: banReason.value.trim() || '管理员封停',
       expire_at: banExpire.value || null,
     })
-    alertDialog(`已封停，同时失效 ${r.affected_cards} 张卡`)
+    alertDialog(`已封禁账号「${banTarget.value.username}」`)
     showBan.value = false
     await load()
   } catch (e: any) {
@@ -798,8 +785,8 @@ async function doBan() {
 async function doUnban(u: UserRow) {
   if (!(await confirmDialog(`确定解封「${u.username}」吗？`))) return
   try {
-    const r = await adminApi.post<any>(`/users/${u.id}/unban`)
-    alertDialog(`已解封，恢复 ${r.affected_cards} 张卡`)
+    await adminApi.post<any>(`/users/${u.id}/unban`)
+    alertDialog(`已解封账号「${u.username}」`)
     await load()
   } catch (e: any) {
     alertDialog(e?.message || '解封失败')
@@ -951,21 +938,12 @@ onBeforeUnmount(() => {
         v-for="card in SUMMARY_CARDS"
         :key="card.key"
         class="stat-card"
-        :class="[card.tone, { 'is-selected': status === card.filter }]"
+        :class="[{ 'is-selected': status === card.filter }, `is-${card.key}`]"
+        :aria-pressed="status === card.filter"
         @click="pickStatus(card.filter)"
       >
-        <span class="stat-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-               stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-            <path :d="card.icon" />
-          </svg>
-        </span>
-        <span class="stat-content">
-          <span class="stat-label">{{ card.label }}</span>
-          <strong class="stat-value">{{ summary[card.key] }}</strong>
-          <span class="stat-hint">{{ card.hint }}</span>
-        </span>
-        <span class="stat-arrow">→</span>
+        <span class="stat-label">{{ card.label }}</span>
+        <strong class="stat-value">{{ summary[card.key] }}</strong>
       </button>
     </section>
 
@@ -1366,7 +1344,7 @@ onBeforeUnmount(() => {
                       <path d="M12 8v4l3 2" />
                     </svg>
                   </button>
-                  <button class="a-icon-btn" title="卡密日志" @click="router.push(`/admin_panel/card-logs?user_id=${u.id}&name=${encodeURIComponent(u.username)}`)">
+                  <button class="a-icon-btn" title="登录日志" @click="router.push(`/admin_panel/card-logs?user_id=${u.id}&name=${encodeURIComponent(u.username)}`)">
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                          stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
                       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -1376,7 +1354,7 @@ onBeforeUnmount(() => {
                   <button
                     v-if="u.status !== 'banned'"
                     class="a-icon-btn is-danger"
-                    title="封禁用户"
+                    title="封禁账号"
                     @click="openBan(u)"
                   >
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -1406,42 +1384,13 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- 底部：条数 + 翻页 -->
-      <div class="table-foot">
-        <span class="tf-info">共 {{ total }} 条，第 {{ page }}/{{ pages }} 页</span>
-        <div class="tf-pager">
-          <button class="tf-btn" :disabled="page === 1" title="首页" @click="goPage(1)">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m11 17-5-5 5-5M18 17l-5-5 5-5" />
-            </svg>
-          </button>
-          <button class="tf-btn" :disabled="page === 1" title="上一页" @click="goPage(page - 1)">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m15 18-6-6 6-6" />
-            </svg>
-          </button>
-
-          <button
-            v-for="p in pageNumbers"
-            :key="p"
-            class="tf-num"
-            :class="{ 'is-active': p === page }"
-            @click="goPage(p)"
-          >
-            {{ p }}
-          </button>
-
-          <button class="tf-btn" :disabled="page === pages" title="下一页" @click="goPage(page + 1)">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m9 6 6 6-6 6" />
-            </svg>
-          </button>
-          <button class="tf-btn" :disabled="page === pages" title="末页" @click="goPage(pages)">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-              <path d="m13 7 5 5-5 5M6 7l5 5-5 5" />
-            </svg>
-          </button>
-        </div>
-      </div>
+      <DataPagination
+        :total="total"
+        :page="page"
+        :page-size="pageSize"
+        @update:page="goPage"
+        @update:page-size="setPageSize"
+      />
     </section>
 
     <!-- ══ 底部浮动批量操作区 ══ -->
@@ -1579,7 +1528,7 @@ onBeforeUnmount(() => {
                     </div>
                     <div class="ci-meta">
                       <span>{{ c.type_name }}</span>
-                      <span>{{ c.duration_days }} 天</span>
+                      <span>{{ durationText(c.duration_days, c.duration_hours) }}</span>
                       <span>代理：{{ c.agent_name }}</span>
                     </div>
                     <div class="ci-meta">
@@ -1631,165 +1580,203 @@ onBeforeUnmount(() => {
 
     <!-- ══ 用户权益 ══ -->
     <Transition name="mask-fade">
-      <div v-if="showBenefit" class="a-modal-mask">
-        <div class="a-modal is-wide" role="dialog" aria-modal="true">
-          <div class="dlg-head">
-            <div>
-              <h3 class="a-modal-title">用户权益 · {{ benefitTarget?.username }}</h3>
-              <p class="a-modal-sub" style="margin-top:4px">
-                权限和软件会员各自独立到期；重复发放会从当前到期时间继续累加。
-              </p>
-            </div>
-            <button class="a-icon-btn" aria-label="关闭" @click="showBenefit = false">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                <path d="M18 6L6 18M6 6l12 12" />
+      <div v-if="showBenefit" class="uc-mask">
+        <section class="uc-modal" role="dialog" aria-modal="true" aria-labelledby="uc-benefit-title">
+          <header class="uc-head">
+            <div class="uc-mark" aria-hidden="true">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 12v10H4V12" /><path d="M2 7h20v5H2z" /><path d="M12 22V7" />
+                <path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z" />
+                <path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" />
               </svg>
-            </button>
-          </div>
+            </div>
+            <div class="uc-heading">
+              <span class="uc-eyebrow">SUPER ADMIN · USER BENEFITS</span>
+              <h3 id="uc-benefit-title">用户权益 · {{ benefitTarget?.username }}</h3>
+              <p>权限和软件会员各自独立到期；重复发放会从当前到期时间继续累加。</p>
+            </div>
+            <button class="uc-close" type="button" aria-label="关闭" @click="showBenefit = false">×</button>
+          </header>
 
-          <div class="two-col">
-            <div class="col-box">
-              <div class="col-box-title">有效权限（包含会员继承）</div>
-              <div class="col-box-body">
-                <template v-if="benefitCards.length">
-                  <div v-for="c in benefitCards" :key="c.id" class="bc-item">
+          <div class="uc-body">
+            <div class="uc-grid-2">
+              <section class="uc-section">
+                <div class="uc-sec-head">
+                  <span class="uc-sec-idx">01</span>
+                  <div><h4>有效权限（包含会员继承）</h4><p>当前账号下未到期的卡密</p></div>
+                </div>
+                <div v-if="benefitCards.length" class="uc-list">
+                  <div v-for="c in benefitCards" :key="c.id" class="uc-row">
                     <span class="a-code">{{ c.code }}</span>
-                    <span class="a-text-xs">{{ c.type_name }} · 到期 {{ dt(c.expire_time) }}</span>
+                    <span class="uc-row-sub">{{ c.type_name }} · 到期 {{ dt(c.expire_time) }}</span>
                   </div>
-                </template>
-                <span v-else class="col-empty">暂无有效权限</span>
-              </div>
-            </div>
-            <div class="col-box">
-              <div class="col-box-title">有效软件会员</div>
-              <div class="col-box-body">
-                <template v-if="benefitCards.length">
-                  <div v-for="c in benefitCards" :key="'m' + c.id" class="bc-item">
-                    <span class="a-strong">{{ c.duration_days }} 天</span>
-                    <span class="a-text-xs">到期 {{ dt(c.expire_time) }}</span>
+                </div>
+                <div v-else class="uc-empty">暂无有效权限</div>
+              </section>
+              <section class="uc-section">
+                <div class="uc-sec-head">
+                  <span class="uc-sec-idx">02</span>
+                  <div><h4>有效软件会员</h4><p>当前账号的会员时长</p></div>
+                </div>
+                <div v-if="benefitCards.length" class="uc-list">
+                  <div v-for="c in benefitCards" :key="'m' + c.id" class="uc-row">
+                    <span class="uc-row-strong">{{ durationText(c.duration_days, c.duration_hours) }}</span>
+                    <span class="uc-row-sub">到期 {{ dt(c.expire_time) }}</span>
                   </div>
-                </template>
-                <span v-else class="col-empty">暂无有效会员</span>
+                </div>
+                <div v-else class="uc-empty">暂无有效会员</div>
+              </section>
+            </div>
+
+            <section class="uc-section">
+              <div class="uc-sec-head">
+                <span class="uc-sec-idx">03</span>
+                <div><h4>发放 / 续期</h4><p>选择权益类型与时长后进入加时确认</p></div>
               </div>
+              <div class="uc-form-row">
+                <label class="uc-field" style="flex:1">
+                  <span class="uc-label">权益类型</span>
+                  <select class="uc-input">
+                    <option>软件会员</option>
+                  </select>
+                </label>
+                <label class="uc-field" style="flex:1">
+                  <span class="uc-label">时长（天）</span>
+                  <input v-model.number="extendDays" class="uc-input" type="number" min="1" />
+                </label>
+                <button class="uc-btn is-primary" @click="showBenefit = false; openExtend(benefitTarget!)">
+                  发放 / 续期
+                </button>
+              </div>
+            </section>
+
+            <div class="uc-note">
+              <span class="uc-note-mark">i</span>
+              <p>重复发放会从当前到期时间继续累加；权限与会员各自独立到期，当前可发放权益仅软件会员。</p>
             </div>
           </div>
-
-          <div class="dlg-sec">
-            <div class="dlg-sec-title">选择权益</div>
-            <div class="col-box" style="min-height:56px">
-              <span class="col-empty">暂无可发放权益</span>
-            </div>
-          </div>
-
-          <div class="dlg-row">
-            <label class="a-field" style="flex:1">
-              <span class="a-field-label">权益类型</span>
-              <select class="a-input">
-                <option>软件会员</option>
-              </select>
-            </label>
-            <label class="a-field" style="flex:1">
-              <span class="a-field-label">时长（天）</span>
-              <input v-model.number="extendDays" class="a-input" type="number" min="1" />
-            </label>
-            <button class="a-btn is-primary" style="height:36px;align-self:flex-end"
-                    @click="showBenefit = false; openExtend(benefitTarget!)">
-              发放 / 续期
-            </button>
-          </div>
-        </div>
+        </section>
       </div>
     </Transition>
 
     <!-- ══ 编辑用户 ══ -->
     <Transition name="mask-fade">
-      <div v-if="showEdit" class="a-modal-mask">
-        <div class="a-modal" role="dialog" aria-modal="true" style="width:min(480px,100%)">
-          <div class="dlg-head">
-            <h3 class="a-modal-title">编辑用户: {{ editTarget?.username }}</h3>
-            <button class="a-icon-btn" aria-label="关闭" @click="showEdit = false">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                <path d="M18 6L6 18M6 6l12 12" />
+      <div v-if="showEdit" class="uc-mask">
+        <section class="uc-modal is-narrow" role="dialog" aria-modal="true" aria-labelledby="uc-edit-title">
+          <header class="uc-head">
+            <div class="uc-mark" aria-hidden="true">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
               </svg>
-            </button>
+            </div>
+            <div class="uc-heading">
+              <span class="uc-eyebrow">SUPER ADMIN · USER PROFILE</span>
+              <h3 id="uc-edit-title">编辑用户: {{ editTarget?.username }}</h3>
+              <p>修改密码、到期时间与账号状态；机器码由客户端首次登录自动绑定。</p>
+            </div>
+            <button class="uc-close" type="button" aria-label="关闭" @click="showEdit = false">×</button>
+          </header>
+
+          <div class="uc-body">
+            <section class="uc-section">
+              <div class="uc-sec-head">
+                <span class="uc-sec-idx">01</span>
+                <div><h4>登录凭据</h4><p>留空表示不修改密码</p></div>
+              </div>
+              <label class="uc-field">
+                <span class="uc-label">新密码</span>
+                <input v-model="editForm.password" class="uc-input" placeholder="留空则不修改密码" autocomplete="new-password" />
+              </label>
+              <div class="uc-field" style="margin-top: 12px">
+                <span class="uc-label">机器码</span>
+                <div class="uc-note is-inline">
+                  <span class="uc-note-mark">i</span>
+                  <p>由客户端首次登录自动绑定。要换机器请到列表点「解绑」，不要手填。</p>
+                </div>
+              </div>
+            </section>
+
+            <section class="uc-section">
+              <div class="uc-sec-head">
+                <span class="uc-sec-idx">02</span>
+                <div><h4>会员与状态</h4><p>到期时间与账号状态</p></div>
+              </div>
+              <div class="uc-form-row">
+                <label class="uc-field" style="flex:1">
+                  <span class="uc-label">到期时间</span>
+                  <div class="dt-wrap">
+                    <input v-model="editForm.expire_at" class="uc-input" type="datetime-local" />
+                  </div>
+                </label>
+                <label class="uc-field" style="flex:1">
+                  <span class="uc-label">状态</span>
+                  <select v-model="editForm.status" class="uc-input">
+                    <option value="active">正常</option>
+                    <option value="banned">禁用</option>
+                  </select>
+                </label>
+              </div>
+            </section>
           </div>
 
-          <label class="a-field">
-            <span class="a-field-label">新密码</span>
-            <input v-model="editForm.password" class="a-input" placeholder="留空则不修改密码" />
-          </label>
-          <div class="a-field">
-                <span class="a-field-label">机器码</span>
-                <div class="a-note">由客户端首次登录自动绑定。要换机器请到列表点「解绑」，不要手填。</div>
-              </div>
-          <label class="a-field">
-            <span class="a-field-label">到期时间</span>
-            <div class="dt-wrap">
-              <input v-model="editForm.expire_at" class="a-input" type="datetime-local" />
-            </div>
-          </label>
-          <label class="a-field">
-            <span class="a-field-label">状态</span>
-            <select v-model="editForm.status" class="a-input">
-              <option value="active">正常</option>
-              <option value="banned">禁用</option>
-            </select>
-          </label>
-
-          <footer class="a-modal-foot">
-            <button class="a-btn is-ghost" @click="showEdit = false">取消</button>
-            <button class="a-btn is-primary" :disabled="submitting" @click="doEdit">
-              {{ submitting ? '保存中…' : '确定' }}
+          <footer class="uc-foot">
+            <button class="uc-btn" type="button" @click="showEdit = false">取消</button>
+            <button class="uc-btn is-primary" type="button" :disabled="submitting" @click="doEdit">
+              {{ submitting ? '保存中…' : '保存修改' }}
             </button>
           </footer>
-        </div>
+        </section>
       </div>
     </Transition>
 
     <!-- ══ 充值记录 ══ -->
     <Transition name="mask-fade">
-      <div v-if="showRecords" class="a-modal-mask">
-        <div class="a-modal" role="dialog" aria-modal="true" style="width:min(560px,100%)">
-          <div class="dlg-head">
-            <div>
-              <h3 class="a-modal-title">充值记录 · {{ recordsTarget?.username }}</h3>
-              <p class="a-modal-sub" style="margin-top:4px">
-                已消费卡密会永久失效，此处保留充值前后的账户到期时间用于追溯。
-              </p>
-            </div>
-            <button class="a-icon-btn" aria-label="关闭" @click="showRecords = false">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-                <path d="M18 6L6 18M6 6l12 12" />
+      <div v-if="showRecords" class="uc-mask">
+        <section class="uc-modal" role="dialog" aria-modal="true" aria-labelledby="uc-records-title">
+          <header class="uc-head">
+            <div class="uc-mark" aria-hidden="true">
+              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1-2-1z" />
+                <path d="M8 8h8M8 12h8M8 16h5" />
               </svg>
-            </button>
+            </div>
+            <div class="uc-heading">
+              <span class="uc-eyebrow">SUPER ADMIN · RECHARGE LEDGER</span>
+              <h3 id="uc-records-title">充值记录 · {{ recordsTarget?.username }}</h3>
+              <p>已消费卡密会永久失效，此处保留充值前后的账户到期时间用于追溯。</p>
+            </div>
+            <button class="uc-close" type="button" aria-label="关闭" @click="showRecords = false">×</button>
+          </header>
+
+          <div class="uc-body">
+            <section class="uc-section">
+              <div class="uc-sec-head">
+                <span class="uc-sec-idx">01</span>
+                <div><h4>充值流水</h4><p>共 {{ records.length }} 条</p></div>
+              </div>
+              <div v-if="recordsLoading" class="uc-empty">加载中…</div>
+              <div v-else-if="!records.length" class="uc-empty">暂无充值记录</div>
+              <div v-else class="uc-rec-list">
+                <div v-for="r in records" :key="r.id" class="uc-rec">
+                  <div class="uc-rec-main">
+                    <span class="a-code">{{ r.code }}</span>
+                    <span class="uc-pill">{{ r.type_name }}</span>
+                    <span class="uc-rec-days">{{ durationText(r.duration_days, r.duration_hours) }}</span>
+                  </div>
+                  <div class="uc-rec-meta">
+                    <span>代理 {{ r.agent_name }}</span>
+                    <span>激活 {{ dt(r.activated_time) }}</span>
+                    <span>到期 {{ dt(r.expire_time) }}</span>
+                  </div>
+                </div>
+              </div>
+            </section>
           </div>
 
-          <div v-if="recordsLoading" class="a-td-center">加载中…</div>
-          <div v-else-if="!records.length" class="a-empty" style="padding: 40px 20px">
-            <div class="a-empty-art">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                   stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="2" y="5" width="20" height="14" rx="2" />
-                <path d="m2 8 10 6 10-6" />
-              </svg>
-            </div>
-            <p class="a-empty-title">暂无充值记录</p>
-          </div>
-          <div v-else class="rec-list">
-            <div v-for="r in records" :key="r.id" class="rec-item">
-              <div class="rec-main">
-                <span class="a-code">{{ r.code }}</span>
-                <span class="a-badge is-ok">{{ r.type_name }}</span>
-              </div>
-              <div class="rec-meta">
-                <span>{{ r.duration_days }} 天</span>
-                <span>{{ r.agent_name }}</span>
-                <span>激活 {{ dt(r.activated_time) }}</span>
-                <span>到期 {{ dt(r.expire_time) }}</span>
-              </div>
-            </div>
-          </div>
-        </div>
+          <footer class="uc-foot">
+            <button class="uc-btn is-primary" type="button" @click="showRecords = false">关闭</button>
+          </footer>
+        </section>
       </div>
     </Transition>
 
@@ -1824,10 +1811,10 @@ onBeforeUnmount(() => {
     <Transition name="mask-fade">
       <div v-if="showBan" class="a-modal-mask">
         <div class="a-modal" role="dialog" aria-modal="true">
-          <h3 class="a-modal-title">封禁用户</h3>
+          <h3 class="a-modal-title">封禁账号</h3>
           <p class="a-modal-sub">{{ banTarget?.username }}</p>
           <p class="a-modal-desc">
-            将封禁选中的 1 项。封禁后立即无法登录和使用，客户端会提示封禁原因；到期后自动解封。
+            封禁后账号立即无法登录，客户端会提示封禁原因；卡密状态不受影响；到期后自动解封。
           </p>
           <label class="a-field">
             <span class="a-field-label">封禁原因（选填，展示给用户）</span>
@@ -2507,95 +2494,167 @@ onBeforeUnmount(() => {
 }
 .quick:hover { background: var(--a-line); color: var(--a-ink); }
 
-/* ══ 宽弹窗 ══ */
-.a-modal.is-wide { width: min(760px, 100%); }
-.dlg-head {
+/* ══ 用户弹窗：新增总代理风格 ══ */
+.uc-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  overflow-y: auto;
+  background: rgba(15, 23, 42, .48);
+  backdrop-filter: blur(5px);
+}
+.uc-modal {
+  width: min(760px, calc(100vw - 32px));
+  max-width: 760px;
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+  border-radius: 18px;
+  background: var(--bg-container);
+  border: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+  box-shadow: 0 28px 90px rgba(15, 23, 42, .25);
+}
+.uc-modal.is-narrow { width: min(640px, calc(100vw - 32px)); max-width: 640px; }
+.uc-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 21px 25px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: linear-gradient(115deg, var(--bg-container), color-mix(in srgb, var(--primary) 5%, var(--bg-container)));
+}
+.uc-mark {
+  display: grid;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--primary) 18%, var(--border));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--primary) 9%, var(--bg-container));
+  color: var(--primary);
+}
+.uc-heading { min-width: 0; }
+.uc-eyebrow { color: var(--text-tertiary); font: 650 9px/1.4 var(--font-mono, monospace); letter-spacing: .12em; }
+.uc-heading h3 { margin: 3px 0 2px; color: var(--text-primary); font-size: 19px; font-weight: 650; letter-spacing: -.25px; }
+.uc-heading p { margin: 0; color: var(--text-tertiary); font-size: 11.5px; }
+.uc-close {
+  display: grid;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  margin-left: auto;
+  place-items: center;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 21px;
+  line-height: 1;
+  cursor: pointer;
+}
+.uc-close:hover { background: var(--bg-layout); color: var(--text-primary); }
+.uc-body { display: flex; flex-direction: column; gap: 14px; padding: 21px 25px 18px; }
+.uc-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.uc-section { min-width: 0; padding: 14px 16px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--bg-container); }
+.uc-sec-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.uc-sec-idx {
+  display: grid;
+  flex: none;
+  width: 27px;
+  height: 27px;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--bg-layout);
+  color: var(--text-secondary);
+  font: 650 10px var(--font-mono, monospace);
+}
+.uc-sec-head h4 { margin: 0; color: var(--text-primary); font-size: 13px; font-weight: 650; }
+.uc-sec-head p { margin: 3px 0 0; color: var(--text-tertiary); font-size: 10.5px; }
+.uc-list { display: flex; flex-direction: column; gap: 6px; }
+.uc-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 9px;
+  background: var(--bg-layout);
+}
+.uc-row-sub { font-size: 11px; color: var(--text-tertiary); }
+.uc-row-strong { font-size: 13px; font-weight: 650; color: var(--text-primary); }
+.uc-empty { padding: 12px 0; color: var(--text-tertiary); font-size: 12px; text-align: center; }
+.uc-form-row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+.uc-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.uc-label { font-size: 11px; font-weight: 600; color: var(--text-secondary); }
+.uc-input {
+  width: 100%;
+  height: 39px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-container);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+.uc-input:focus { outline: none; border-color: var(--primary); box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 12%, transparent); }
+.uc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--bg-container);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.uc-btn:hover { background: var(--bg-layout); color: var(--text-primary); }
+.uc-btn.is-primary { border-color: transparent; background: var(--primary); color: var(--btn-primary-text, #fff); }
+.uc-btn.is-primary:hover { background: var(--primary-hover, var(--primary)); color: var(--btn-primary-text, #fff); }
+.uc-btn:disabled { opacity: .48; cursor: not-allowed; }
+.uc-note {
   display: flex;
   align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
+  gap: 9px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg-layout);
 }
-.dlg-head .a-modal-title { flex: 1; }
+.uc-note p { margin: 0; color: var(--text-secondary); font-size: 11px; line-height: 1.55; }
+.uc-note-mark {
+  display: grid;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  place-items: center;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  color: var(--text-tertiary);
+  font: 650 10px Georgia, serif;
+}
+.uc-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 13px 25px 17px; border-top: 1px solid var(--border-subtle); }
+.uc-rec-list { display: flex; flex-direction: column; gap: 8px; max-height: 360px; overflow-y: auto; }
+.uc-rec { padding: 11px 13px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--bg-layout); }
+.uc-rec-main { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+.uc-rec-days { margin-left: auto; font-size: 12px; font-weight: 650; color: var(--primary); }
+.uc-rec-meta { display: flex; flex-wrap: wrap; gap: 14px; font-size: 11px; color: var(--text-tertiary); }
+.uc-pill { padding: 1px 8px; border-radius: 999px; background: color-mix(in srgb, var(--primary) 10%, transparent); color: var(--primary); font-size: 10px; font-weight: 600; }
+
+.dt-wrap { position: relative; }
+.dt-wrap input::-webkit-calendar-picker-indicator { opacity: .45; cursor: pointer; }
 .a-modal-desc {
   margin: 0;
   font-size: 12px;
   line-height: 1.7;
   color: var(--a-ink-3);
-}
-
-/* 两栏盒子 */
-.two-col {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-}
-.col-box {
-  border: 1px solid var(--a-line);
-  border-radius: var(--radius-control);
-  overflow: hidden;
-}
-.col-box-title {
-  padding: 9px 13px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--a-ink-2);
-  background: var(--a-bg-subtle);
-  border-bottom: 1px solid var(--a-line-faint);
-}
-.col-box-body {
-  padding: 13px;
-  min-height: 72px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.col-empty {
-  font-size: 12px;
-  color: var(--a-ink-4);
-}
-.bc-item {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-bottom: 8px;
-  border-bottom: 1px solid var(--a-line-faint);
-}
-.bc-item:last-child { border-bottom: none; padding-bottom: 0; }
-
-.dlg-sec { display: flex; flex-direction: column; gap: 8px; }
-.dlg-sec-title { font-size: 12.5px; font-weight: 500; color: var(--a-ink); }
-.dlg-row { display: flex; gap: 10px; align-items: flex-start; }
-
-.dt-wrap { position: relative; }
-.dt-wrap input::-webkit-calendar-picker-indicator { opacity: .45; cursor: pointer; }
-
-/* 充值记录列表 */
-.rec-list {
-  display: flex;
-  flex-direction: column;
-  gap: 9px;
-  max-height: 340px;
-  overflow-y: auto;
-}
-.rec-item {
-  padding: 11px 13px;
-  border-radius: var(--radius-control);
-  background: var(--a-bg-subtle);
-  box-shadow: inset 0 0 0 1px var(--a-line-faint);
-}
-.rec-main {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-  flex-wrap: wrap;
-}
-.rec-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 14px;
-  font-size: 11px;
-  color: var(--a-ink-4);
 }
 
 /* ══ 高级筛选滑入 ══ */
@@ -2619,9 +2678,12 @@ onBeforeUnmount(() => {
   .fb-field.is-grow { width: 100%; flex: 1 1 100%; }
 }
 @media (max-width: 768px) {
-  .two-col { grid-template-columns: 1fr; }
-  .dlg-row { flex-direction: column; }
-  .fb-status-select { width: 100%; }
+  .uc-grid-2 { grid-template-columns: 1fr; }
+  .uc-form-row { flex-direction: column; align-items: stretch; }
+  .uc-head { padding: 17px; }
+  .uc-body { padding: 18px 17px; }
+  .uc-foot { padding: 12px 17px 15px; }
+  .fb-status-select { width: 128px; max-width: 100%; }
   .table-foot { flex-wrap: wrap; justify-content: center; }
   .info-grid { grid-template-columns: 1fr; }
 }
@@ -2738,96 +2800,52 @@ onBeforeUnmount(() => {
 
 .stat-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-  gap: 12px;
-}
-.stat-card {
-  --stat-color: var(--a-ink-3);
-  --stat-soft: var(--a-bg-subtle);
-  position: relative;
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  min-width: 0;
-  padding: 15px 14px 14px;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  overflow: hidden;
   border: 1px solid var(--a-line);
   border-radius: var(--radius-card);
   background: var(--a-surface);
+}
+.stat-card {
+  --stat-color: var(--a-ink-2);
+  display: flex;
+  min-width: 0;
+  min-height: 72px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 7px;
+  padding: 12px 16px;
+  border: 0;
+  border-right: 1px solid var(--a-line-faint);
+  background: transparent;
   color: var(--a-ink);
   font: inherit;
   text-align: left;
   cursor: pointer;
-  overflow: hidden;
-  transition: transform var(--a-dur-1) var(--a-ease),
-              border-color var(--a-dur-1) var(--a-ease),
-              box-shadow var(--a-dur-1) var(--a-ease);
+  transition: background var(--a-dur-1) var(--a-ease), color var(--a-dur-1) var(--a-ease);
 }
-.stat-card::after {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 2px;
-  background: var(--stat-color);
-  opacity: 0.35;
+.stat-card:last-child { border-right: 0; }
+.stat-card:hover { background: var(--a-bg-subtle); }
+.stat-card.is-selected { background: var(--a-bg-subtle); box-shadow: inset 0 -2px var(--stat-color); }
+.stat-card.is-online { --stat-color: var(--a-success); }
+.stat-card.is-active { --stat-color: var(--a-accent); }
+.stat-card.is-expired { --stat-color: var(--a-warning); }
+.stat-card.is-banned { --stat-color: var(--a-danger); }
+.stat-label {
+  color: var(--a-ink-3);
+  font-size: 11.5px;
+  line-height: 1.2;
 }
-.stat-card:hover {
-  transform: translateY(-1px);
-  border-color: var(--a-line-strong);
-  box-shadow: var(--a-shadow-pop);
-}
-.stat-card.is-selected {
-  border-color: var(--stat-color);
-  box-shadow: inset 0 0 0 1px var(--stat-color);
-}
-.stat-card.is-total { --stat-color: var(--a-accent); --stat-soft: var(--a-accent-soft); }
-.stat-card.is-online { --stat-color: var(--a-success); --stat-soft: var(--a-success-soft); }
-.stat-card.is-offline { --stat-color: var(--a-ink-3); --stat-soft: var(--a-bg-subtle); }
-.stat-card.is-active { --stat-color: var(--a-accent); --stat-soft: var(--a-accent-soft); }
-.stat-card.is-expired { --stat-color: var(--a-warning); --stat-soft: var(--a-warning-soft); }
-.stat-card.is-banned { --stat-color: var(--a-danger); --stat-soft: var(--a-danger-soft); }
-.stat-icon {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  background: var(--stat-soft);
-  color: var(--stat-color);
-}
-.stat-content {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.stat-label { font-size: 11.5px; color: var(--a-ink-3); }
 .stat-value {
-  font-size: 24px;
-  line-height: 1.15;
-  font-weight: 650;
-  letter-spacing: -0.03em;
   color: var(--a-ink);
+  font-size: 21px;
+  line-height: 1;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
-.stat-hint {
-  font-size: 10.5px;
-  color: var(--a-ink-4);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.stat-arrow {
-  margin-left: auto;
-  align-self: center;
-  color: var(--stat-color);
-  font-size: 13px;
-  opacity: 0;
-  transform: translateX(-3px);
-  transition: opacity var(--a-dur-1) var(--a-ease),
-              transform var(--a-dur-1) var(--a-ease);
-}
-.stat-card:hover .stat-arrow { opacity: 0.8; transform: translateX(0); }
+.stat-card.is-selected .stat-label,
+.stat-card.is-selected .stat-value { color: var(--stat-color); }
 
 .users-filter {
   margin-bottom: 0;
@@ -2916,6 +2934,9 @@ onBeforeUnmount(() => {
 .users-table { min-width: 1080px; }
 .users-table thead th { height: 40px; }
 .users-table tbody td { height: 58px; }
+/* 操作列标题与按钮居中（全局 .a-col-actions 默认右对齐） */
+.users-table .a-col-actions { text-align: center; }
+.users-table .a-col-actions .a-row { justify-content: center; }
 .users-table .sel-col {
   width: 38px;
   max-width: 38px;
@@ -3627,6 +3648,7 @@ onBeforeUnmount(() => {
   .card-op-modal {
     width: min(600px, calc(100vw - 24px));
     max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
   }
   .card-op-head { padding: 17px; }
   .card-op-body { padding: 17px; }
@@ -3759,11 +3781,20 @@ onBeforeUnmount(() => {
   .table-heading { flex-wrap: wrap; gap: 10px; }
   .table-legend { padding-left: 0; border-left: none; }
   .table-tools { width: 100%; justify-content: flex-end; }
+  .stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stat-card:nth-child(3) { border-right: 0; }
+  .stat-card:nth-child(-n+3) { border-bottom: 1px solid var(--a-line-faint); }
+  .stat-card:nth-last-child(-n+3) { border-bottom: 0; }
 }
 @media (max-width: 640px) {
   .hero-actions { width: 100%; }
   .hero-actions > * { flex: 1; justify-content: center; }
-  .stat-grid { grid-template-columns: 1fr; }
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stat-card { min-height: 66px; padding: 10px 12px; }
+  .stat-card:nth-child(odd) { border-right: 1px solid var(--a-line-faint); }
+  .stat-card:nth-child(even) { border-right: 0; }
+  .stat-card:nth-child(-n+4) { border-bottom: 1px solid var(--a-line-faint); }
+  .stat-card:nth-last-child(-n+2) { border-bottom: 0; }
   .table-tools { justify-content: space-between; }
 }
 </style>

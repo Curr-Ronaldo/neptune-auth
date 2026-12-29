@@ -103,9 +103,10 @@ onMounted(load)
   <div class="admin-page st-page">
     <!-- ══ 页头 ══ -->
     <header class="page-head a-rise">
-      <div class="head-main">
-        <h1 class="page-title">财务结算</h1>
-        <p class="page-desc">
+      <div class="head-main hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> SUPER ADMIN · FINANCE SETTLEMENT</div>
+        <h1 class="a-title">财务结算</h1>
+        <p class="hero-sub">
           按月统计各代理的期初余额、充值、消费与期末余额
           <span class="chip">{{ items.length }} 个代理</span>
           <span class="chip">期初 {{ money(summary.opening) }}</span>
@@ -255,18 +256,18 @@ onMounted(load)
   --fs-sm: 12px;
   --fs-2xs: 11px;
 
-  --lb-text: #1f1f1f;
-  --lb-text-2: #666666;
-  --lb-text-3: #8a8a8a;
-  --lb-text-4: #b0b0b0;
-  --lb-border: #e3e3e3;
-  --lb-border-2: #eeeeee;
-  --lb-fill: #0000001f;
-  --lb-fill-2: #0000000f;
-  --lb-fill-3: #00000008;
-  --lb-fill-4: #00000004;
-  --lb-bg: #ffffff;
-  --lb-bg-layout: #f8f8f8;
+  --lb-text: var(--text-primary);
+  --lb-text-2: var(--text-secondary);
+  --lb-text-3: var(--text-tertiary);
+  --lb-text-4: var(--text-tertiary);
+  --lb-border: var(--border);
+  --lb-border-2: var(--border-subtle);
+  --lb-fill: var(--fill-active);
+  --lb-fill-2: var(--fill-hover);
+  --lb-fill-3: var(--bg-hover);
+  --lb-fill-4: var(--bg-hover);
+  --lb-bg: var(--bg-container);
+  --lb-bg-layout: var(--bg-layout);
 
   --lb-radius: 8px;
   --lb-radius-sm: 6px;
@@ -329,7 +330,7 @@ onMounted(load)
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum";
 }
-.chip-in { color: #00864e; box-shadow: inset 0 0 0 1px #d4eccc; background: #f8fbf1; }
+.chip-in { color: var(--success-text); box-shadow: inset 0 0 0 1px var(--border-success); background: var(--surface-tint-success); }
 .chip-out { color: var(--lb-text-2); }
 
 .head-actions { display: flex; align-items: center; gap: 8px; flex: none; }
@@ -346,7 +347,7 @@ onMounted(load)
   cursor: pointer;
   transition: border-color var(--dur) var(--ease-standard);
 }
-.period-select:focus { border-color: #cccccc; }
+.period-select:focus { border-color: var(--border-strong); }
 
 .btn-line {
   display: inline-flex;
@@ -362,7 +363,7 @@ onMounted(load)
   cursor: pointer;
   transition: background var(--dur) var(--ease-standard), color var(--dur) var(--ease-standard);
 }
-.btn-line:hover { background: #fafafa; color: var(--lb-text); }
+.btn-line:hover { background: var(--fill-hover); color: var(--lb-text); }
 
 .btn-icon {
   display: grid;
@@ -376,7 +377,7 @@ onMounted(load)
   cursor: pointer;
   transition: background var(--dur) var(--ease-standard), color var(--dur) var(--ease-standard);
 }
-.btn-icon:hover { background: #fafafa; color: var(--lb-text); }
+.btn-icon:hover { background: var(--fill-hover); color: var(--lb-text); }
 .btn-icon.is-spinning svg { animation: spin 0.6s linear; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -413,29 +414,29 @@ onMounted(load)
   font-size: 13px;
   font-weight: 500;
   color: var(--lb-text-2);
-  background: #fafafa;
-  border-bottom: 1px solid #e8e8e8;
+  background: var(--bg-layout);
+  border-bottom: 1px solid var(--border-subtle);
   white-space: nowrap;
 }
 .st-table tbody td {
   overflow: hidden;
   text-overflow: ellipsis;
   padding: 12px 14px;
-  border-bottom: 1px solid #0000000a;
+  border-bottom: 1px solid var(--border-subtle);
   white-space: nowrap;
   vertical-align: middle;
   color: var(--lb-text);
   line-height: 20px;
 }
 .st-table tbody tr { transition: background var(--dur) var(--ease-standard); }
-.st-table tbody tr:hover { background: #00000008; }
+.st-table tbody tr:hover { background: var(--surface-row-hover); }
 
 /* 合计行 */
 .st-table tfoot td {
   height: 46px;
   padding: 0 14px;
-  background: #fafafa;
-  border-top: 1px solid #e8e8e8;
+  background: var(--bg-layout);
+  border-top: 1px solid var(--border-subtle);
   font-size: 13px;
   font-weight: 600;
   color: var(--lb-text);
@@ -455,7 +456,7 @@ onMounted(load)
   font-feature-settings: "tnum";
   letter-spacing: 0;
 }
-.num.is-in { color: #00864e; }
+.num.is-in { color: var(--success-text); }
 .num.is-out { color: var(--lb-text); }
 .num.strong { font-weight: 600; color: var(--lb-text); }
 .num.muted { color: var(--lb-text-3); }

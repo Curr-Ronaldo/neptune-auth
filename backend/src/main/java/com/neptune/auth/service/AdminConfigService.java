@@ -63,19 +63,77 @@ public class AdminConfigService {
         if (values == null || values.isEmpty()) {
             throw new BusinessException("没有要保存的设置项");
         }
+        if (values.keySet().stream().anyMatch(ProfileLeaseService::isLeaseSetting)) {
+            ProfileLeaseService.validateSettings(
+                    incomingOrExisting(values, ProfileLeaseService.KEY_IMAGE_TIMESTAMP),
+                    incomingOrExisting(values, ProfileLeaseService.KEY_IMAGE_SIZE),
+                    incomingOrExisting(values, ProfileLeaseService.KEY_U_WORLD));
+        }
         int saved = 0;
         for (Map.Entry<String, Object> e : values.entrySet()) {
-            if (e.getKey() != null && e.getKey().startsWith("auth_")) {
+            if ("security_client_hash_enforce".equals(e.getKey())) {
+                String value = e.getValue() == null ? "" : String.valueOf(e.getValue()).trim();
+                if (!value.matches("(?i:true|false|0|1)")) {
+                    throw new BusinessException("客户端哈希校验开关必须为 true/false 或 0/1");
+                }
+            } else if (e.getKey() != null && e.getKey().startsWith("auth_")) {
                 ClientAccessSettings.validate(e.getKey(), e.getValue());
+            } else if (ProfileLeaseService.isLeaseSetting(e.getKey())) {
+                ProfileLeaseService.validateSetting(e.getKey(), e.getValue());
             }
             SystemSetting s = settingMapper.selectOne(new LambdaQueryWrapper<SystemSetting>()
                     .eq(SystemSetting::getKeyName, e.getKey()));
-            if (s == null) continue;
-            s.setKeyValue(e.getValue() == null ? null : String.valueOf(e.getValue()));
-            settingMapper.updateById(s);
+            if (s == null) {
+                s = new SystemSetting();
+                s.setKeyName(e.getKey());
+                s.setLabel(e.getKey());
+                s.setKeyValue(e.getValue() == null ? null : String.valueOf(e.getValue()));
+                settingMapper.insert(s);
+            } else {
+                s.setKeyValue(e.getValue() == null ? null : String.valueOf(e.getValue()));
+                settingMapper.updateById(s);
+            }
             saved++;
         }
         return Map.of("ok", true, "saved", saved);
+    }
+
+    private String incomingOrExisting(Map<String, Object> values, String key) {
+        if (values.containsKey(key)) {
+            Object value = values.get(key);
+            return value == null ? null : String.valueOf(value);
+        }
+        return settingValue(key);
+    }
+
+    private String settingValue(String key) {
+        SystemSetting s = settingMapper.selectOne(new LambdaQueryWrapper<SystemSetting>()
+                .eq(SystemSetting::getKeyName, key));
+        return s == null ? null : s.getKeyValue();
+    }
+
+    /** 已下线/历史设置项的中文名，审计日志里找不到 label 时用 */
+    private static final Map<String, String> SETTING_FALLBACK = Map.of(
+            "security_login_rate", "登录安全限流",
+            "auth_heartbeat_interval", "心跳间隔",
+            "auth_session_ttl", "会话有效期",
+            "auth_bind_ip", "绑定 IP 校验",
+            "profile_lease_image_timestamp", "Profile 租约-游戏镜像时间戳",
+            "profile_lease_image_size", "Profile 租约-游戏镜像大小",
+            "profile_lease_u_world", "Profile 租约-UWorld 偏移");
+
+    /** 把设置项 key 翻译成中文名（审计日志用），找不到时回退 key 本身 */
+    public String describeSettingKeys(java.util.Collection<String> keys) {
+        if (keys == null || keys.isEmpty()) return "";
+        List<String> out = new ArrayList<>();
+        for (String k : keys) {
+            SystemSetting s = settingMapper.selectOne(new LambdaQueryWrapper<SystemSetting>()
+                    .eq(SystemSetting::getKeyName, k));
+            String label = s != null ? s.getLabel() : null;
+            if (label == null || label.isBlank()) label = SETTING_FALLBACK.get(k);
+            out.add(label != null && !label.isBlank() ? label : k);
+        }
+        return String.join("、", out);
     }
 
     // ══ 公告与推送 ════════════════════════════════════════════════

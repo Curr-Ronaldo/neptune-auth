@@ -54,7 +54,7 @@ const groups = ref<Group[]>([
           { name: 'password', in: 'body', type: 'string', required: true, desc: '密码，至少 6 位' },
           { name: 'hwid', in: 'body', type: 'string', required: false, desc: '设备指纹（64 位十六进制 SHA-256），留空则不绑定' },
           { name: 'device_components', in: 'body', type: 'object', required: false, desc: '5 项采集值，用于后续换硬件时的模糊匹配' },
-          { name: 'client_ip', in: 'body', type: 'string', required: false, desc: '客户端 IP，不传则由服务端从请求头取' },
+          { name: 'client_ip', in: 'body', type: 'string', required: false, desc: '旧版兼容字段，服务端忽略；来源 IP 从可信请求头解析' },
         ],
         reqSample:
           'POST /api/v1/client/register HTTP/1.1\n' +
@@ -136,7 +136,7 @@ const groups = ref<Group[]>([
           { name: 'password', in: 'body', type: 'string', required: true, desc: '密码' },
           { name: 'hwid', in: 'body', type: 'string', required: false, desc: '设备指纹（64 位十六进制 SHA-256）' },
           { name: 'device_components', in: 'body', type: 'object', required: false, desc: '5 项采集值：machine_guid / volume_serial / smbios_uuid / baseboard_serial / cpu_sig（用于模糊匹配）' },
-          { name: 'client_ip', in: 'body', type: 'string', required: false, desc: '客户端 IP（服务端用它判"同一网络"，不传则取连接 IP）' },
+          { name: 'client_ip', in: 'body', type: 'string', required: false, desc: '旧版兼容字段，服务端忽略；同网络判定使用可信请求来源 IP' },
         ],
         reqSample:
           'POST /api/v1/client/login HTTP/1.1\n' +
@@ -265,7 +265,7 @@ const groups = ref<Group[]>([
           { name: 'code', in: 'body', type: 'string', required: true, desc: '卡密码，例如 D30-XXXX...' },
           { name: 'machine_code', in: 'body', type: 'string', required: true, desc: '设备指纹，卡密绑定到该设备' },
           { name: 'session_id', in: 'body', type: 'string', required: false, desc: '会话令牌；推荐携带，可拦截被踢/过期/黑名单' },
-          { name: 'client_ip', in: 'body', type: 'string', required: false, desc: '客户端 IP' },
+          { name: 'client_ip', in: 'body', type: 'string', required: false, desc: '旧版兼容字段，服务端忽略；来源 IP 取可信请求来源' },
         ],
         reqSample:
           'POST /api/v1/client/redeem HTTP/1.1\n' +
@@ -358,7 +358,7 @@ const groups = ref<Group[]>([
         params: [
           { name: 'username', in: 'body', type: 'string', required: true, desc: '账号' },
           { name: 'password', in: 'body', type: 'string', required: true, desc: '密码' },
-          { name: 'client_ip', in: 'body', type: 'string', required: false, desc: '客户端 IP' },
+          { name: 'client_ip', in: 'body', type: 'string', required: false, desc: '旧版兼容字段，服务端忽略；来源 IP 取可信请求来源' },
         ],
         reqSample:
           'POST /api/v1/client/unbind HTTP/1.1\n' +
@@ -445,6 +445,99 @@ const groups = ref<Group[]>([
       },
     ],
   },
+  {
+    id: 'kernel',
+    name: '内核布局 API',
+    icon: 'shield',
+    apis: [
+      {
+        id: 'kernel-layout-get',
+        method: 'GET',
+        path: '/kernel-layout?guid=248AB5CD0A913049450C64B1067C7A93&age=1',
+        title: '查询内核布局',
+        desc: '客户端内置 GUID+Age 表未命中时按需查询单条 _EPROCESS 布局；无需登录，走现有客户端请求签名。',
+        params: [
+          { name: 'guid', in: 'query', type: 'string', required: true, desc: '32 位十六进制 ntkrnlmp.pdb GUID' },
+          { name: 'age', in: 'query', type: 'number', required: true, desc: 'PDB Age，必须大于 0' },
+        ],
+        resSample:
+          '{\n' +
+          '  "ok": true,\n' +
+          '  "found": true,\n' +
+          '  "guid": "AA8FA4A74EFDDFBC0C94E218EF60D1B7",\n' +
+          '  "age": 1,\n' +
+          '  "pdb_name": "ntkrnlmp.pdb",\n' +
+          '  "eprocess_size": 2624,\n' +
+          '  "pid": 1088,\n' +
+          '  "vm": 1664,\n' +
+          '  "section_base": 1312,\n' +
+          '  "create_time": 1128,\n' +
+          '  "working_set": 136,\n' +
+          '  "support_kind": "full"\n' +
+          '}',
+        notes: [
+          '未命中返回 {"ok":true,"found":false}（HTTP 200）。',
+          'guid 非法返回 HTTP 400；working_set 是 instance + working_set 的合成值。',
+        ],
+      },
+      {
+        id: 'kernel-layout-upload',
+        method: 'POST',
+        path: '/kernel-layout',
+        title: '上传内核布局',
+        desc: '客户端首次适配新内核成功后自动上传布局记录；只插入不覆盖已有记录，新记录直接启用。',
+        params: [
+          { name: 'guid', in: 'body', type: 'string', required: true, desc: '32 位十六进制 GUID' },
+          { name: 'image_age', in: 'body', type: 'number', required: true, desc: 'PDB Age' },
+          { name: 'pdb_name', in: 'body', type: 'string', required: false, desc: '默认 ntkrnlmp.pdb' },
+          { name: 'eprocess_size', in: 'body', type: 'number', required: true, desc: '_EPROCESS 大小' },
+          { name: 'pid', in: 'body', type: 'number', required: true, desc: 'UniqueProcessId 偏移' },
+          { name: 'vm', in: 'body', type: 'number', required: true, desc: 'Vm 偏移' },
+          { name: 'section_base', in: 'body', type: 'number', required: true, desc: 'SectionBaseAddress 偏移' },
+          { name: 'create_time', in: 'body', type: 'number', required: true, desc: 'CreateTime 偏移' },
+          { name: 'working_set', in: 'body', type: 'number', required: true, desc: 'WorkingSet 原始偏移' },
+          { name: 'full_size', in: 'body', type: 'number', required: false, desc: '_MMSUPPORT_FULL 大小' },
+          { name: 'instance', in: 'body', type: 'number', required: false, desc: '_MMSUPPORT_FULL.Instance 偏移' },
+          { name: 'instance_size', in: 'body', type: 'number', required: false, desc: '_MMSUPPORT_INSTANCE 大小' },
+          { name: 'working_set_width', in: 'body', type: 'number', required: false, desc: '通常为 8' },
+          { name: 'support_kind', in: 'body', type: 'string', required: false, desc: 'full 或 legacy' },
+        ],
+        reqSample:
+          'POST /api/v1/client/kernel-layout HTTP/1.1\n' +
+          'Host: 127.0.0.1:8081\n' +
+          'Content-Type: application/json\n\n' +
+          '{\n' +
+          '  "guid": "248AB5CD0A913049450C64B1067C7A93",\n' +
+          '  "image_age": 1,\n' +
+          '  "pdb_name": "ntkrnlmp.pdb",\n' +
+          '  "eprocess_size": 2624,\n' +
+          '  "pid": 1088,\n' +
+          '  "vm": 1664,\n' +
+          '  "section_base": 1312,\n' +
+          '  "create_time": 1128,\n' +
+          '  "working_set": 136,\n' +
+          '  "full_size": 320,\n' +
+          '  "instance": 0,\n' +
+          '  "instance_size": 192,\n' +
+          '  "working_set_width": 8,\n' +
+          '  "support_kind": "full"\n' +
+          '}',
+        resSample:
+          '{\n' +
+          '  "ok": true,\n' +
+          '  "inserted": true,\n' +
+          '  "existed": false,\n' +
+          '  "guid": "248AB5CD0A913049450C64B1067C7A93",\n' +
+          '  "age": 1\n' +
+          '}',
+        notes: [
+          '已存在时返回 {"ok":true,"inserted":false,"existed":true,...}，不覆盖管理员维护的数据。',
+          '无需登录，走现有 /api/v1/client/** 请求 HMAC 签名与响应 Ed25519 签名；同一 HWID/IP 10 分钟最多 5 次。',
+          '服务端校验 GUID、age、偏移字段不越界、support_kind 为 full/legacy；上传者 HWID/IP 写入后端日志。',
+        ],
+      },
+    ],
+  },
 ])
 
 const activeId = ref('register')
@@ -527,9 +620,10 @@ onMounted(() => {
   <div class="admin-page docs-page">
     <!-- 页头 -->
     <header class="a-head a-rise">
-      <div class="a-head-main">
+      <div class="a-head-main hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> SUPER ADMIN · API REFERENCE</div>
         <h1 class="a-title">API 文档</h1>
-        <p class="a-sub">Neptune 客户端对接接口 · 共 {{ allApis.length }} 个</p>
+        <p class="hero-sub">Neptune 客户端对接接口 · 共 {{ allApis.length }} 个</p>
       </div>
     </header>
 
@@ -1194,7 +1288,7 @@ onMounted(() => {
   box-shadow: inset 0 0 0 1px var(--a-accent-line);
   font-size: 12px;
   line-height: 1.7;
-  color: #1e4fae;
+  color: var(--info-text);
 }
 .doc-tip svg { flex: none; margin-top: 2px; }
 
@@ -1221,7 +1315,7 @@ onMounted(() => {
   place-items: center;
   border-radius: 50%;
   background: var(--a-primary);
-  color: #fafafa;
+  color: var(--btn-primary-text);
   font-size: 11px;
   font-weight: 600;
 }

@@ -104,6 +104,26 @@ public interface AdminDashboardMapper {
                                               @Param("end") LocalDateTime end);
 
     @Select("""
+            SELECT DATE(sampled_at) AS day,
+                   MAX(online_users) AS peak,
+                   ROUND(AVG(online_users)) AS avg_online
+            FROM client_online_sample
+            WHERE sampled_at >= #{start} AND sampled_at < #{end}
+            GROUP BY DATE(sampled_at)
+            """)
+    List<Map<String, Object>> onlineTrend(@Param("start") LocalDateTime start,
+                                          @Param("end") LocalDateTime end);
+
+    @Select("""
+            SELECT DATE(create_time) AS day, COUNT(*) AS logins
+            FROM client_login_log
+            WHERE result = 'ok' AND create_time >= #{start} AND create_time < #{end}
+            GROUP BY DATE(create_time)
+            """)
+    List<Map<String, Object>> loginTrend(@Param("start") LocalDateTime start,
+                                         @Param("end") LocalDateTime end);
+
+    @Select("""
             SELECT COUNT(DISTINCT agent_id)
             FROM (SELECT * FROM agent_ledger WHERE agent_id IN
                (SELECT id FROM agent WHERE parent_id =

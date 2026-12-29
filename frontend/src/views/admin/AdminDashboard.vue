@@ -9,6 +9,9 @@ interface DailyPoint {
   recharge: number
   registrations: number
   activations: number
+  online_peak: number
+  online_avg: number
+  logins: number
 }
 interface AgentRank {
   id: number
@@ -84,6 +87,15 @@ const onlineRate = computed(() => data.value?.users_total ? Math.round((data.val
 const registrationTotal = computed(() => points.value.reduce((sum, point) => sum + Number(point.registrations || 0), 0))
 const revenueTrendTotal = computed(() => points.value.reduce((sum, point) => sum + Number(point.revenue || 0), 0))
 const maxRegistration = computed(() => Math.max(1, ...registrationSeries.value, ...activationSeries.value))
+const onlinePeakSeries = computed(() => points.value.map((p) => Number(p.online_peak || 0)))
+const onlineAvgSeries = computed(() => points.value.map((p) => Number(p.online_avg || 0)))
+const loginSeries = computed(() => points.value.map((p) => Number(p.logins || 0)))
+const onlineTrendPeak = computed(() => Math.max(0, ...onlinePeakSeries.value))
+const onlineTrendAvg = computed(() => {
+  const days = points.value.filter((p) => Number(p.online_peak || 0) > 0)
+  return days.length ? Math.round(days.reduce((sum, p) => sum + Number(p.online_avg || 0), 0) / days.length) : 0
+})
+const onlineExtraRows = computed(() => [{ label: '登录次数', values: loginSeries.value, unit: ' 次' }])
 
 const cardStates = computed(() => [
   { key: 'unused', label: '待售库存', value: data.value?.cards_unused || 0, tone: 'green' },
@@ -136,10 +148,10 @@ onMounted(load)
 <template>
   <div class="admin-page overview-page">
     <header class="a-head overview-head a-rise">
-      <div class="a-head-main">
-        <div class="eyebrow"><span class="live-dot"></span> NEPTUNE · OPERATIONS</div>
+      <div class="a-head-main hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> NEPTUNE · OPERATIONS</div>
         <h1 class="a-title">平台总览</h1>
-        <p class="a-sub">经营、增长与服务状态一屏掌握 <span v-if="lastUpdate" class="sync-tag">· 更新于 {{ lastUpdate }}</span></p>
+        <p class="hero-sub">经营、增长与服务状态一屏掌握 <span v-if="lastUpdate" class="sync-tag">· 更新于 {{ lastUpdate }}</span></p>
       </div>
       <div class="a-head-actions">
         <span class="window-note">在线口径：{{ data?.online_window_seconds || 90 }} 秒心跳</span>
@@ -206,6 +218,15 @@ onMounted(load)
         <div class="bar-legend"><span><i class="legend-square is-registration"></i>新注册账号</span><span><i class="legend-square is-activation"></i>卡密激活</span></div>
       </section>
     </div>
+
+    <section class="a-panel a-rise chart-panel online-trend-panel">
+      <div class="a-panel-head chart-head"><div><div class="section-kicker">ONLINE HISTORY</div><h2 class="a-panel-title">用户在线趋势</h2><p class="a-panel-sub">每 5 分钟采样在线人数，按天统计峰值与平均在线；历史日期由会话活跃与登录记录估算</p></div>
+        <div class="segmented"><button v-for="days in ['7','30']" :key="days" :class="{ selected: trendRange === days }" @click="trendRange = days as '7' | '30'">{{ days }} 天</button></div>
+      </div>
+      <div class="chart-summary"><strong>{{ number(data?.users_online) }}</strong><span>当前在线</span><i></i><span>近 {{ trendRange }} 天峰值 {{ number(onlineTrendPeak) }} 人</span><i></i><span>平均在线 {{ number(onlineTrendAvg) }} 人</span></div>
+      <div v-if="loading" class="chart-placeholder a-skeleton"></div>
+      <TrendChart v-else :values="onlinePeakSeries" :labels="labels" :secondary="onlineAvgSeries" :extra-rows="onlineExtraRows" :height="206" unit=" 人" primary-label="峰值在线" secondary-label="平均在线" tone="blue" />
+    </section>
 
     <div class="overview-grid operations-grid">
       <section class="a-panel a-rise online-panel">
@@ -297,6 +318,7 @@ onMounted(load)
 .overview-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; margin-bottom: 12px; }
 .trend-grid-layout { grid-template-columns: 1.08fr .92fr; }
 .chart-panel { min-width: 0; overflow: hidden; }
+.online-trend-panel { margin-bottom: 12px; }
 .chart-head { align-items: flex-start; min-height: 68px; }
 .chart-head .a-panel-title, .a-panel-head .a-panel-title { margin-top: 2px; }
 .chart-head .a-panel-sub { font-size: 10px; }
@@ -307,7 +329,7 @@ onMounted(load)
 .chart-summary strong { color: var(--a-ink); font-size: 18px; font-weight: 620; letter-spacing: -.4px; font-variant-numeric: tabular-nums; }
 .chart-summary i { width: 3px; height: 3px; margin: 0 2px; border-radius: 50%; background: var(--a-ink-4); }
 .chart-panel :deep(.trend-stop) { stop-color: #fff; stop-opacity: 0; }
-.chart-panel :deep(.trend) { padding: 0 12px 8px; background: #fff; }
+.chart-panel :deep(.trend) { padding: 0 12px 8px; background: transparent; }
 .chart-placeholder { height: 205px; margin: 8px 18px 16px; }
 .panel-link { flex: none; color: var(--info-text); font-size: 10.5px; }
 .panel-link:hover, .inline-link:hover { text-decoration: underline; }

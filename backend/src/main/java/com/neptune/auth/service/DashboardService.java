@@ -200,10 +200,9 @@ public class DashboardService {
         out.put("discount", agent.getDiscount());
         out.put("unit_price", agent.getUnitPrice());
         out.put("quota_price", agent.getUnitPrice());
-        out.put("agent_quota_price", agent.getUnitPrice().multiply(agent.getDiscount())
-                .setScale(4, java.math.RoundingMode.HALF_UP));
-        out.put("agent_unit_price", agent.getUnitPrice().multiply(agent.getDiscount())
-                .setScale(4, java.math.RoundingMode.HALF_UP));
+        // 实际提卡单价：总代理 = 单价 × 折扣，下级 = 自己单价
+        out.put("agent_quota_price", CardService.billingUnitPrice(agent));
+        out.put("agent_unit_price", CardService.billingUnitPrice(agent));
         out.put("spend_trend", spendTrend);
         out.put("redeems_trend", redeemsTrend);
         out.put("generate_trend", spendTrend.stream().map(s -> {

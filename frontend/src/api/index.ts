@@ -111,6 +111,8 @@ export interface CardType {
   name: string
   prefix: string
   duration_days: number
+  duration_hours?: number
+  total_hours?: number
   points_per_day: number
   points_cost: number
   unit_price: number
@@ -134,12 +136,15 @@ export interface CardItem {
   agent_id?: number | null
   agent_name?: string
   duration_days: number
+  duration_hours?: number
   unit_price: number
   points_cost: number
   machine_code: string
   redeemed_count: number
   /** 剩余天数（后端算好返回） */
   remain_days?: number
+  /** 剩余小时（小时卡密使用） */
+  remain_hours?: number
   /** 剩余价值 = 剩余天数 × 单价 */
   residual_value?: number
   activated_at?: string
@@ -159,6 +164,7 @@ export interface BatchItem {
   batch_id: string
   cards: number
   days_each: number
+  hours_each?: number
   amount: number
   unit_price: number
   card_type_id: number

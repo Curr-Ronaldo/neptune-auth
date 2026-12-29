@@ -176,6 +176,77 @@ def releases(panel: dict, token: str) -> list[dict]:
     return res.get("items") or []
 
 
+KEEP_RELEASES = 10
+
+
+def is_protected_release(rel: dict) -> bool:
+    """依赖库（libs-v1）永远不参与客户端旧版本清理。"""
+    tag = str(rel.get("tag_name") or "").strip().lower()
+    name = str(rel.get("name") or "")
+    return tag in ("libs-v1", "v1") or tag.startswith("libs-") or "依赖库" in name
+
+
+def release_has_client_exe(rel: dict) -> bool:
+    for asset in rel.get("assets") or []:
+        if str(asset.get("name") or "").lower().endswith(".exe"):
+            return True
+    return False
+
+
+def release_recency_key(rel: dict) -> tuple:
+    return (str(rel.get("created_at") or ""), int(rel.get("id") or 0))
+
+
+def list_gitee_releases(api: str, owner: str, repo: str, token: str) -> list[dict]:
+    out: list[dict] = []
+    page = 1
+    while True:
+        res = http_json(f"{api}/repos/{owner}/{repo}/releases?page={page}&per_page=100",
+                        token=token)
+        if not isinstance(res, list) or not res:
+            break
+        out.extend(res)
+        if len(res) < 100:
+            break
+        page += 1
+    return out
+
+
+def delete_gitee_release(api: str, owner: str, repo: str, token: str, rel: dict) -> bool:
+    tag = str(rel.get("tag_name") or "")
+    if is_protected_release(rel):
+        print(f"      跳过保护版本 {tag}（依赖库）")
+        return False
+    rid = rel.get("id")
+    if not rid:
+        return False
+    http_json(f"{api}/repos/{owner}/{repo}/releases/{rid}", token=token, method="DELETE")
+    print(f"      删除旧版本 {tag}（id={rid}）")
+    return True
+
+
+def prune_gitee_releases(api: str, owner: str, repo: str, token: str,
+                         keep: int = KEEP_RELEASES) -> int:
+    """只保留最近 keep 个带 exe 的客户端版本；没有 exe 的失败 release 也清掉。"""
+    rels = list_gitee_releases(api, owner, repo, token)
+    clients = []
+    deleted = 0
+    for rel in rels:
+        if is_protected_release(rel):
+            continue
+        if not release_has_client_exe(rel):
+            if delete_gitee_release(api, owner, repo, token, rel):
+                deleted += 1
+            continue
+        clients.append(rel)
+    clients.sort(key=release_recency_key, reverse=True)
+    for rel in clients[keep:]:
+        if delete_gitee_release(api, owner, repo, token, rel):
+            deleted += 1
+    print(f"      Gitee 客户端版本保留 {min(len(clients), keep)} 个，删除 {deleted} 个；依赖库未动")
+    return deleted
+
+
 def next_letter(items: list[dict], mmdd: str) -> str:
     """当天已用到第几个字母：Neptune<MMDD><字母>.exe 里取最大字母 +1。"""
     used = set()
@@ -284,10 +355,15 @@ def main() -> None:
 
     exist = http_json(f"{api}/repos/{owner}/{repo}/releases/tags/{tag}", token=gtoken)
     if isinstance(exist, dict) and exist.get("id"):
-        raise SystemExit(f"Gitee 上 release {tag} 已存在（版本发过了）。"
-                         f"先去 Gitee 删掉它，或用 --version 换一个版本号")
+        if release_has_client_exe(exist):
+            raise SystemExit(f"Gitee 上 release {tag} 已存在（版本发过了）。"
+                             f"先去 Gitee 删掉它，或用 --version 换一个版本号")
+        print(f"      Gitee release {tag} 没有 exe（上次上传未完成），删除后重试")
+        delete_gitee_release(api, owner, repo, gtoken, exist)
 
-    print(f"[4/5] 创建 release {tag} 并上传 {new_name} …")
+    print(f"[4/5] 清理 Gitee 旧版本（保留最近 {KEEP_RELEASES} 个，依赖库 libs-v1 保留）…")
+    prune_gitee_releases(api, owner, repo, gtoken, KEEP_RELEASES)
+    print(f"      创建 release {tag} 并上传 {new_name} …")
     rel = http_json(f"{api}/repos/{owner}/{repo}/releases", token=gtoken, method="POST",
                     body={"tag_name": tag, "name": f"Neptune {tag}",
                           "body": f"{new_name}", "target_commitish": "master",
@@ -303,6 +379,10 @@ def main() -> None:
         raise SystemExit(f"上传失败：{up.get('message') or str(up)[:300]}")
     print(f"      上传完成，用时 {time.time() - t0:.1f}s")
     print(f"      直链 {url}")
+    try:
+        prune_gitee_releases(api, owner, repo, gtoken, KEEP_RELEASES)
+    except SystemExit as exc:
+        print(f"      ! 上传后清理旧版本失败：{exc}")
 
     print("[5/5] 登记到面板 …")
     reg = http_json(f"{panel['base_url']}/api/v1/admin/releases/register", token=token,

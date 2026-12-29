@@ -24,6 +24,8 @@ public class AgentCardType {
     private String prefix;
     /** 有效期天数 */
     private Integer durationDays;
+    /** 额外有效期小时数（与天数叠加，支持纯小时卡种） */
+    private Integer durationHours;
     /** 每天消耗点数 */
     private BigDecimal pointsPerDay;
     /** 代理商单价（元/天） */
@@ -56,6 +58,14 @@ public class AgentCardType {
     public void setPrefix(String prefix) { this.prefix = prefix; }
     public Integer getDurationDays() { return durationDays; }
     public void setDurationDays(Integer durationDays) { this.durationDays = durationDays; }
+    public Integer getDurationHours() { return durationHours; }
+    public void setDurationHours(Integer durationHours) { this.durationHours = durationHours; }
+    /** 总有效期（小时）= 天数×24 + 额外小时 */
+    public int totalHours() {
+        int d = durationDays == null ? 0 : durationDays;
+        int h = durationHours == null ? 0 : durationHours;
+        return d * 24 + h;
+    }
     public BigDecimal getPointsPerDay() { return pointsPerDay; }
     public void setPointsPerDay(BigDecimal pointsPerDay) { this.pointsPerDay = pointsPerDay; }
     public BigDecimal getUnitPrice() { return unitPrice; }

@@ -565,10 +565,11 @@ public class AdminUserService {
             m.put("code", c.getCode());
             m.put("status", c.getStatus());
             m.put("duration_days", c.getDurationDays());
+            m.put("duration_hours", c.getDurationHours());
             m.put("unit_price", c.getUnitPrice());
             m.put("batch_id", c.getBatchId());
             m.put("type_name", typeNames.getOrDefault(c.getCardTypeId(), "—"));
-            m.put("agent_name", agentNames.getOrDefault(c.getAgentId(), "#" + c.getAgentId()));
+            m.put("agent_name", agentLabel(agentNames, c.getAgentId()));
             m.put("activated_time", c.getActivatedTime());
             m.put("expire_time", c.getExpireTime());
             m.put("disabled_reason", c.getDisabledReason());
@@ -626,21 +627,12 @@ public class AdminUserService {
         return Map.of("ok", true, "id", u.getId(), "username", u.getUsername());
     }
 
-    /** 封停 / 解封（支持到期自动解封） */
+    /** 封停 / 解封（账号维度；卡密状态独立管理） */
     @Transactional
     public Map<String, Object> setBanned(Long id, boolean banned, String reason, String expireAt) {
         lockUser(id);
         ClientUser u = mustGet(id);
-        List<AgentCard> cards = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
-                .eq(AgentCard::getUserId, id).orderByAsc(AgentCard::getId).last("FOR UPDATE"));
-        for (AgentCard c : cards) {
-            if (Integer.valueOf(1).equals(c.getLoginGuardLocked())) {
-                throw new BusinessException("请通过所属代理登录频率解封接口恢复");
-            }
-        }
-        if (!banned && cards.stream().anyMatch(c -> "disabled".equals(c.getStatus()))) {
-            throw new BusinessException("请先通过专用解封接口恢复卡密", 403);
-        }
+        String oldBanReason = u.getBanReason();
         u.setStatus(banned ? "banned" : "active");
         u.setBanReason(banned ? (reason == null || reason.isBlank() ? "管理员封停" : reason) : null);
         u.setEnabled(banned ? 0 : 1);
@@ -651,25 +643,32 @@ public class AdminUserService {
         userMapper.updateById(u);
 
         int affected = 0;
-        LocalDateTime now = LocalDateTime.now();
-        for (AgentCard c : cards) {
-            if (banned) {
-                if ("disabled".equals(c.getStatus())) continue;
-                c.setStatus("disabled");
-                c.setDisabledReason(u.getBanReason());
-                c.setDisabledBy("admin");
-                c.setDisabledByAgentId(null);
-                c.setDisabledByAdminId(null);
-            } else {
-                if (!"disabled".equals(c.getStatus())) continue;
+        if (!banned) {
+            // 兼容旧数据：旧版账号封禁会把名下卡密一起置为 disabled。
+            // 解封时只恢复“随账号封禁”被禁用的卡，单独封卡/代理封卡/登录频率锁定的卡保持原样。
+            List<AgentCard> legacyCards = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
+                    .eq(AgentCard::getUserId, id)
+                    .eq(AgentCard::getStatus, "disabled")
+                    .eq(AgentCard::getDisabledBy, "admin")
+                    .isNull(AgentCard::getDisabledByAdminId)
+                    .isNull(AgentCard::getDisabledByAgentId)
+                    .orderByAsc(AgentCard::getId).last("FOR UPDATE"));
+            LocalDateTime now = LocalDateTime.now();
+            for (AgentCard c : legacyCards) {
+                if (oldBanReason != null && c.getDisabledReason() != null
+                        && !oldBanReason.equals(c.getDisabledReason())) {
+                    continue;
+                }
                 boolean alive = c.getExpireTime() != null && c.getExpireTime().isAfter(now);
                 c.setStatus(alive ? "activated" : "expired");
                 c.setDisabledReason(null);
                 c.setDisabledBy(null);
+                c.setDisabledByAgentId(null);
+                c.setDisabledByAdminId(null);
+                c.setUpdateBy("admin");
+                cardMapper.updateById(c);
+                affected++;
             }
-            c.setUpdateBy("admin");
-            cardMapper.updateById(c);
-            affected++;
         }
 
         Map<String, Object> out = new LinkedHashMap<>();
@@ -818,6 +817,7 @@ public class AdminUserService {
             m.put("type_name", typeNames.getOrDefault(c.getCardTypeId(), "—"));
             m.put("agent_name", agentNames.getOrDefault(c.getAgentId(), "超级管理员"));
             m.put("duration_days", c.getDurationDays());
+            m.put("duration_hours", c.getDurationHours());
             m.put("unit_price", c.getUnitPrice());
             m.put("activated_time", c.getActivatedTime());
             m.put("expire_time", c.getExpireTime());
@@ -941,10 +941,9 @@ public class AdminUserService {
                 maxExpire = c.getExpireTime();
                 latestCard = c;
             }
-            if (c.getUnitPrice() != null && c.getDurationDays() != null) {
+            if (c.getUnitPrice() != null) {
                 totalFee = totalFee.add(c.getUnitPrice()
-                        .multiply(BigDecimal.valueOf(c.getDurationDays()))
-                        .multiply(BigDecimal.valueOf(24)));
+                        .multiply(BigDecimal.valueOf(c.totalHours())));
             }
             if (c.getAgentId() != null) {
                 agentIds.add(c.getAgentId());
@@ -971,6 +970,7 @@ public class AdminUserService {
             currentCard.put("code", latestCard.getCode());
             currentCard.put("type_name", typeNames.getOrDefault(latestCard.getCardTypeId(), "—"));
             currentCard.put("duration_days", latestCard.getDurationDays());
+            currentCard.put("duration_hours", latestCard.getDurationHours());
             currentCard.put("expire_time", latestCard.getExpireTime());
         }
 
@@ -993,5 +993,13 @@ public class AdminUserService {
         m.put("remark", u.getRemark());
         m.put("create_time", u.getCreateTime());
         return m;
+    }
+
+    /** 与平台卡约定一致：不存在代理记录的平台卡（agent_id=1）统一显示为「平台」 */
+    private static String agentLabel(Map<Long, String> agents, Long agentId) {
+        if (agentId == null || agentId == 0L) return "平台";
+        String name = agents.get(agentId);
+        if (name != null) return name;
+        return agentId == 1L ? "平台" : "#" + agentId;
     }
 }

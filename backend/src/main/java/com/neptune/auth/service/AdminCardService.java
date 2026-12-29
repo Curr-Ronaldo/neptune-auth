@@ -533,9 +533,13 @@ public class AdminCardService {
     }
 
     /**
-     * 作者端生成卡密：卡密仍归属选定代理，但**不校验余额、不扣代理余额、不记扣费流水**。
+     * 作者端生成卡密：agentId 为空时生成平台卡密（归属作者端 1）；
+     * 传入 agentId 时仍按旧逻辑为该代理生成，均不扣代理余额。
      */
     public Map<String, Object> generate(Long agentId, Long cardTypeId, int count, String remark) {
+        if (agentId == null) {
+            return cardService.generatePlatform(cardTypeId, count, remark);
+        }
         return cardService.generate(agentId, cardTypeId, count, remark, true);
     }
 }

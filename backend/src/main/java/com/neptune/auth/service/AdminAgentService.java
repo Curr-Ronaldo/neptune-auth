@@ -328,7 +328,11 @@ public class AdminAgentService {
         if (note == null || note.isBlank()) {
             throw new BusinessException("请填写调整原因（会记入流水）");
         }
-        Agent a = mustGet(id);
+        Agent a = agentMapper.selectOne(new LambdaQueryWrapper<Agent>()
+                .eq(Agent::getId, id).last("FOR UPDATE"));
+        if (a == null) {
+            throw new BusinessException("代理不存在", 404);
+        }
         BigDecimal old = a.getBalance() == null ? BigDecimal.ZERO : a.getBalance();
         BigDecimal next;
         if ("set".equals(mode)) {

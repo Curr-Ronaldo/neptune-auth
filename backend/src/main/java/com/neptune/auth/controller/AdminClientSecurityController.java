@@ -1,5 +1,7 @@
 package com.neptune.auth.controller;
 
+import com.neptune.auth.common.ClientIpUtils;
+
 import com.neptune.auth.common.BusinessException;
 import com.neptune.auth.config.AdminAuthInterceptor;
 import com.neptune.auth.service.AdminSystemService;
@@ -52,12 +54,7 @@ public class AdminClientSecurityController {
     }
 
     private static String ip(HttpServletRequest r) {
-        String xff = r.getHeader("X-Forwarded-For");
-        if (xff != null && !xff.isBlank()) {
-            int c = xff.indexOf(',');
-            return c > 0 ? xff.substring(0, c).trim() : xff.trim();
-        }
-        return r.getRemoteAddr();
+        return ClientIpUtils.ipv4(r);
     }
 
     // ══ 黑名单 ═════════════════════════════════════════════════════

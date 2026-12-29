@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { AgentInfo } from '../api'
 import { useScope, normalizeCardType, type SharedCardType } from '../api/scope'
 import { toastError, toastSuccess } from '../composables/useToast'
+import { money } from '../utils/money'
 
 const props = defineProps<{ agent?: AgentInfo | null }>()
 
@@ -26,15 +27,32 @@ const showSortMenu = ref(false)
 const page = ref(1)
 const pageSize = ref(10)
 const showPageSize = ref(false)
+/** 无 cardTypes 权限时代理只读沿用平台卡种 */
+const platformFallback = ref(false)
 
-const money = (v: number | undefined) => `¥${(Number(v) || 0).toFixed(2)}`
 
-/** 天数文案 */
-const daysText = (days: number) => {
-  if (!days || days <= 0) return '永久有效'
-  if (days >= 365 && days % 365 === 0) return `${days / 365} 年`
-  if (days >= 30 && days % 30 === 0) return `${days / 30} 个月`
-  return `${days} 天`
+/** 天数/小时文案：支持按天、按小时和组合时长 */
+const daysText = (days: number, hours = 0) => {
+  const d = Number(days) || 0
+  const h = Number(hours) || 0
+  if (d <= 0 && h <= 0) return '永久有效'
+  if (d > 0 && h <= 0) {
+    if (d >= 365 && d % 365 === 0) return `${d / 365} 年`
+    if (d >= 30 && d % 30 === 0) return `${d / 30} 个月`
+    return `${d} 天`
+  }
+  if (d <= 0) return `${h} 小时`
+  return `${d} 天 ${h} 小时`
+}
+
+/** 卡片头部的大数字与单位 */
+const durationParts = (days?: number, hours?: number) => {
+  const d = Number(days) || 0
+  const h = Number(hours) || 0
+  if (d > 0 && h > 0) return { value: d * 24 + h, unit: '小时' }
+  if (d > 0) return { value: d, unit: '天' }
+  if (h > 0) return { value: h, unit: '小时' }
+  return { value: 0, unit: '天' }
 }
 
 /** 筛选 + 排序 */
@@ -108,26 +126,34 @@ function setPageSize(n: number) {
 const form = ref({
   name: '',
   prefix: '',
-  duration_days: 30,
+  duration_value: 30,
+  duration_unit: 'day' as 'day' | 'hour',
   points_per_day: 1,
   unit_price: 1.4,
   remarkTemplate: '',
   enabled: true,
 })
 
+/** 表单换算为总小时数（永久有效按 30 天试算展示） */
+const formTotalHours = computed(() => {
+  const v = Number(form.value.duration_value) || 0
+  const total = form.value.duration_unit === 'hour' ? v : v * 24
+  return total > 0 ? total : 30 * 24
+})
+
 const formPrice = computed(() => {
-  const d = Number(form.value.duration_days) || 0
   const u = Number(form.value.unit_price) || 0
-  // 永久有效时按 30 天折算展示
-  const days = d > 0 ? d : 30
-  return days * u
+  return formTotalHours.value * u
 })
 
 const formPoints = computed(() => {
-  const d = Number(form.value.duration_days) || 0
   const p = Number(form.value.points_per_day) || 0
-  // 点数按小时算：天数 × 24 × 每小时点数
-  return (d > 0 ? d : 30) * 24 * p
+  return formTotalHours.value * p
+})
+
+const formDurationLabel = computed(() => {
+  const v = Number(form.value.duration_value) || 0
+  return form.value.duration_unit === 'hour' ? daysText(0, v) : daysText(v, 0)
 })
 
 /** 日期选择：选定到期日 → 反算天数 */
@@ -136,14 +162,25 @@ function syncDaysFromDate() {
   if (!expireDate.value) return
   const target = new Date(expireDate.value + 'T23:59:59')
   const days = Math.ceil((target.getTime() - Date.now()) / 86400000)
-  form.value.duration_days = Math.max(1, days)
+  form.value.duration_unit = 'day'
+  form.value.duration_value = Math.max(1, days)
 }
 
 async function load() {
   loading.value = true
   try {
-    const res = await api.get<{ items: any[] }>('/card-types')
-    items.value = (res.items || []).map(normalizeCardType)
+    const res = await api.get<{ items: any[]; platform_fallback?: boolean }>(
+      isAdmin.value ? '/card-types?scope=own' : '/card-types',
+    )
+    platformFallback.value = res.platform_fallback === true
+    let list = (res.items || []).map(normalizeCardType)
+    // 管理端只显示平台自有类型；代理端显示自有类型，无权限时改用平台类型（只读）
+    if (isAdmin.value) {
+      list = list.filter((t) => Number(t.agent_id || 0) === 0)
+    } else if (!platformFallback.value && props.agent?.id != null) {
+      list = list.filter((t) => Number(t.agent_id) === Number(props.agent?.id))
+    }
+    items.value = list
   } catch (e: any) {
     toastError(e?.message || '加载失败')
   } finally {
@@ -155,11 +192,23 @@ function openDrawer(t?: CardType) {
   if (t) {
     // 编辑：把选中类型的数据填进表单
     editingId.value = t.id
-    editingReadonly.value = t.agent_id === 0
+    editingReadonly.value = t.readonly === true || Number(t.agent_id) === 0
+    const days = Number(t.duration_days) || 0
+    const hours = Number(t.duration_hours) || 0
+    let durationValue = days
+    let durationUnit: 'day' | 'hour' = 'day'
+    if (days > 0 && hours > 0) {
+      durationUnit = 'hour'
+      durationValue = days * 24 + hours
+    } else if (days <= 0 && hours > 0) {
+      durationUnit = 'hour'
+      durationValue = hours
+    }
     form.value = {
       name: t.name || '',
       prefix: t.prefix || '',
-      duration_days: t.duration_days ?? 0,
+      duration_value: durationValue,
+      duration_unit: durationUnit,
       points_per_day: Number(t.points_per_day) || 1,
       unit_price: Number(t.unit_price) || Number(props.agent?.agent_unit_price) || 1.4,
       remarkTemplate: t.remark || '',
@@ -173,7 +222,8 @@ function openDrawer(t?: CardType) {
     form.value = {
       name: '',
       prefix: '',
-      duration_days: 30,
+      duration_value: 30,
+      duration_unit: 'day',
       points_per_day: 1,
       unit_price: Number(props.agent?.agent_unit_price) || 1.4,
       remarkTemplate: '',
@@ -193,15 +243,17 @@ async function submit() {
     toastError('请填写卡密前缀')
     return
   }
-  if (Number(form.value.duration_days) < 0) {
-    toastError('有效天数不能为负')
+  if (Number(form.value.duration_value) < 0) {
+    toastError('有效期不能为负')
     return
   }
   submitting.value = true
+  const isHour = form.value.duration_unit === 'hour'
   const payload = {
     name: form.value.name.trim(),
     prefix: form.value.prefix.trim().toUpperCase(),
-    duration_days: Number(form.value.duration_days) || 0,
+    duration_days: isHour ? 0 : (Number(form.value.duration_value) || 0),
+    duration_hours: isHour ? (Number(form.value.duration_value) || 0) : 0,
     points_per_day: Number(form.value.points_per_day) || 1,
     unit_price: Number(form.value.unit_price) || 1.4,
     remark: form.value.remarkTemplate.trim() || null,
@@ -269,16 +321,24 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   <div class="page">
     <!-- ── 页头 ──────────────────────────────────────────────── -->
     <header class="page-head">
-      <h1 class="page-title">卡密类型</h1>
-      <p class="page-desc">
-        自定义专属卡密的可领天数与激活后有效期；点数按小时计价（1 点/小时），价格按天折算
-        <span class="chip chip-plain">共 {{ items.length }} 个卡种（启用 {{ enabledCount }}）</span>
-        <span class="chip chip-plain">折后单价 {{ money(agent?.agent_unit_price) }}/小时（{{ ((agent?.discount ?? 1) * 10).toFixed(0) }} 折）</span>
-        <span class="chip chip-plain">平台基准单价 {{ money(agent?.unit_price) }}/小时</span>
-      </p>
+      <div class="hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> CARD TYPES</div>
+        <h1 class="a-title">卡密类型</h1>
+        <p class="hero-sub">
+          自定义专属卡密的有效期与激活后时长，支持按天或按小时创建；点数按小时计价（1 点/小时）
+          <span class="chip chip-plain">共 {{ items.length }} 个卡种（启用 {{ enabledCount }}）</span>
+          <span class="chip chip-plain">折后单价 {{ money(agent?.agent_unit_price) }}/小时（{{ ((agent?.discount ?? 1) * 10).toFixed(0) }} 折）</span>
+          <span class="chip chip-plain">平台基准单价 {{ money(agent?.unit_price) }}/小时</span>
+        </p>
+      </div>
     </header>
 
     <!-- ── 工具栏 ────────────────────────────────────────────── -->
+    <div v-if="platformFallback" class="fallback-bar">
+      <span class="fallback-dot"></span>
+      当前未开启「卡密类型」权限，已沿用平台卡密类型（只读），仍可正常制卡
+    </div>
+
     <div class="toolbar">
       <div class="view-toggle">
         <button :class="{ active: viewMode === 'card' }" @click="viewMode = 'card'">
@@ -298,7 +358,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
         </button>
       </div>
 
-      <button class="btn btn-primary btn-sm" @click="openDrawer">
+      <button v-if="!platformFallback" class="btn btn-primary btn-sm" @click="openDrawer">
         <span class="plus-circle">
           <svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round">
             <path d="M12 5v14M5 12h14" />
@@ -394,10 +454,10 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
             <span class="hero-badge" :title="`该类型生成的卡密格式：${t.prefix}-XXXXXXXX…`">{{ t.prefix }}-*</span>
           </div>
           <div class="hero-main">
-            <div class="hero-count">{{ t.duration_days || 30 }}<span class="hero-unit">天</span></div>
+            <div class="hero-count">{{ durationParts(t.duration_days, t.duration_hours).value }}<span class="hero-unit">{{ durationParts(t.duration_days, t.duration_hours).unit }}</span></div>
             <div class="hero-meta">
               <div>{{ t.points_cost }} 点（{{ t.points_per_day }} 点/小时）</div>
-              <div>有效期：{{ daysText(t.duration_days) }}</div>
+              <div>有效期：{{ daysText(t.duration_days, t.duration_hours) }}</div>
             </div>
           </div>
         </div>
@@ -407,7 +467,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
           <div class="body-head">
             <div>
               <div class="body-name">{{ t.name }}</div>
-              <div class="body-sub">可分 {{ t.duration_days || 30 }} 天使用 · #{{ t.id }}</div>
+              <div class="body-sub">可分 {{ daysText(t.duration_days, t.duration_hours) }} 使用 · #{{ t.id }}</div>
             </div>
             <span class="chip" :class="t.enabled === 1 ? 'chip-success' : 'chip-neutral'">
               <span class="chip-dot"></span>
@@ -430,7 +490,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
               <path d="M12 11v5M12 8h.01" />
             </svg>
             激活后有效期
-            <span class="meta-value">{{ daysText(t.duration_days) }}</span>
+            <span class="meta-value">{{ daysText(t.duration_days, t.duration_hours) }}</span>
           </div>
 
           <div class="stock-box">
@@ -460,12 +520,12 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
             </svg>
             查看卡密
           </router-link>
-          <button class="foot-icon" title="编辑" @click.stop="openDrawer(t)">
+          <button v-if="!platformFallback && !t.readonly" class="foot-icon" title="编辑" @click.stop="openDrawer(t)">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
             </svg>
           </button>
-          <button class="foot-icon" :title="t.enabled === 1 ? '停用' : '启用'" @click="toggleEnabled(t)">
+          <button v-if="!platformFallback && !t.readonly" class="foot-icon" :title="t.enabled === 1 ? '停用' : '启用'" @click="toggleEnabled(t)">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
               <path d="M18.36 6.64A9 9 0 0 1 20.77 15" />
               <path d="M6.16 6.16a9 9 0 1 0 12.68 12.68" />
@@ -483,7 +543,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
         <thead>
           <tr>
             <th style="width: 220px">卡种名称 / 前缀</th>
-            <th style="width: 180px">可领天数与点数</th>
+            <th style="width: 180px">有效时长与点数</th>
             <th style="width: 200px">整卡价 / 单价</th>
             <th style="width: 140px">激活后有效期</th>
             <th style="width: 110px">状态</th>
@@ -505,7 +565,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
               <div class="list-sub mono">{{ t.prefix }}-*</div>
             </td>
             <td>
-              <div class="list-strong">{{ t.duration_days || 30 }} 天 · {{ t.points_cost }} 点</div>
+              <div class="list-strong">{{ daysText(t.duration_days, t.duration_hours) }} · {{ t.points_cost }} 点</div>
               <div class="list-sub">标准 {{ t.points_per_day }} 点/小时</div>
             </td>
             <td>
@@ -514,8 +574,8 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
               <div class="list-sub">单价 {{ money(t.unit_price) }}/小时</div>
             </td>
             <td>
-              <div class="list-strong">{{ daysText(t.duration_days) }}</div>
-              <div class="list-sub">{{ t.duration_days ? '按天倒计时' : '不设到期期限' }}</div>
+              <div class="list-strong">{{ daysText(t.duration_days, t.duration_hours) }}</div>
+              <div class="list-sub">{{ (t.duration_days || t.duration_hours) ? '按时长倒计时' : '不设到期期限' }}</div>
             </td>
             <td>
               <span class="chip" :class="t.enabled === 1 ? 'chip-success' : 'chip-neutral'">
@@ -548,12 +608,12 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
                     <path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" />
                   </svg>
                 </router-link>
-                <button class="row-icon-btn" title="编辑" @click.stop="openDrawer(t)">
+                <button v-if="!platformFallback && !t.readonly" class="row-icon-btn" title="编辑" @click.stop="openDrawer(t)">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4 12.5-12.5z" />
                   </svg>
                 </button>
-                <button class="row-icon-btn" :title="t.enabled === 1 ? '停用' : '启用'" @click="toggleEnabled(t)">
+                <button v-if="!platformFallback && !t.readonly" class="row-icon-btn" :title="t.enabled === 1 ? '停用' : '启用'" @click="toggleEnabled(t)">
                   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M18.36 6.64A9 9 0 0 1 20.77 15" />
                     <path d="M6.16 6.16a9 9 0 1 0 12.68 12.68" />
@@ -650,8 +710,8 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
                   <span class="preview-per">/ 张折后扣款</span>
                 </div>
                 <div class="preview-meta">
-                  <div>{{ form.duration_days || 30 }} 天 · {{ formPoints.toFixed(0) }} 点</div>
-                  <div>有效期：{{ daysText(form.duration_days) }}</div>
+                  <div>{{ formDurationLabel }} · {{ formPoints.toFixed(0) }} 点</div>
+                  <div>有效期：{{ formDurationLabel }}</div>
                 </div>
               </div>
               <div class="preview-formula">
@@ -682,24 +742,39 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
             <div class="field">
               <div class="field-head">
-                <label class="field-label">单卡可领天数 <i>*</i></label>
-                <span class="field-hint">按小时计价：1 点/小时</span>
+                <label class="field-label">单卡有效期 <i>*</i></label>
+                <span class="field-hint">支持按天或按小时创建，如 1 小时、2 小时</span>
               </div>
               <div class="quick-row">
                 <button
                   v-for="n in [1, 7, 30, 90, 365]"
-                  :key="n"
+                  :key="'d' + n"
                   class="quick-btn"
-                  :class="{ active: form.duration_days === n }"
-                  @click="form.duration_days = n; expireDate = ''"
+                  :class="{ active: form.duration_unit === 'day' && form.duration_value === n }"
+                  @click="form.duration_unit = 'day'; form.duration_value = n; expireDate = ''"
                 >
                   {{ n }} 天
                 </button>
+                <button
+                  v-for="n in [1, 2, 6, 12, 24]"
+                  :key="'h' + n"
+                  class="quick-btn"
+                  :class="{ active: form.duration_unit === 'hour' && form.duration_value === n }"
+                  @click="form.duration_unit = 'hour'; form.duration_value = n; expireDate = ''"
+                >
+                  {{ n }} 小时
+                </button>
               </div>
               <div class="days-row">
-                <input v-model.number="form.duration_days" type="number" min="1" class="input" placeholder="天数" />
+                <select v-model="form.duration_unit" class="input unit-select" @change="expireDate = ''">
+                  <option value="day">天</option>
+                  <option value="hour">小时</option>
+                </select>
+                <input v-model.number="form.duration_value" type="number" min="1" class="input"
+                       :placeholder="form.duration_unit === 'hour' ? '小时数' : '天数'" />
                 <!-- 日期选择：选定到期日自动算天数 -->
                 <input
+                  v-if="form.duration_unit === 'day'"
                   v-model="expireDate"
                   type="date"
                   class="input date-input"
@@ -708,8 +783,8 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
                 />
               </div>
               <p class="field-tip">
-                选择到期日会自动换算天数（共 {{ form.duration_days }} 天 = {{ form.duration_days * 24 }} 小时 = {{ formPoints.toFixed(0) }} 点）。
-                修改天数仅影响保存后新生成的卡密，已生成的卡密不受影响。
+                当前有效期：{{ formDurationLabel }}（共 {{ formTotalHours }} 小时 = {{ formPoints.toFixed(0) }} 点）。
+                修改有效期仅影响保存后新生成的卡密，已生成的卡密不受影响。
               </p>
             </div>
 
@@ -757,6 +832,27 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   gap: 12px;
   max-width: 1500px;
   margin: 0 auto;
+}
+
+/* 无卡密类型权限时代理只读沿用平台卡种 */
+.fallback-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  background: var(--surface-subtle);
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+}
+
+.fallback-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warning, #d97706);
 }
 
 /* ── 页头 ─────────────────────────────────────────────────── */
@@ -1672,6 +1768,10 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
 .days-row .input {
   flex: 1;
+}
+
+.unit-select {
+  flex: 0 0 86px !important;
 }
 
 .date-input {

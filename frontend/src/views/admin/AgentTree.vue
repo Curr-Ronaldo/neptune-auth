@@ -324,9 +324,10 @@ onBeforeUnmount(() => {
 <template>
   <div class="admin-page org-page">
     <header class="a-head a-rise">
-      <div>
+      <div class="hero-copy">
+        <div class="hero-eyebrow"><span class="hero-pulse"></span> SUPER ADMIN · AGENT TREE</div>
         <h1 class="a-title">代理总览</h1>
-        <p class="a-sub">超级管理员、总代理与下级代理关系 · 点击节点查看资料，展开或收起下级</p>
+        <p class="hero-sub">超级管理员、总代理与下级代理关系 · 点击节点查看资料，展开或收起下级</p>
       </div>
       <div class="a-head-actions">
         <button class="a-btn is-ghost is-sm" :disabled="loading" @click="load()">刷新</button>
@@ -425,6 +426,8 @@ onBeforeUnmount(() => {
             <div class="detail-stat is-blue"><span>剩余卡密</span><strong>{{ current.n.cards_unused ?? 0 }}<small>张</small></strong></div>
             <div class="detail-stat"><span>累计制卡</span><strong>{{ current.n.cards_total ?? current.n.cards }}<small>张</small></strong></div>
             <div class="detail-stat"><span>已激活</span><strong>{{ current.n.cards_activated ?? 0 }}<small>张</small></strong></div>
+            <div class="detail-stat is-blue"><span>日卡（24 小时）</span><strong>{{ money(Number(current.n.unit_price) * 24) }}</strong></div>
+            <div class="detail-stat is-blue"><span>月卡（30 天）</span><strong>{{ money(Number(current.n.unit_price) * 720) }}</strong></div>
           </div>
           <dl class="org-card-rows detail-meta-rows">
             <template v-if="current.n.is_super_admin">
@@ -529,7 +532,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .org-page { padding-bottom: 16px; }
-.err-note { margin: 8px 0; padding: 8px 12px; border-radius: var(--radius-control); background: #fdecea; color: #b3261e; font-size: var(--fs-caption); }
+.err-note { margin: 8px 0; padding: 8px 12px; border-radius: var(--radius-control); background: var(--surface-tint-danger); color: var(--danger-text); font-size: var(--fs-caption); }
 
 .org-detail-drawer { left: 8px; top: 8px; width: 360px; max-width: none; transition: transform .26s cubic-bezier(.22,.61,.36,1); }
 .org-detail-drawer.is-collapsed { transform: translateX(calc(-100% + 34px)); }
@@ -548,13 +551,13 @@ onBeforeUnmount(() => {
 .tree-reset-close:hover { background: var(--bg-layout); color: var(--text-primary); }
 .tree-reset-body { display: grid; gap: 8px; padding: 18px 22px; }
 .tree-reset-note, .tree-reset-success { margin: 0 0 3px; color: var(--text-secondary); font-size: 11px; line-height: 1.5; }
-.tree-reset-success { color: #16845b; }
+.tree-reset-success { color: var(--success-text); }
 .tree-reset-label { color: var(--text-secondary); font-size: 11px; font-weight: 600; }
 .tree-reset-password-line { display: flex; gap: 8px; }
 .tree-reset-password-line input { flex: 1; min-width: 0; height: 38px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg-container); color: var(--text-primary); font: 12px var(--font-mono,monospace); }
 .tree-reset-password-line button { flex: none; min-width: 56px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; color: var(--text-secondary); font-size: 11px; }
 .tree-reset-password-line button:hover { background: var(--bg-layout); color: var(--text-primary); }
-.tree-reset-error { margin: 0; color: #b54747; font-size: 11px; }
+.tree-reset-error { margin: 0; color: var(--danger-text); font-size: 11px; }
 .tree-reset-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 0 22px 20px; }
 
 /* ── 画布 ── */
@@ -669,7 +672,7 @@ onBeforeUnmount(() => {
   box-shadow: 0 1px 2px rgba(24, 24, 27, 0.08);
   cursor: pointer;
 }
-.org-toggle:hover { color: #1d4ed8; border-color: rgba(29, 78, 216, 0.4); }
+.org-toggle:hover { color: var(--info-text); border-color: rgba(29, 78, 216, 0.4); }
 
 /* ── 四角面板 ── */
 .org-panel { position: absolute; z-index: 4; max-width: min(390px, calc(50% - 32px)); cursor: default; }

@@ -114,7 +114,6 @@ const layout = computed(() => {
 const flatNodes = computed(() => layout.value.nodes)
 const current = computed(() => flatNodes.value.find((x) => x.n.id === selectedId.value) || flatNodes.value[0] || null)
 const superAdmin = computed(() => roots.value.find((node) => node.is_super_admin) || null)
-const directAgentCount = computed(() => superAdmin.value?.children.length || 0)
 function roleLabel(node: TreeNode) {
   return node.is_super_admin ? '超级管理员' : node.is_top_agent ? '总代理' : '下级代理'
 }
@@ -448,40 +447,29 @@ onBeforeUnmount(() => {
         </section>
       </div>
 
-      <!-- 右上：层级读数 -->
-      <div class="org-panel is-tr">
-        <section class="org-card plate">
-          <span class="eyebrow is-plate">层级读数</span>
-          <dl class="org-card-rows is-plate">
-            <dt>代理总数</dt><dd>{{ total }}</dd>
-            <dt>总代理数</dt><dd>{{ directAgentCount }}</dd>
-            <dt>最深层级</dt><dd>{{ maxDepth + 1 }}</dd>
-          </dl>
-        </section>
-      </div>
+      <!-- 底部：当前节点的下级 + 操作 -->
+      <div class="org-bottom">
+        <div v-if="current" class="org-panel is-bl">
+          <section class="org-card glass">
+            <span class="eyebrow">{{ current.n.is_super_admin ? '总代理' : '下级' }} · {{ childrenOfCurrent.length }} 个</span>
+            <ul class="org-members">
+              <li v-for="c in childrenOfCurrent.slice(0, 6)" :key="c.id">
+                <span class="dot" />
+                <span class="ellipsis">{{ c.username }}</span>
+                <span class="faint ellipsis">余卡 {{ c.cards_unused ?? 0 }} 张</span>
+              </li>
+              <li v-if="!childrenOfCurrent.length" class="faint">暂无下级</li>
+            </ul>
+          </section>
+        </div>
 
-      <!-- 左下：当前节点的下级 -->
-      <div v-if="current" class="org-panel is-bl">
-        <section class="org-card glass">
-          <span class="eyebrow">{{ current.n.is_super_admin ? '总代理' : '下级' }} · {{ childrenOfCurrent.length }} 个</span>
-          <ul class="org-members">
-            <li v-for="c in childrenOfCurrent.slice(0, 6)" :key="c.id">
-              <span class="dot" />
-              <span class="ellipsis">{{ c.username }}</span>
-              <span class="faint ellipsis">余卡 {{ c.cards_unused ?? 0 }} 张</span>
-            </li>
-            <li v-if="!childrenOfCurrent.length" class="faint">暂无下级</li>
-          </ul>
-        </section>
-      </div>
-
-      <!-- 右下：操作 -->
-      <div class="org-panel is-br">
-        <section class="org-card glass org-actions">
-          <button v-if="current && !current.n.is_super_admin" class="a-btn is-ghost is-sm" @click="openResetPassword">重置密码</button>
-          <button class="a-btn is-ghost is-sm" @click="fit()">适应画布</button>
-          <button class="a-btn is-ghost is-sm" :disabled="loading" @click="load()">刷新</button>
-        </section>
+        <div class="org-panel is-br">
+          <section class="org-card glass org-actions">
+            <button v-if="current && !current.n.is_super_admin" class="a-btn is-ghost is-sm" @click="openResetPassword">重置密码</button>
+            <button class="a-btn is-ghost is-sm" @click="fit()">适应画布</button>
+            <button class="a-btn is-ghost is-sm" :disabled="loading" @click="load()">刷新</button>
+          </section>
+        </div>
       </div>
 
       <!-- 底部缩放 -->
@@ -677,9 +665,24 @@ onBeforeUnmount(() => {
 /* ── 四角面板 ── */
 .org-panel { position: absolute; z-index: 4; max-width: min(390px, calc(50% - 32px)); cursor: default; }
 .org-panel.is-tl { left: 16px; top: 16px; }
-.org-panel.is-tr { right: 16px; top: 16px; }
-.org-panel.is-bl { left: 16px; bottom: 16px; }
-.org-panel.is-br { right: 16px; bottom: 16px; }
+
+/* 底部两块面板并排，窄屏改纵向堆叠，避免互相重叠 */
+.org-bottom {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 4;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  pointer-events: none;
+}
+.org-bottom > .org-panel {
+  position: static;
+  pointer-events: auto;
+}
 
 .org-card {
   display: flex;
@@ -696,16 +699,11 @@ onBeforeUnmount(() => {
   box-shadow: 0 8px 24px rgba(24, 24, 27, 0.07);
   backdrop-filter: blur(8px);
 }
-.plate { background: #18181b; border: 1px solid #18181b; color: #fff; box-shadow: 0 10px 26px rgba(24, 24, 27, 0.18); }
-
 .eyebrow { font-size: 10.5px; letter-spacing: 0.02em; color: var(--text-tertiary); }
-.eyebrow.is-plate { color: rgba(255, 255, 255, 0.55); }
 .org-card-title { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.02em; }
 .org-card-rows { margin: 6px 0 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 14px; font-size: 12.5px; }
 .org-card-rows dt { color: var(--text-tertiary); }
 .org-card-rows dd { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.org-card-rows.is-plate dt { color: rgba(255, 255, 255, 0.55); }
-.org-card-rows.is-plate dd { color: #fff; text-align: right; }
 
 .org-members { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .org-members li { display: grid; grid-template-columns: 8px minmax(0, auto) minmax(0, 1fr); align-items: center; gap: 9px; font-size: 12.5px; }
@@ -784,5 +782,18 @@ onBeforeUnmount(() => {
 @media (max-width: 760px) {
   .org-panel { max-width: calc(100% - 32px); }
   .org-panel.is-tl .org-detail-card { width: min(360px, calc(100vw - 64px)); max-height: 48vh; }
+
+  .org-bottom {
+    left: 12px;
+    right: 12px;
+    bottom: 56px;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .org-bottom > .org-panel { max-width: 100%; }
+  .org-bottom .org-card { width: 100%; }
+  .org-bottom .org-actions { width: auto; }
 }
 </style>

@@ -1066,6 +1066,10 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 900px) {
+  .side-toggle {
+    display: none;
+  }
+
   .admin-sidebar {
     transform: translateX(-100%);
     width: var(--sidebar-width) !important;

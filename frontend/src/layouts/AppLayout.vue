@@ -1069,6 +1069,10 @@ onBeforeUnmount(() => {
     display: grid;
   }
 
+  .side-toggle {
+    display: none;
+  }
+
   .sidebar {
     position: fixed;
     z-index: 100;

@@ -665,6 +665,7 @@ onBeforeUnmount(() => {
 /* ── 四角面板 ── */
 .org-panel { position: absolute; z-index: 4; max-width: min(390px, calc(50% - 32px)); cursor: default; }
 .org-panel.is-tl { left: 16px; top: 16px; }
+.org-panel.is-tl.org-detail-drawer { left: 0; }
 
 /* 底部两块面板并排，窄屏改纵向堆叠，避免互相重叠 */
 .org-bottom {

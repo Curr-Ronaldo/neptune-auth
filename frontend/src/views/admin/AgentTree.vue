@@ -522,11 +522,12 @@ onBeforeUnmount(() => {
 .org-page { padding-bottom: 16px; }
 .err-note { margin: 8px 0; padding: 8px 12px; border-radius: var(--radius-control); background: var(--surface-tint-danger); color: var(--danger-text); font-size: var(--fs-caption); }
 
-.org-detail-drawer { left: 8px; top: 8px; width: 360px; max-width: none; transition: transform .26s cubic-bezier(.22,.61,.36,1); }
-.org-detail-drawer.is-collapsed { transform: translateX(calc(-100% + 34px)); }
-.detail-drawer-toggle { position: absolute; z-index: 2; top: 14px; right: -40px; display: grid; width: 40px; height: 56px; align-content: center; justify-items: center; gap: 3px; border: 1px solid var(--border); border-left: 0; border-radius: 0 12px 12px 0; background: color-mix(in srgb, var(--bg-container) 96%, transparent); color: var(--text-secondary); box-shadow: 5px 4px 14px rgba(24,24,27,.10); cursor: pointer; backdrop-filter: blur(10px); transition: color .16s ease, background .16s ease, box-shadow .16s ease; }
+.org-detail-drawer { left: 0; top: 8px; width: 400px; max-width: none; }
+.org-detail-drawer.is-collapsed { width: 40px; }
+.org-detail-drawer .org-detail-card { margin-left: 40px; width: 360px; }
+.detail-drawer-toggle { position: absolute; z-index: 2; left: 0; top: 14px; display: grid; width: 40px; height: 56px; align-content: center; justify-items: center; gap: 3px; border: 1px solid var(--border); border-left: 0; border-radius: 0 12px 12px 0; background: color-mix(in srgb, var(--bg-container) 96%, transparent); color: var(--text-secondary); box-shadow: 4px 4px 14px rgba(24,24,27,.10); cursor: pointer; backdrop-filter: blur(10px); transition: color .16s ease, background .16s ease, box-shadow .16s ease; }
 .detail-drawer-caption { color: var(--text-tertiary); font-size: 9px; line-height: 1; letter-spacing: .06em; writing-mode: vertical-rl; }
-.detail-drawer-toggle:hover { color: var(--primary); background: var(--bg-container); box-shadow: 7px 5px 16px rgba(24,24,27,.14); }
+.detail-drawer-toggle:hover { color: var(--primary); background: var(--bg-container); box-shadow: 6px 5px 16px rgba(24,24,27,.14); }
 .detail-drawer-toggle:hover .detail-drawer-caption { color: var(--primary); }
 
 .tree-reset-mask { position: fixed; inset: 0; z-index: 1500; display: grid; place-items: center; padding: 18px; background: rgba(15,23,42,.48); backdrop-filter: blur(5px); }

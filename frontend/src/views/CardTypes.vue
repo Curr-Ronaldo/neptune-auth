@@ -378,21 +378,23 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
     <div class="filter-bar">
       <!-- 搜索 + 排序 合成一个容器 -->
       <div class="filter-group">
-        <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <circle cx="11" cy="11" r="7" />
-          <path d="m20 20-3.5-3.5" />
-        </svg>
-        <input v-model="keyword" class="filter-input" placeholder="搜索卡种名称、前缀、面值标签或编号…" />
-
-        <button v-if="keyword" class="clear-btn" title="清空" @click.stop="keyword = ''">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-            <path d="M18 6L6 18M6 6l12 12" />
+        <div class="filter-field">
+          <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
           </svg>
-        </button>
+          <input v-model="keyword" class="filter-input" placeholder="搜索卡种名称、前缀、面值标签或编号…" />
+
+          <button v-if="keyword" class="clear-btn" title="清空" @click.stop="keyword = ''">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
 
         <span class="filter-sep"></span>
 
-        <div class="sort-select">
+        <div class="sort-select filter-field">
           <button class="sort-trigger" @click.stop="showSortMenu = !showSortMenu">
             {{ sortOptions.find((o) => o.key === sortBy)?.label }}
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :style="{ transform: showSortMenu ? 'rotate(180deg)' : 'none', transition: 'transform .16s' }">
@@ -947,6 +949,16 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 .filter-group:focus-within {
   border-color: var(--border-strong);
 }
+
+/* 每个筛选项各自成块，桌面横排、窄屏纵排都不再互相挤压 */
+.filter-field {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.sort-select.filter-field { flex: 0 0 auto; display: flex; }
 
 .search-icon {
   flex: none;
@@ -1915,6 +1927,48 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
     margin-left: 0;
     flex-wrap: wrap;
   }
+}
+
+/* ── 移动端：筛选项各自成块，整行宽度 ─────────────────────── */
+@media (max-width: 640px) {
+  .filter-group {
+    flex: none;
+    flex-wrap: wrap;
+    gap: 8px;
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .filter-group:focus-within { border-color: transparent; }
+  .filter-group .filter-sep { display: none; }
+  .filter-field {
+    flex: 1 1 100%;
+    height: 38px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--bg-container);
+  }
+  .filter-field:focus-within { border-color: var(--border-strong); }
+  .sort-select.filter-field { flex: 1 1 100%; }
+  .filter-field .sort-trigger { flex: 1; justify-content: space-between; }
+  .filter-field .search-icon { margin-right: 8px; }
+  .filter-field .filter-input { font-size: 13px; }
+  .filter-group > .search-submit-btn { flex: 1 1 100%; height: 38px; margin-left: 0; justify-content: center; }
+
+  .status-tabs { width: 100%; margin-left: 0; height: 36px; }
+  .status-tab { flex: 1; height: 28px; }
+
+  /* 工具条：视图切换独占一行，新建 + 刷新并排，不再挤成两行 */
+  .toolbar { flex-wrap: wrap; }
+  .view-toggle { flex: 1 1 100%; }
+  .view-toggle button { flex: 1; justify-content: center; height: 32px; }
+  .toolbar > .btn-primary { flex: 1 1 auto; justify-content: center; }
+
+  /* 触控目标放大：卡片脚部的图标按钮在手机上不再只有 26px */
+  .foot-icon,
+  .row-icon-btn { width: 34px; height: 34px; }
 }
 
 @media (max-width: 480px) {

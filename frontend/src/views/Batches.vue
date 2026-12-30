@@ -315,19 +315,21 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
     <!-- ── 筛选栏 ────────────────────────────────────────────── -->
     <div class="filter-bar">
       <div class="filter-group">
-        <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <circle cx="11" cy="11" r="7" />
-          <path d="m20 20-3.5-3.5" />
-        </svg>
-        <input v-model="keyword" class="filter-input" placeholder="搜索批次号（精确或前缀匹配）…" @keyup.enter="search" />
-        <button v-if="keyword" class="clear-btn" title="清空搜索批次号" @click.stop="keyword = ''">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-            <path d="M18 6L6 18M6 6l12 12" />
+        <div class="filter-field">
+          <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
           </svg>
-        </button>
+          <input v-model="keyword" class="filter-input" placeholder="搜索批次号（精确或前缀匹配）…" @keyup.enter="search" />
+          <button v-if="keyword" class="clear-btn" title="清空搜索批次号" @click.stop="keyword = ''">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
         <span class="filter-sep"></span>
 
-        <div class="type-select" ref="typeSelectRef">
+        <div class="type-select filter-field" ref="typeSelectRef">
           <button class="type-trigger" @click.stop="showTypeMenu = !showTypeMenu">
             <span class="type-trigger-text">{{ filterType === '' ? '全部卡密类型' : (types.find(t => t.id === filterType)?.name || '全部卡密类型') }}</span>
             <svg
@@ -686,6 +688,16 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
 .filter-group:focus-within {
   border-color: var(--border-strong);
 }
+
+/* 每个筛选项各自成块，桌面横排、窄屏纵排都不再互相挤压 */
+.filter-field {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.type-select.filter-field { flex: 0 0 auto; display: flex; }
 
 .search-icon {
   flex: none;
@@ -1186,6 +1198,56 @@ tr:hover .copy-btn {
 
 /* ── 极窄屏：分页换行，不挤压 ─────────────────────────────── */
 @media (max-width: 640px) {
+  /* 页头：标题独占一行，操作按钮铺满，不再把标题挤成竖排三行 */
+  .page-head { flex-wrap: wrap; gap: 12px; }
+  .hero-copy { flex: 1 1 100%; min-width: 0; }
+  .head-actions { flex: 1 1 100%; flex-wrap: wrap; }
+  .head-actions > .btn { flex: 1 1 auto; justify-content: center; }
+  .head-actions > .btn-icon { flex: none; }
+
+  /* 移动端：筛选项各自成块，搜索 / 卡密类型均为整行宽度 */
+  .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .stat-card { padding: 12px 12px 14px; }
+  .stat-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .stat-value { font-size: 22px; }
+
+  .filter-group {
+    flex: none;
+    flex-wrap: wrap;
+    gap: 8px;
+    height: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .filter-group:focus-within { border-color: transparent; }
+  .filter-group .filter-sep { display: none; }
+  .filter-field {
+    flex: 1 1 100%;
+    height: 38px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--bg-container);
+  }
+  .filter-field:focus-within { border-color: var(--border-strong); }
+  .type-select.filter-field { flex: 1 1 100%; }
+  .filter-field .type-trigger { flex: 1; justify-content: space-between; }
+  .filter-field .search-icon { margin-right: 8px; }
+  .filter-field .filter-input { font-size: 13px; }
+  .filter-group > .search-submit-btn { flex: 1 1 100%; height: 38px; margin-left: 0; justify-content: center; }
+
+  .status-tabs { width: 100%; margin-left: 0; height: 36px; }
+  .status-tab { flex: 1; height: 28px; }
+  .more-btn { width: 100%; justify-content: center; }
+
+  /* 触控目标放大：行内小图标按钮在手机上不再只有 20–24px */
+  .copy-btn,
+  .row-icon-btn { width: 34px; height: 34px; }
+  .copy-btn { opacity: 1; }
+  .row-btn { min-height: 34px; padding: 0 4px; }
+
   .pager {
     flex-wrap: wrap;
     gap: 8px;

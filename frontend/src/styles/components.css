@@ -921,3 +921,15 @@ textarea.input-line:hover {
     font-size: 16px;
   }
 }
+
+/* ── 移动端触感：去掉点击高亮、消除 300ms 延迟 ─────────────── */
+button,
+a,
+select,
+summary,
+[role='button'],
+.filter-trigger {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+

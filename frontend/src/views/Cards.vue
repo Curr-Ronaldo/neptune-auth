@@ -749,9 +749,11 @@ onBeforeUnmount(() => {
 
     <div class="date-range-filter">
       <span class="date-range-title">创建时间</span>
-      <input v-model="createdFrom" :max="createdTo || undefined" type="date" aria-label="开始创建日期" @change="applyDateRange" />
-      <span class="date-range-separator">至</span>
-      <input v-model="createdTo" :min="createdFrom || undefined" type="date" aria-label="结束创建日期" @change="applyDateRange" />
+      <div class="date-range-fields">
+        <input v-model="createdFrom" :max="createdTo || undefined" type="date" aria-label="开始创建日期" @change="applyDateRange" />
+        <span class="date-range-separator">至</span>
+        <input v-model="createdTo" :min="createdFrom || undefined" type="date" aria-label="结束创建日期" @change="applyDateRange" />
+      </div>
       <button v-if="createdFrom || createdTo" class="date-range-clear" @click="clearDateRange">清除</button>
     </div>
 
@@ -1363,6 +1365,7 @@ onBeforeUnmount(() => {
   background: var(--bg-container);
 }
 .date-range-title { color: var(--text-tertiary); font-size: var(--fs-caption); white-space: nowrap; }
+.date-range-fields { display: inline-flex; align-items: center; gap: 8px; }
 .date-range-filter input[type="date"] {
   width: 142px;
   height: 29px;
@@ -2315,6 +2318,13 @@ tr:hover .copy-btn {
 
 /* ── 极窄屏：分页换行，不挤压 ─────────────────────────────── */
 @media (max-width: 640px) {
+  /* 页头：标题独占一行，操作按钮与其并排铺满，不再把标题挤成竖排三行 */
+  .page-head { flex-wrap: wrap; gap: 12px; }
+  .hero-copy { flex: 1 1 100%; min-width: 0; }
+  .head-actions { flex: 1 1 100%; flex-wrap: wrap; }
+  .head-actions > .btn { flex: 1 1 auto; justify-content: center; }
+  .head-actions > .btn-icon { flex: none; }
+
   .summary-context small { margin-left: 0; }
   .card-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .card-summary-card { min-height: 62px; padding: 8px 10px; }
@@ -2353,12 +2363,19 @@ tr:hover .copy-btn {
   .status-tabs { width: 100%; margin-left: 0; height: 36px; }
   .status-tab { flex: 1; height: 28px; }
 
+  /* 触控目标放大：行内小图标按钮在手机上不再只有 20px */
+  .copy-btn,
+  .row-icon-btn { width: 34px; height: 34px; }
+  .copy-btn { opacity: 1; }
+  .row-btn { min-height: 34px; padding: 0 4px; }
+
   .agent-filter { max-width: 100%; align-self: stretch; }
   .agent-filter-control { min-width: 0; flex: 1 1 auto; }
   .agent-filter-control select { width: 100%; min-width: 0; max-width: 100%; }
-  .date-range-filter { width: 100%; flex-wrap: wrap; gap: 6px; }
-  .date-range-title { width: 100%; }
-  .date-range-filter input[type="date"] { flex: 1; width: auto; min-width: 0; }
+  .date-range-filter { width: 100%; flex-wrap: nowrap; gap: 6px; padding: 0 10px; }
+  .date-range-title { flex: none; }
+  .date-range-fields { flex: 1; min-width: 0; gap: 4px; }
+  .date-range-filter input[type="date"] { flex: 1 1 0; width: auto; min-width: 0; }
   .pager {
     flex-wrap: wrap;
     gap: 8px;

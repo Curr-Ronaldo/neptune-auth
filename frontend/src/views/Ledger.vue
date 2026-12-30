@@ -425,19 +425,21 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
       </div>
 
       <div class="filter-group">
-        <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <circle cx="11" cy="11" r="7" />
-          <path d="m20 20-3.5-3.5" />
-        </svg>
-        <input v-model="keyword" class="filter-input" placeholder="搜索代理名或备注…" @keyup.enter="search" />
-        <button v-if="keyword" class="clear-btn" title="清空搜索关键词" @click.stop="keyword = ''">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-            <path d="M18 6L6 18M6 6l12 12" />
+        <div class="filter-field">
+          <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
           </svg>
-        </button>
+          <input v-model="keyword" class="filter-input" placeholder="搜索代理名或备注…" @keyup.enter="search" />
+          <button v-if="keyword" class="clear-btn" title="清空搜索关键词" @click.stop="keyword = ''">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
         <span class="filter-sep"></span>
 
-        <div class="biz-select" ref="bizSelectRef">
+        <div class="biz-select filter-field" ref="bizSelectRef">
           <button class="biz-trigger" @click.stop="showBizMenu = !showBizMenu">
             <span>{{ bizOptions.find(o => o.key === filterBiz)?.label }}</span>
             <svg
@@ -867,6 +869,16 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
 .filter-group:focus-within {
   border-color: var(--border-strong);
 }
+
+/* 每个筛选项各自成块，桌面横排、窄屏纵排都不再互相挤压 */
+.filter-field {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.biz-select.filter-field { flex: 0 0 auto; display: flex; }
 
 .search-icon {
   flex: none;
@@ -1338,6 +1350,61 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
 
 /* ── 极窄屏：分页换行，不挤压 ─────────────────────────────── */
 @media (max-width: 640px) {
+  /* 页头：标题独占一行，操作按钮铺满，不再把标题挤成竖排 */
+  .page-head { flex-wrap: wrap; gap: 12px; }
+  .hero-copy { flex: 1 1 100%; min-width: 0; }
+  .head-actions { flex: 1 1 100%; flex-wrap: wrap; }
+  .head-actions > .btn { flex: 1 1 auto; justify-content: center; }
+  .head-actions > .btn-icon { flex: none; }
+
+  /* 移动端：筛选项各自成块，搜索 / 业务类型 / 日期 / 代理均为整行宽度 */
+  .filter-group {
+    flex: none;
+    flex-wrap: wrap;
+    gap: 8px;
+    height: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .filter-group:focus-within { border-color: transparent; }
+  .filter-group .filter-sep { display: none; }
+  .stat-row { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .stat-card:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .filter-field {
+    flex: 1 1 100%;
+    height: 38px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--bg-container);
+  }
+  .filter-field:focus-within { border-color: var(--border-strong); }
+  .biz-select.filter-field { flex: 1 1 100%; }
+  .filter-field .biz-trigger { flex: 1; justify-content: space-between; }
+  .filter-field .search-icon { margin-right: 8px; }
+  .filter-field .filter-input { font-size: 13px; }
+  .filter-group > .search-submit-btn { flex: 1 1 100%; height: 38px; margin-left: 0; justify-content: center; }
+
+  .agent-select { flex: 1 1 100%; }
+  .filter-select { width: 100%; }
+
+  .date-range {
+    flex: 1 1 100%;
+    height: auto;
+    min-height: 38px;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px 10px;
+  }
+  .date-input { flex: 1; width: auto; min-width: 0; }
+  .date-apply { flex: none; height: 32px; padding: 0 12px; }
+
+  .range-tabs { width: 100%; margin-left: 0; height: 36px; }
+  .range-tab { flex: 1; height: 28px; }
+  .more-btn { width: 100%; justify-content: center; }
+
   .pager {
     flex-wrap: wrap;
     gap: 8px;

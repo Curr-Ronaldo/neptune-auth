@@ -191,26 +191,30 @@ onBeforeUnmount(() => {
     <!-- ── 筛选栏 ────────────────────────────────────────────── -->
     <div class="filter-bar">
       <div class="filter-group">
-        <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <circle cx="11" cy="11" r="7" />
-          <path d="m20 20-3.5-3.5" />
-        </svg>
-        <input v-model="keyword" class="filter-input" placeholder="搜索操作摘要、批次或关键词…" @keyup.enter="search" />
-        <button v-if="keyword" class="clear-btn" title="清空搜索关键词" @click.stop="keyword = ''">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-            <path d="M18 6L6 18M6 6l12 12" />
+        <div class="filter-field">
+          <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
           </svg>
-        </button>
+          <input v-model="keyword" class="filter-input" placeholder="搜索操作摘要、批次或关键词…" @keyup.enter="search" />
+          <button v-if="keyword" class="clear-btn" title="清空搜索关键词" @click.stop="keyword = ''">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
         <span class="filter-sep"></span>
-        <input v-model="filterIp" class="filter-input is-ip" placeholder="筛选客户端 IP…" @keyup.enter="search" />
-        <button v-if="filterIp" class="clear-btn" title="清空客户端 IP" @click.stop="filterIp = ''">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-            <path d="M18 6L6 18M6 6l12 12" />
-          </svg>
-        </button>
+        <div class="filter-field">
+          <input v-model="filterIp" class="filter-input is-ip" placeholder="筛选客户端 IP…" @keyup.enter="search" />
+          <button v-if="filterIp" class="clear-btn" title="清空客户端 IP" @click.stop="filterIp = ''">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
         <span class="filter-sep"></span>
 
-        <div class="action-select" ref="actionSelectRef">
+        <div class="action-select filter-field" ref="actionSelectRef">
           <button class="action-trigger" @click.stop="showActionMenu = !showActionMenu">
             <span>{{ actionOptions.find(o => o.key === filterAction)?.label }}</span>
             <svg
@@ -565,6 +569,16 @@ onBeforeUnmount(() => {
 .filter-group:focus-within {
   border-color: var(--border-strong);
 }
+
+/* 每个筛选项各自成块，桌面横排、窄屏纵排都不再互相挤压 */
+.filter-field {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.action-select.filter-field { flex: 0 0 auto; display: flex; }
 
 .search-icon {
   flex: none;
@@ -1295,6 +1309,49 @@ onBeforeUnmount(() => {
     margin-left: 0;
     flex-wrap: wrap;
   }
+}
+
+/* ── 移动端：筛选项各自成块，整行宽度 ─────────────────────── */
+@media (max-width: 640px) {
+  /* 页头：标题独占一行，操作按钮铺满，不再把标题挤成竖排 */
+  .page-head { flex-wrap: wrap; gap: 12px; }
+  .hero-copy { flex: 1 1 100%; min-width: 0; }
+  .head-actions { flex: 1 1 100%; flex-wrap: wrap; }
+  .head-actions > .btn { flex: 1 1 auto; justify-content: center; }
+  .head-actions > .btn-icon { flex: none; }
+
+  .filter-group {
+    flex: none;
+    flex-wrap: wrap;
+    gap: 8px;
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .filter-group:focus-within { border-color: transparent; }
+  .filter-group .filter-sep { display: none; }
+  .filter-field {
+    flex: 1 1 100%;
+    height: 38px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--bg-container);
+  }
+  .filter-field:focus-within { border-color: var(--border-strong); }
+  .action-select.filter-field { flex: 1 1 100%; }
+  .filter-field .action-trigger { flex: 1; justify-content: space-between; }
+  .filter-field .search-icon { margin-right: 8px; }
+  .filter-field .filter-input { font-size: 13px; }
+  .filter-input.is-ip { flex: 1; }
+  .filter-group > .search-submit-btn { flex: 1 1 100%; height: 38px; margin-left: 0; justify-content: center; }
+
+  .cat-tabs,
+  .range-tabs { width: 100%; margin-left: 0; height: 36px; }
+  .cat-tab,
+  .range-tab { flex: 1; height: 28px; }
+  .more-btn { width: 100%; justify-content: center; }
 }
 
 @media (max-width: 480px) {

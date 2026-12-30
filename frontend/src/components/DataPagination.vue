@@ -90,5 +90,5 @@ function changeSize(value: string | number | null | undefined) {
 .pg-size :deep(.filter-select-pop-leave-to) {
   transform: translateY(4px) scale(.99);
 }
-@media (max-width: 640px) { .pg { padding: 10px 12px; } .pg-nav { margin-left: 0; } .pg-size { width: 108px; } }
+@media (max-width: 640px) { .pg { padding: 10px 12px; } .pg-nav { margin-left: 0; } .pg-size { width: 108px; } .pg-btn { min-width: 36px; height: 36px; } .pg-ellipsis { width: 28px; height: 36px; } }
 </style>

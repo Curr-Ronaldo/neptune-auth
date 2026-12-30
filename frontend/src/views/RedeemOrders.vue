@@ -273,27 +273,31 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
     <!-- ── 筛选栏 ────────────────────────────────────────────── -->
     <div class="filter-bar" :class="{ 'admin-filter-bar': isAdmin }">
       <div class="filter-group">
-        <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="3" y="4" width="18" height="16" rx="2" />
-          <path d="M7 9h10M7 13h6" />
-        </svg>
-        <input v-model="cardCode" class="filter-input" placeholder="筛选卡密编码…" @keyup.enter="search" />
-        <button v-if="cardCode" class="clear-btn" title="清空卡密编码" @click.stop="cardCode = ''">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-            <path d="M18 6L6 18M6 6l12 12" />
+        <div class="filter-field">
+          <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="4" width="18" height="16" rx="2" />
+            <path d="M7 9h10M7 13h6" />
           </svg>
-        </button>
+          <input v-model="cardCode" class="filter-input" placeholder="筛选卡密编码…" @keyup.enter="search" />
+          <button v-if="cardCode" class="clear-btn" title="清空卡密编码" @click.stop="cardCode = ''">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
         <span class="filter-sep"></span>
-        <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <circle cx="11" cy="11" r="7" />
-          <path d="m20 20-3.5-3.5" />
-        </svg>
-        <input v-model="orderNo" class="filter-input" placeholder="筛选订单编号…" @keyup.enter="search" />
-        <button v-if="orderNo" class="clear-btn" title="清空订单编号" @click.stop="orderNo = ''">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-            <path d="M18 6L6 18M6 6l12 12" />
+        <div class="filter-field">
+          <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
           </svg>
-        </button>
+          <input v-model="orderNo" class="filter-input" placeholder="筛选订单编号…" @keyup.enter="search" />
+          <button v-if="orderNo" class="clear-btn" title="清空订单编号" @click.stop="orderNo = ''">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
       <button
         v-if="cardCode || orderNo"
         class="search-submit-btn"
@@ -630,6 +634,14 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
 
 .filter-group:focus-within {
   border-color: var(--border-strong);
+}
+
+/* 每个筛选项各自成块，桌面横排、窄屏纵排都不再互相挤压 */
+.filter-field {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 .search-icon {
@@ -1239,6 +1251,50 @@ tr:hover .jump-btn {
   }
 }
 
+/* ── 移动端：筛选项各自成块，整行宽度 ─────────────────────── */
+@media (max-width: 640px) {
+  /* 页头：标题独占一行，操作按钮铺满，不再把标题挤成竖排 */
+  .page-head { flex-wrap: wrap; gap: 12px; }
+  .hero-copy { flex: 1 1 100%; min-width: 0; }
+  .head-actions { flex: 1 1 100%; flex-wrap: wrap; }
+  .head-actions > .btn { flex: 1 1 auto; justify-content: center; }
+  .head-actions > .btn-icon { flex: none; }
+
+  .filter-group {
+    flex: none;
+    flex-wrap: wrap;
+    gap: 8px;
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .filter-group:focus-within { border-color: transparent; }
+  .filter-group .filter-sep { display: none; }
+  .filter-field {
+    flex: 1 1 100%;
+    height: 38px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--bg-container);
+  }
+  .filter-field:focus-within { border-color: var(--border-strong); }
+  .filter-field .search-icon { margin-right: 8px; }
+  .filter-field .filter-input { font-size: 13px; }
+  .filter-group > .search-submit-btn { flex: 1 1 100%; height: 38px; margin-left: 0; justify-content: center; }
+
+  .status-tabs { width: 100%; margin-left: 0; height: 36px; }
+  .status-tab { flex: 1; height: 28px; }
+  .more-btn { width: 100%; justify-content: center; }
+
+  /* 触控目标放大：行内复制/跳转按钮在手机上不再只有 20px */
+  .copy-btn,
+  .jump-btn { width: 34px; height: 34px; }
+  .copy-btn { opacity: 1; }
+  .cred-btn { height: 34px; }
+}
+
 @media (max-width: 480px) {
   .drawer-head {
     padding: 14px 16px;
@@ -1403,6 +1459,28 @@ tr:hover .jump-btn {
 
   .orders-table-head .ax-pill {
     display: none;
+  }
+}
+
+/* 管理端领取记录：移动端同样把筛选项摊成整行，外框只留一层 */
+@media (max-width: 640px) {
+  .admin-orders .admin-filter-bar {
+    padding: 10px;
+  }
+
+  .admin-orders .admin-filter-bar .filter-group {
+    height: auto;
+    max-width: none;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .admin-orders .admin-filter-bar .status-tabs,
+  .admin-orders .admin-filter-bar .more-btn {
+    align-self: stretch;
   }
 }
 

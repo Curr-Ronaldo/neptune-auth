@@ -2054,4 +2054,15 @@ onMounted(() => {
   .mp-field { flex: 1 1 100%; max-width: 100%; }
   .mp-filter-select { flex: 1 1 150px; width: auto; min-width: 0; max-width: 180px; }
 }
+@media (max-width: 640px) {
+  /* 页头操作区在窄屏换行，不再整块撑破右侧边距 */
+  .head-actions { flex: 1 1 100%; flex-wrap: wrap; min-width: 0; }
+  .head-actions > * { flex: none; max-width: 100%; }
+  .mode-switch { flex: 1 1 100%; }
+  .mode-switch button { flex: 1; }
+
+  /* 触控目标放大 */
+  .link-btn { height: 34px; padding: 0 10px; }
+  .pg-btn { width: 36px; height: 36px; }
+}
 </style>

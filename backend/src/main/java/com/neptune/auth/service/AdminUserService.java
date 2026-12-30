@@ -520,8 +520,10 @@ public class AdminUserService {
                             .or().le(ClientUser::getLastHeartbeat, onlineCutoff));
                 } else if ("active".equals(status)) {
                     qw.eq(ClientUser::getStatus, "active").eq(ClientUser::getEnabled, 1)
-                            .apply("EXISTS (SELECT 1 FROM agent_card c WHERE c.user_id = client_user.id "
-                                    + "AND c.status <> 'disabled' AND c.expire_time > {0})", now);
+                            .and(w -> w.gt(ClientUser::getExpireTime, now)
+                                    .or()
+                                    .apply("EXISTS (SELECT 1 FROM agent_card c WHERE c.user_id = client_user.id "
+                                            + "AND c.status <> 'disabled' AND c.expire_time > {0})", now));
                 } else if ("banned".equals(status)) {
                     qw.and(w -> w.eq(ClientUser::getStatus, "banned").or().eq(ClientUser::getEnabled, 0)
                             .or().apply("EXISTS (SELECT 1 FROM agent_card c WHERE c.user_id = client_user.id) "
@@ -529,12 +531,14 @@ public class AdminUserService {
                                     + "AND c.status <> 'disabled')"));
                 } else if ("expired".equals(status)) {
                     qw.eq(ClientUser::getStatus, "active").eq(ClientUser::getEnabled, 1)
-                            .apply("EXISTS (SELECT 1 FROM agent_card c WHERE c.user_id = client_user.id "
-                                    + "AND c.status <> 'disabled')")
+                            .and(w -> w.le(ClientUser::getExpireTime, now).or().isNull(ClientUser::getExpireTime))
                             .apply("NOT EXISTS (SELECT 1 FROM agent_card c WHERE c.user_id = client_user.id "
-                                    + "AND c.status <> 'disabled' AND c.expire_time > {0})", now);
+                                    + "AND c.status <> 'disabled' AND c.expire_time > {0})", now)
+                            .apply("(client_user.expire_time IS NOT NULL "
+                                    + "OR EXISTS (SELECT 1 FROM agent_card c WHERE c.user_id = client_user.id AND c.status <> 'disabled'))");
                 } else if ("idle".equals(status)) {
                     qw.eq(ClientUser::getStatus, "active").eq(ClientUser::getEnabled, 1)
+                            .isNull(ClientUser::getExpireTime)
                             .apply("NOT EXISTS (SELECT 1 FROM agent_card c WHERE c.user_id = client_user.id)");
                 }
             }
@@ -581,7 +585,15 @@ public class AdminUserService {
         out.put("id", u.getId());
         out.put("username", u.getUsername());
         out.put("machine_code", u.getMachineCode());
-        out.put("status", u.getStatus());
+        LocalDateTime nowForStatus = LocalDateTime.now();
+        int aliveCards = 0;
+        int disabledCards = 0;
+        for (AgentCard c : cards) {
+            if ("disabled".equals(c.getStatus())) disabledCards++;
+            else if (c.getExpireTime() != null && c.getExpireTime().isAfter(nowForStatus)) aliveCards++;
+        }
+        out.put("status", resolveStatus(u, u.getExpireTime(), cards.size(), aliveCards, disabledCards, nowForStatus));
+        out.put("expire_time", u.getExpireTime());
         out.put("ban_reason", u.getBanReason());
         out.put("enabled", u.getEnabled());
         out.put("last_login_time", u.getLastLoginTime());
@@ -687,7 +699,6 @@ public class AdminUserService {
                 .eq(AgentCard::getUserId, id)
                 .in(AgentCard::getStatus, "activated", "expired", "unused")
                 .orderByAsc(AgentCard::getId).last("FOR UPDATE"));
-        if (cards.isEmpty()) throw new BusinessException("该用户名下没有可加时的卡", 404);
         for (AgentCard c : cards) {
             if (Integer.valueOf(1).equals(c.getLoginGuardLocked())) {
                 throw new BusinessException("请通过所属代理登录频率解封接口恢复");
@@ -709,12 +720,19 @@ public class AdminUserService {
             affected++;
         }
 
+        // 账号维度到期时间同步加时：卡密清空后这是唯一的到期来源
+        LocalDateTime accountBase = u.getExpireTime();
+        if (accountBase == null || accountBase.isBefore(now)) accountBase = now;
+        u.setExpireTime(accountBase.plusDays(days));
+        userMapper.updateById(u);
+
         Map<String, Object> out = new LinkedHashMap<>();
         out.put("ok", true);
         out.put("username", u.getUsername());
         out.put("affected", affected);
         out.put("days", days);
         out.put("reason", reason);
+        out.put("expire_time", u.getExpireTime());
         return out;
     }
 
@@ -769,12 +787,14 @@ public class AdminUserService {
 
         userMapper.updateById(u);
 
-        // 到期时间：调整该用户名下所有有效卡
+        // 到期时间：同时写账号维度（卡密清空后这是唯一来源）与名下有效卡
         if (expireAt != null && !expireAt.isBlank()) {
             LocalDateTime target = LocalDateTime.parse(
                     expireAt.trim().replace(' ', 'T').length() == 16
                             ? expireAt.trim().replace(' ', 'T') + ":00"
                             : expireAt.trim().replace(' ', 'T'));
+            u.setExpireTime(target);
+            userMapper.updateById(u);
             List<AgentCard> cards = cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
                     .eq(AgentCard::getUserId, id)
                     .in(AgentCard::getStatus, "activated", "expired", "unused")
@@ -871,13 +891,16 @@ public class AdminUserService {
                 && u.getLastHeartbeat().isAfter(now.minusSeconds(metaService.onlineWindowSeconds()));
     }
 
-    private static String resolveStatus(ClientUser u, int cardCount, int aliveCount, int disabledCount) {
+    private static String resolveStatus(ClientUser u, LocalDateTime accountExpire,
+                                        int cardCount, int aliveCount, int disabledCount,
+                                        LocalDateTime now) {
         if ("banned".equals(u.getStatus()) || (u.getEnabled() != null && u.getEnabled() == 0)
                 || (cardCount > 0 && disabledCount == cardCount)) {
             return "banned";
         }
         if (aliveCount > 0) return "active";
-        if (cardCount > 0) return "expired";
+        if (accountExpire != null && accountExpire.isAfter(now)) return "active";
+        if (cardCount > 0 || accountExpire != null) return "expired";
         return "idle";
     }
 
@@ -901,7 +924,7 @@ public class AdminUserService {
                     aliveCount++;
                 }
             }
-            switch (resolveStatus(u, cards.size(), aliveCount, disabledCount)) {
+            switch (resolveStatus(u, u.getExpireTime(), cards.size(), aliveCount, disabledCount, now)) {
                 case "active" -> active++;
                 case "expired" -> expired++;
                 case "banned" -> banned++;
@@ -953,7 +976,14 @@ public class AdminUserService {
             }
         }
 
-        String status = resolveStatus(u, cardCount, aliveCount, disabledCount);
+        // 到期时间以「账号到期时间」与「名下最晚卡到期时间」取最大；
+        // 卡密被清空后仍有账号维度到期时间，不再显示 "-"。
+        LocalDateTime accountExpire = u.getExpireTime();
+        if (accountExpire != null && (maxExpire == null || accountExpire.isAfter(maxExpire))) {
+            maxExpire = accountExpire;
+        }
+
+        String status = resolveStatus(u, accountExpire, cardCount, aliveCount, disabledCount, now);
 
         List<String> agents = new ArrayList<>();
         for (Long aid : agentIds) {

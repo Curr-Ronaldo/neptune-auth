@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import type { AgentInfo } from '../api'
 import { useScope, normalizeCardType, type SharedCardType } from '../api/scope'
 import { toastError, toastSuccess } from '../composables/useToast'
@@ -22,6 +22,7 @@ const count = ref(1)
 const batchRemark = ref('')
 const submitting = ref(false)
 const generated = ref<string[]>([])
+const resultRef = ref<HTMLElement | null>(null)
 const lastBatch = ref('')
 const lastExportMeta = ref<{ typeName: string; generatedAt: number } | null>(null)
 
@@ -140,6 +141,10 @@ async function generate() {
     toastSuccess(`已生成 ${res.cards} 张，扣款 ${money(res.amount)}`)
     emit('refresh-agent')
     await load()
+
+    // 移动端：新生成的结果常落在视口下方，把结果卡滚进视野，不用手动往下滑
+    await nextTick()
+    resultRef.value?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   } catch (e: any) {
     toastError(e?.message || '生成失败')
   } finally {
@@ -501,7 +506,7 @@ onMounted(() => {
         </div>
 
         <!-- 生成结果 -->
-        <div v-if="generated.length" class="card result">
+        <div v-if="generated.length" ref="resultRef" class="card result">
           <div class="card-header">
             <div class="card-title">
               生成成功

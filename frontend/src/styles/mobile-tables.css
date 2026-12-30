@@ -302,6 +302,7 @@
     position: absolute;
     top: 7px;
     right: 7px;
+    z-index: 2;
     width: auto;
     padding: 3px;
   }
@@ -412,5 +413,18 @@
   #app table.mt-cards > tfoot > tr > td[colspan] {
     grid-column: 1 / -1;
     text-align: center;
+  }
+
+  /* 选中卡片后底部浮现批量操作条（fixed），这里给滚动内容留出它的高度，
+     让最后一张卡片仍能完整滚到操作条上方 */
+  #app .admin-content,
+  #app .content {
+    padding-bottom: 160px;
+  }
+
+  /* 收起把最后一张卡片顶到操作条下面 */
+  #app .admin-content:has(.float-bar),
+  #app .content:has(.float-bar) {
+    padding-bottom: 168px;
   }
 }

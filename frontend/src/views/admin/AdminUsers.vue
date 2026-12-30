@@ -3064,6 +3064,50 @@ onBeforeUnmount(() => {
   color: var(--text-primary);
 }
 
+/* ── 移动端批量操作条：铺满屏宽、按钮两列换行 ────────────── */
+@media (max-width: 768px) {
+  .float-bar {
+    left: 10px;
+    right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    transform: none;
+    flex-wrap: wrap;
+    gap: 8px;
+    max-width: none;
+    width: auto;
+    padding: 10px 12px;
+    overflow-x: visible;
+    white-space: normal;
+    border-radius: 14px;
+  }
+
+  .float-count {
+    order: 1;
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 0 2px;
+  }
+
+  .float-clear {
+    order: 2;
+    flex: 0 0 auto;
+    height: 36px;
+  }
+
+  .float-sep {
+    display: none;
+  }
+
+  .float-btn {
+    order: 3;
+    flex: 1 1 calc(50% - 4px);
+    min-width: 0;
+    height: 40px;
+    justify-content: center;
+    padding: 0 8px;
+  }
+}
+
 .float-up-enter-active,
 .float-up-leave-active {
   transition: all var(--dur) var(--ease-standard);

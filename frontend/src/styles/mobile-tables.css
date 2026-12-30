@@ -1,22 +1,21 @@
 /* ══════════════════════════════════════════════════════════════════
-   移动端表格 → 卡片列表
+   移动端表格 → 卡片
    ──────────────────────────────────────────────────────────────────
-   <=768px 时全站任何 table 都不再横向滚动：
-   - 隐藏表头；
-   - 每个 <tr> 变成一张独立卡片；
-   - 单元格是「左侧列名 + 右侧值」的一行（列名来自 td[data-label]，
-     由 utils/mobileTables.ts 从表头写入）；单元格里原有的多行结构
-     （主值 + 副标题）保持上下堆叠。
+   <=768px 时全站表格不再横向滚动：
+   - 隐藏表头，每个 <tr> 变成一张独立卡片（内容铺满卡片宽度）；
+   - 卡片内部是两列栅格：短字段「列名 + 值」并排两列，长字段
+     （时间 / 卡密 / 机器码 / 说明…）、操作列整行铺满；
+   - 列名在值的上方（小字灰色），值占满该列，不再挤在左半边。
 
-   选择器统一用 #app 前缀，以压过这些高优先级规则：
+   选择器统一 #app 前缀，压过：
      components.css  #app table > thead > tr > th
                      #app table > tbody > tr > td:not([colspan])
-     admin-ui.css    .admin-page :is(.table,.cfg-table,...) tbody td
-   本文件在 main.ts 最后引入，同优先级时靠顺序取胜。
+     admin-ui.css    .admin-page :is(.table,.cfg-table,…) tbody td
+   本文件在 main.ts 最后引入，同优先级靠顺序取胜。
    ══════════════════════════════════════════════════════════════════ */
 
 @media (max-width: 768px) {
-  /* 容器不再需要横滚；用 visible 避免裁掉行内的下拉菜单 / 气泡 */
+  /* 容器不再横向滚动 */
   #app .mt-wrap,
   #app .table-wrap,
   #app .a-table-wrap,
@@ -31,6 +30,7 @@
     display: block;
     width: 100%;
     min-width: 0;
+    max-width: 100%;
     table-layout: auto;
     border-collapse: separate;
     border-spacing: 0;
@@ -56,10 +56,12 @@
 
   /* ── 一行 = 一张卡片 ─────────────────────────────────────── */
   #app table.mt-cards > tbody > tr {
-    display: block;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 12px;
     position: relative;
     margin: 0 0 8px;
-    padding: 2px 0;
+    padding: 10px 12px;
     border: 1px solid var(--border-subtle);
     border-radius: var(--radius-control);
     background: var(--bg-container);
@@ -80,15 +82,19 @@
     background: var(--surface-subtle);
   }
 
-  /* ── 单元格 = 一行「列名 / 值」 ──────────────────────────── */
+  /* ── 单元格 ─────────────────────────────────────────────── */
+  /* 半列字段（短值）：列名在上、值在下，值占满整列；整行字段：
+     列名在左、值在右，保持紧凑 */
   #app table.mt-cards > tbody > tr > td {
     display: block;
+    grid-column: span 1;
+    position: relative;
     box-sizing: border-box;
     width: auto;
     max-width: 100%;
     height: auto;
     min-width: 0;
-    padding: 3px 12px;
+    padding: 4px 0;
     border: 0;
     color: var(--text-secondary);
     font-size: var(--fs-caption);
@@ -100,43 +106,68 @@
     vertical-align: baseline;
   }
 
-  #app table.mt-cards > tbody > tr > td:first-child {
-    padding-top: 9px;
+  /* 长字段 / 操作列 / 复选框：整行铺满 */
+  #app table.mt-cards > tbody > tr > td[data-mt-wide] {
+    grid-column: 1 / -1;
   }
 
-  #app table.mt-cards > tbody > tr > td:last-child {
-    padding-bottom: 9px;
-  }
-
-  /* 列名绝对定位在左，正文用 padding-left 让位；
-     单元格里原有的多行结构（主值 + 副标题）保持上下堆叠 */
-  #app table.mt-cards > tbody > tr > td[data-label]:not([data-label='']) {
-    position: relative;
-    padding-left: calc(76px + 12px);
-    min-height: 0;
-  }
-
+  /* 列名：半列字段放上方，值占满整列 */
   #app table.mt-cards > tbody > tr > td[data-label]:not([data-label=''])::before {
     content: attr(data-label);
-    position: absolute;
-    left: 12px;
-    top: 3px;
-    width: 76px;
+    display: block;
+    margin-bottom: 1px;
     color: var(--text-tertiary);
     font-size: var(--fs-small);
     font-weight: 500;
-    line-height: 1.85;
-    white-space: normal;
+    line-height: 1.5;
   }
 
-  /* 无列名的列（复选框 / 操作列）：整行铺满，不留左侧空白 */
-  #app table.mt-cards > tbody > tr > td[data-label=''] {
-    padding-left: 12px;
+  /* 整行字段（时间 / 卡密 / 机器码 / 说明）：列名在左、值在右 */
+  #app table.mt-cards > tbody > tr > td[data-mt-wide]:not([data-mt-action]):not([data-mt-check]) {
+    padding-left: 86px;
+  }
+
+  #app table.mt-cards > tbody > tr > td[data-mt-wide]:not([data-mt-action]):not([data-mt-check])::before {
+    position: absolute;
+    left: 0;
+    top: 4px;
+    width: 78px;
+    margin-bottom: 0;
+    line-height: 1.75;
+  }
+
+  /* 无列名（复选框）：紧跟卡片右上角 */
+  #app table.mt-cards > tbody > tr > td[data-mt-check] {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    padding: 4px;
+  }
+
+  #app table.mt-cards > tbody > tr:has(> td[data-mt-check]) > td:first-child {
+    padding-right: 34px;
+  }
+
+  /* 操作列：按钮换行铺满，自身不显示「操作」标签 */
+  #app table.mt-cards > tbody > tr > td[data-mt-action] {
+    padding-top: 7px;
+    margin-top: 4px;
+    border-top: 1px dashed var(--border-subtle);
+  }
+
+  #app table.mt-cards > tbody > tr > td[data-mt-action]::before {
+    content: none;
+  }
+
+  /* 无列名（复选框）已在上方定位，空列名的普通列留整行 */
+  #app table.mt-cards > tbody > tr > td[data-label='']:not([data-mt-check]) {
+    grid-column: 1 / -1;
   }
 
   /* 空态 / 骨架 / 展开详情（colspan 整行） */
   #app table.mt-cards > tbody > tr > td[colspan] {
-    padding: 16px 12px;
+    grid-column: 1 / -1;
+    padding: 16px 6px;
     text-align: center;
   }
 
@@ -144,104 +175,14 @@
     content: none;
   }
 
-  /* tfoot：合计行作为收尾卡片 */
-  #app table.mt-cards > tfoot > tr {
-    display: block;
-    margin: 0 10px 10px;
-    padding: 4px 0;
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-control);
-    background: var(--bg-muted);
-  }
-
-  #app table.mt-cards > tfoot > tr > td {
-    display: block;
-    height: auto;
-    padding: 4px 12px;
-    border: 0;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  #app table.mt-cards > tfoot > tr > td[data-label]:not([data-label='']) {
-    position: relative;
-    padding-left: calc(76px + 12px);
-  }
-
-  #app table.mt-cards > tfoot > tr > td[data-label]:not([data-label=''])::before {
-    content: attr(data-label);
-    position: absolute;
-    left: 12px;
-    top: 4px;
-    width: 76px;
-    color: var(--text-tertiary);
-    font-size: var(--fs-small);
-    font-weight: 500;
-    line-height: 1.85;
-  }
-
-  /* ── 折叠 / 展开（点一下看详情） ─────────────────────────── */
-  #app table.mt-cards > tbody > tr > td[data-mt-fold] {
-    display: none;
-  }
-
-  #app table.mt-cards > tbody > tr.is-expanded > td[data-mt-fold] {
-    display: block;
-  }
-
-  #app table.mt-cards > tbody > tr[data-mt-foldable]::after {
-    content: '展开全部 ↓';
-    display: block;
-    padding: 6px 12px 9px;
-    color: var(--text-tertiary);
-    font-size: var(--fs-small);
-    line-height: 1.4;
-    text-align: center;
-    border-top: 1px dashed var(--border-subtle);
-    margin-top: 4px;
-  }
-
-  #app table.mt-cards > tbody > tr[data-mt-foldable].is-expanded::after {
-    content: '收起 ↑';
-  }
-
-  #app table.mt-cards > tbody > tr[data-mt-foldable] {
-    cursor: pointer;
-  }
-
   /* ── 卡片里的既有元素微调 ───────────────────────────────── */
-  #app table.mt-cards .row-actions {
-    justify-content: flex-start;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-left: 0;
-  }
-
-  /* 行内按钮组一律允许换行，否则卡片会被撑出屏幕 */
+  #app table.mt-cards .row-actions,
   #app table.mt-cards :is(.action-group, .actions, .op-group, .btn-group) {
     display: flex;
     flex-wrap: wrap;
     justify-content: flex-start;
     gap: 8px;
-  }
-
-  /* 卡片内所有后代都允许折行，压掉各页的 nowrap / 写死宽度 */
-  #app table.mt-cards > tbody > tr > td * {
-    max-width: 100%;
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-
-  /* 但按钮/图标保持自身盒模型，不被上面那条压扁 */
-  #app table.mt-cards :is(.row-btn, .a-btn, .btn, button) {
-    white-space: nowrap;
-  }
-
-  /* 各页写死的省略号列宽，在卡片里改成自适应 */
-  #app table.mt-cards :is(.hwid-cell, .mono-truncate, .ellipsis) {
-    max-width: 100%;
-    overflow: visible;
-    text-overflow: clip;
+    margin-left: 0;
   }
 
   #app table.mt-cards .row-btn {
@@ -255,27 +196,71 @@
     height: 32px;
   }
 
-  /* 复选框列：浮到卡片右上角，正文从第一行开始 */
-  #app table.mt-cards > tbody > tr:has(> :is(td.col-check, td.a-col-check, td.sel-col)) > td:first-child {
-    padding-right: 36px;
+  /* 卡片内所有后代都允许折行，压掉各页的 nowrap / 写死宽度 */
+  #app table.mt-cards > tbody > tr > td * {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
-  #app table.mt-cards > tbody > tr > :is(td.col-check, td.a-col-check, td.sel-col) {
-    position: absolute;
-    top: 6px;
-    right: 4px;
-    width: auto;
-    padding: 4px;
-    text-align: left;
+  /* 按钮 / 图标保持自身盒模型，不被上面那条压扁 */
+  #app table.mt-cards :is(.row-btn, .a-btn, .btn, button, .hwid-copy) {
+    white-space: nowrap;
   }
 
-  /* 页面自绘的行悬停指示条（td:first-child::after 竖条）在卡片里没有意义 */
+  /* 机器码一类的截断显示在卡片里改成自然折行，完整值可见 */
+  #app table.mt-cards :is(.hwid-cell, .mono-truncate, .ellipsis, .a-code-sm) {
+    max-width: 100%;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  /* 说明列 / 时间列的最小宽度在卡片里放开 */
+  #app table.mt-cards > tbody > tr > td:is(.detail-cell, .time-cell) {
+    min-width: 0;
+  }
+
+  /* 自绘的行悬停指示条（td:first-child::after 竖条）在卡片里没有意义 */
   #app table.mt-cards > tbody > tr > td:first-child::after {
     content: none;
   }
 
-  /* 表格内文字统一左对齐，取消各页的右对齐操作列 */
-  #app table.mt-cards > tbody > tr > td:last-child {
-    text-align: left;
+  /* ── tfoot：合计行作为收尾卡片 ───────────────────────────── */
+  #app table.mt-cards > tfoot > tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 2px 12px;
+    margin: 0 10px 10px;
+    padding: 8px 12px;
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-control);
+    background: var(--bg-muted);
+  }
+
+  #app table.mt-cards > tfoot > tr > td {
+    display: block;
+    position: relative;
+    height: auto;
+    padding: 3px 0 3px 76px;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  #app table.mt-cards > tfoot > tr > td[data-label]:not([data-label=''])::before {
+    content: attr(data-label);
+    position: absolute;
+    left: 0;
+    top: 3px;
+    width: 70px;
+    color: var(--text-tertiary);
+    font-size: var(--fs-small);
+    font-weight: 500;
+    line-height: 1.75;
+  }
+
+  #app table.mt-cards > tfoot > tr > td[colspan] {
+    grid-column: 1 / -1;
+    text-align: center;
   }
 }

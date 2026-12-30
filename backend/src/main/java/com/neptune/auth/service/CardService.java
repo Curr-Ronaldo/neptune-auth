@@ -8,12 +8,14 @@ import com.neptune.auth.domain.entity.AgentCard;
 import com.neptune.auth.domain.entity.AgentCardType;
 import com.neptune.auth.domain.entity.AgentGenerateBatch;
 import com.neptune.auth.domain.entity.AgentLedger;
+import com.neptune.auth.domain.entity.ClientUser;
 import com.neptune.auth.domain.entity.PlatformPricingLog;
 import com.neptune.auth.mapper.AgentCardMapper;
 import com.neptune.auth.mapper.AgentCardTypeMapper;
 import com.neptune.auth.mapper.AgentGenerateBatchMapper;
 import com.neptune.auth.mapper.AgentLedgerMapper;
 import com.neptune.auth.mapper.AgentMapper;
+import com.neptune.auth.mapper.ClientUserMapper;
 import com.neptune.auth.mapper.PlatformPricingLogMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -55,6 +57,7 @@ public class CardService {
     private final PricingScopeService pricingScope;
     private final ClientLoginGuardService loginGuard;
     private final AgentPermissionService permissions;
+    private final ClientUserMapper userMapper;
 
     public CardService(AgentMapper agentMapper,
                        AgentCardTypeMapper cardTypeMapper,
@@ -63,7 +66,8 @@ public class CardService {
                        AgentLedgerMapper ledgerMapper,
                        LogService logService,
                        PlatformPricingLogMapper pricingLogMapper,
-                       PricingScopeService pricingScope, ClientLoginGuardService loginGuard, AgentPermissionService permissions) {
+                       PricingScopeService pricingScope, ClientLoginGuardService loginGuard, AgentPermissionService permissions,
+                       ClientUserMapper userMapper) {
         this.agentMapper = agentMapper;
         this.cardTypeMapper = cardTypeMapper;
         this.cardMapper = cardMapper;
@@ -74,6 +78,7 @@ public class CardService {
         this.pricingScope = pricingScope;
         this.loginGuard = loginGuard;
         this.permissions = permissions;
+        this.userMapper = userMapper;
     }
 
     /** 该代理所属线的基准单价（总代理线优先，否则平台价） */
@@ -570,6 +575,20 @@ public class CardService {
 
         boolean allowUnlock = agentId != null && permissions.has(agentId, "cards:enable");
         boolean allowDisable = agentId != null && permissions.has(agentId, "cards:disable");
+        // 兑换到这些卡密的用户 id → 用户名，一次查出，避免 N+1
+        Map<Long, String> userNames = new LinkedHashMap<>();
+        Set<Long> userIds = new LinkedHashSet<>();
+        for (AgentCard c : result.getRecords()) {
+            if (c.getUserId() != null) userIds.add(c.getUserId());
+        }
+        if (!userIds.isEmpty()) {
+            List<ClientUser> rows = userMapper.selectBatchIds(userIds);
+            if (rows != null) {
+                for (ClientUser u : rows) {
+                    userNames.put(u.getId(), u.getUsername());
+                }
+            }
+        }
         List<Map<String, Object>> items = new ArrayList<>();
         for (AgentCard c : result.getRecords()) {
             Map<String, Object> m = new LinkedHashMap<>();
@@ -591,6 +610,8 @@ public class CardService {
             m.put("points_cost", c.getPointsCost());
             m.put("machine_code", c.getMachineCode());
             m.put("redeemed_count", c.getRedeemedCount());
+            m.put("user_id", c.getUserId());
+            m.put("user_name", c.getUserId() == null ? null : userNames.get(c.getUserId()));
             m.put("activated_at", c.getActivatedTime());
             m.put("expire_at", c.getExpireTime());
             m.put("last_redeem_at", c.getLastRedeemTime());

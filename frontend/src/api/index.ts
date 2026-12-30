@@ -141,6 +141,9 @@ export interface CardItem {
   points_cost: number
   machine_code: string
   redeemed_count: number
+  /** 兑换到这张卡的客户端账号（未兑换为 null） */
+  user_id?: number | null
+  user_name?: string | null
   /** 剩余天数（后端算好返回） */
   remain_days?: number
   /** 剩余小时（小时卡密使用） */

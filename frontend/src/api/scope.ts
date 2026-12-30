@@ -148,6 +148,7 @@ function remainDaysOf(expire: string | null | undefined): number | undefined {
 export interface SharedCard extends CardItem {
   agent_name?: string
   user_id?: number | null
+  user_name?: string | null
 }
 
 /** 卡密行：代理端与作者端字段名不同，统一成代理端形状 */
@@ -185,6 +186,7 @@ export function normalizeCard(row: any): SharedCard {
     created_at: row.created_at ?? row.create_time ?? '',
     agent_name: row.agent_name,
     user_id: row.user_id ?? null,
+    user_name: row.user_name ?? null,
   }
 }
 

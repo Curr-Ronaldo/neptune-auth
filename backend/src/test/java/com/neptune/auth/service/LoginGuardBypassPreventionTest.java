@@ -80,7 +80,7 @@ class LoginGuardBypassPreventionTest {
     private final ClientCardLogService cardLogs = mock(ClientCardLogService.class);
 
     private final AdminCardService admin = new AdminCardService(cards, agents, extendLogs, extendDetails, adminBilling);
-    private final CardService billing = new CardService(agents, types, cards, batches, ledger, logs, prices, pricingScope, guard, cardPermissions);
+    private final CardService billing = new CardService(agents, types, cards, batches, ledger, logs, prices, pricingScope, guard, cardPermissions, users);
     private final AdminUserService adminUsers = new AdminUserService(users, cards, types, agents, bans, mock(ClientMetaService.class));
     private final RedeemService redeem = new RedeemService(cards, types, orders, logs, cardLogs, 1);
     private final ClientRechargeService recharge = new ClientRechargeService(cards, types, orders, users, cardLogs, logs);
@@ -467,7 +467,7 @@ class LoginGuardBypassPreventionTest {
             result = billing.listCards(OWNER, 1, 10, null, null, null);
         } else {
             AdminQueryService query = new AdminQueryService(agents, cards, types, batches, orders,
-                    mock(AgentRechargeCodeMapper.class));
+                    mock(AgentRechargeCodeMapper.class), users);
             result = query.cards(1, 10, null, null, null, null, null, null, null);
         }
 

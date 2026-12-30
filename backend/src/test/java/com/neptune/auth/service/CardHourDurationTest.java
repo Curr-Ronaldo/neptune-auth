@@ -10,6 +10,7 @@ import com.neptune.auth.mapper.AgentCardTypeMapper;
 import com.neptune.auth.mapper.AgentGenerateBatchMapper;
 import com.neptune.auth.mapper.AgentLedgerMapper;
 import com.neptune.auth.mapper.AgentMapper;
+import com.neptune.auth.mapper.ClientUserMapper;
 import com.neptune.auth.mapper.PlatformPricingLogMapper;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -82,7 +83,7 @@ class CardHourDurationTest {
         CardService service = new CardService(agents, types, cards, batches, ledger,
                 mock(LogService.class), mock(PlatformPricingLogMapper.class),
                 mock(PricingScopeService.class), mock(ClientLoginGuardService.class),
-                mock(AgentPermissionService.class));
+                mock(AgentPermissionService.class), mock(ClientUserMapper.class));
 
         Map<String, Object> result = service.generate(2L, 9L, 1);
         assertEquals(new BigDecimal("0.11"), result.get("amount"));

@@ -1182,6 +1182,14 @@ onBeforeUnmount(() => {
                       <div>{{ detailCard.activated_at || '未充值' }}</div>
                     </div>
                     <div class="np-pair">
+                      <span>激活账号</span>
+                      <div v-if="detailCard.user_id != null">
+                        <strong>{{ detailCard.user_name || `用户 #${detailCard.user_id}` }}</strong>
+                        <span class="np-muted"> #{{ detailCard.user_id }}</span>
+                      </div>
+                      <div v-else>未激活</div>
+                    </div>
+                    <div class="np-pair">
                       <span>创建时间</span>
                       <div>{{ detailCard.created_at || '—' }}</div>
                     </div>
@@ -2822,6 +2830,7 @@ tr:hover .copy-btn {
   font-variant-numeric: tabular-nums;
 }
 .np-pair > div.mono { font-size: 10.5px; font-weight: 500; }
+.np-muted { color: var(--text-tertiary); font-weight: 500; }
 
 /* 底部提示条 */
 .np-drawer-note {

@@ -10,12 +10,14 @@ import com.neptune.auth.domain.entity.AgentCardType;
 import com.neptune.auth.domain.entity.AgentGenerateBatch;
 import com.neptune.auth.domain.entity.AgentRechargeCode;
 import com.neptune.auth.domain.entity.AgentRedeemOrder;
+import com.neptune.auth.domain.entity.ClientUser;
 import com.neptune.auth.mapper.AgentCardMapper;
 import com.neptune.auth.mapper.AgentCardTypeMapper;
 import com.neptune.auth.mapper.AgentGenerateBatchMapper;
 import com.neptune.auth.mapper.AgentMapper;
 import com.neptune.auth.mapper.AgentRechargeCodeMapper;
 import com.neptune.auth.mapper.AgentRedeemOrderMapper;
+import com.neptune.auth.mapper.ClientUserMapper;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -41,19 +43,36 @@ public class AdminQueryService {
     private final AgentGenerateBatchMapper batchMapper;
     private final AgentRedeemOrderMapper redeemMapper;
     private final AgentRechargeCodeMapper codeMapper;
+    private final ClientUserMapper userMapper;
 
     public AdminQueryService(AgentMapper agentMapper,
                              AgentCardMapper cardMapper,
                              AgentCardTypeMapper typeMapper,
                              AgentGenerateBatchMapper batchMapper,
                              AgentRedeemOrderMapper redeemMapper,
-                             AgentRechargeCodeMapper codeMapper) {
+                             AgentRechargeCodeMapper codeMapper,
+                             ClientUserMapper userMapper) {
         this.agentMapper = agentMapper;
         this.cardMapper = cardMapper;
         this.typeMapper = typeMapper;
         this.batchMapper = batchMapper;
         this.redeemMapper = redeemMapper;
         this.codeMapper = codeMapper;
+        this.userMapper = userMapper;
+    }
+
+    /** 兑换到这些卡密的用户 id → 用户名（一次查出，避免 N+1） */
+    private Map<Long, String> userNames(java.util.Collection<Long> ids) {
+        java.util.Set<Long> wanted = new java.util.HashSet<>();
+        for (Long id : ids) if (id != null) wanted.add(id);
+        if (wanted.isEmpty()) return new LinkedHashMap<>();
+        Map<Long, String> out = new LinkedHashMap<>();
+        List<ClientUser> rows = userMapper.selectBatchIds(wanted);
+        if (rows == null) return out;
+        for (ClientUser u : rows) {
+            out.put(u.getId(), u.getUsername());
+        }
+        return out;
     }
 
     private Map<Long, String> agentNames() {
@@ -106,6 +125,7 @@ public class AdminQueryService {
         Map<Long, String> agents = agentNames();
         Map<Long, String> types = typeMapper.selectList(new LambdaQueryWrapper<>()).stream()
                 .collect(Collectors.toMap(AgentCardType::getId, AgentCardType::getName, (a, b) -> a, LinkedHashMap::new));
+        Map<Long, String> users = userNames(p.getRecords().stream().map(AgentCard::getUserId).toList());
 
         List<Map<String, Object>> items = new ArrayList<>();
         for (AgentCard c : p.getRecords()) {
@@ -130,6 +150,7 @@ public class AdminQueryService {
             m.put("machine_code", c.getMachineCode());
             m.put("redeemed_count", c.getRedeemedCount());
             m.put("user_id", c.getUserId());
+            m.put("user_name", c.getUserId() == null ? null : users.get(c.getUserId()));
             m.put("activated_time", c.getActivatedTime());
             m.put("expire_time", c.getExpireTime());
             BigDecimal remainHours;

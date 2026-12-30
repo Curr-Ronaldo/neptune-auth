@@ -9,6 +9,8 @@ import './styles/trend-chart.css'
 import './styles/admin-ui.css'
 import './styles/logs-ui.css'
 import './styles/admin-pro.css'
+import './styles/mobile-tables.css'
+import { installMobileTables } from './utils/mobileTables'
 
 const app = createApp(App)
 
@@ -19,3 +21,5 @@ setUnauthorizedHandler(() => {
 
 app.use(router)
 app.mount('#app')
+
+installMobileTables()

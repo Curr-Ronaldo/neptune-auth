@@ -890,18 +890,8 @@ textarea.input-line:hover {
 .detail-link:hover::after { background: var(--text-primary); }
 
 @media (max-width: 640px) {
-  .table-wrap > table {
-    width: max-content;
-    min-width: 100%;
-  }
-
-  .table-wrap > table :is(th, td) {
-    white-space: nowrap;
-  }
-
-  .table-wrap > table td[colspan] {
-    white-space: normal;
-  }
+  /* 表格在 <=768px 已整体切换成卡片（styles/mobile-tables.css），
+     这里不再给表格加 width:max-content / nowrap，避免与卡片布局打架 */
 
   .btn,
   .btn-dark,

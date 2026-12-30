@@ -623,26 +623,30 @@ onBeforeUnmount(() => {
     <!-- ── 筛选栏（搜索+批次+卡种 同一个容器，竖线分隔）── -->
     <div class="filter-bar">
       <div class="filter-group">
-        <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-          <circle cx="11" cy="11" r="7" />
-          <path d="m20 20-3.5-3.5" />
-        </svg>
-        <input v-model="keyword" class="filter-input" placeholder="搜索卡密编码或前缀…" @keyup.enter="search" />
-        <button v-if="keyword" class="clear-btn" title="清空" @click.stop="keyword = ''">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-            <path d="M18 6L6 18M6 6l12 12" />
+        <div class="filter-field">
+          <svg class="search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
           </svg>
-        </button>
+          <input v-model="keyword" class="filter-input" placeholder="搜索卡密编码或前缀…" @keyup.enter="search" />
+          <button v-if="keyword" class="clear-btn" title="清空" @click.stop="keyword = ''">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
         <span class="filter-sep"></span>
-        <input v-model="batchKeyword" class="filter-input is-batch" placeholder="筛选批次号…" @keyup.enter="search" />
-        <button v-if="batchKeyword" class="clear-btn" title="清空批次号" @click.stop="batchKeyword = ''">
-          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
-            <path d="M18 6L6 18M6 6l12 12" />
-          </svg>
-        </button>
+        <div class="filter-field is-batch-field">
+          <input v-model="batchKeyword" class="filter-input is-batch" placeholder="筛选批次号…" @keyup.enter="search" />
+          <button v-if="batchKeyword" class="clear-btn" title="清空批次号" @click.stop="batchKeyword = ''">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M18 6L6 18M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
         <span class="filter-sep"></span>
         <!-- 自定义卡种下拉（原生 select 的 option 无法美化） -->
-        <div class="type-select" ref="typeSelectRef">
+        <div class="type-select filter-field" ref="typeSelectRef">
           <button class="type-trigger" @click.stop="showTypeMenu = !showTypeMenu">
             <span class="type-trigger-text">{{ filterType === '' ? '全部卡种' : (types.find(t => t.id === filterType)?.name || '全部卡种') }}</span>
             <svg
@@ -1393,6 +1397,17 @@ onBeforeUnmount(() => {
   border-color: var(--border-strong);
 }
 
+/* 每个筛选项各自成块，桌面横排、窄屏纵排都不再互相挤压 */
+.filter-field {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.type-select.filter-field { flex: 0 0 auto; display: flex; }
+.filter-field.is-batch-field { flex: 0 1 38%; }
+
 .search-icon {
   flex: none;
   color: var(--text-tertiary);
@@ -1410,9 +1425,10 @@ onBeforeUnmount(() => {
   color: var(--text-primary);
 }
 
-/* 批次输入占 38% 宽 */
+/* 批次输入宽度由外层 .filter-field.is-batch-field 控制 */
 .filter-input.is-batch {
-  flex: 0 1 38%;
+  flex: 1;
+  min-width: 0;
 }
 
 .filter-input::placeholder {
@@ -2303,7 +2319,41 @@ tr:hover .copy-btn {
   .card-summary-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .card-summary-card { min-height: 62px; padding: 8px 10px; }
   .summary-value { font-size: 20px; }
-  .agent-filter { max-width: 100%; }
+
+  /* 移动端：筛选项各自成块，搜索 / 批次号 / 卡种均为整行宽度 */
+  .filter-group {
+    flex: none;
+    flex-wrap: wrap;
+    gap: 8px;
+    height: auto;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+  .filter-group:focus-within { border-color: transparent; }
+  .filter-group .filter-sep { display: none; }
+  .filter-field {
+    flex: 1 1 100%;
+    height: 38px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-control);
+    background: var(--bg-container);
+  }
+  .filter-field:focus-within { border-color: var(--border-strong); }
+  .filter-field.is-batch-field { flex: 1 1 100%; }
+  .type-select.filter-field { flex: 1 1 100%; }
+  .filter-field .type-trigger { flex: 1; justify-content: space-between; }
+  .filter-field .search-icon { margin-right: 8px; }
+  .filter-field .filter-input { font-size: 13px; }
+  .filter-input.is-batch { flex: 1; }
+  .filter-group > .search-submit-btn { flex: 1 1 100%; height: 38px; margin-left: 0; justify-content: center; }
+
+  .status-tabs { width: 100%; margin-left: 0; height: 36px; }
+  .status-tab { flex: 1; height: 28px; }
+
+  .agent-filter { max-width: 100%; align-self: stretch; }
   .agent-filter-control { min-width: 0; flex: 1 1 auto; }
   .agent-filter-control select { width: 100%; min-width: 0; max-width: 100%; }
   .date-range-filter { width: 100%; flex-wrap: wrap; gap: 6px; }

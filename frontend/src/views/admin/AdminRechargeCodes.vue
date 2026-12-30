@@ -1614,7 +1614,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
   .rc-register-head { align-items: flex-start; flex-direction: column; padding: 13px 14px; }
   .rc-page .filter-row { gap: 8px; }
   .rc-page .status-tabs { max-width: 100%; overflow-x: auto; flex-wrap: nowrap; }
-  .rc-page .more-btn { width: auto; }
+  .rc-page .more-btn { width: 100%; justify-content: center; }
 }
 
 @media (max-width: 1100px) { .rc-table { min-width: 1040px; } }

@@ -1384,7 +1384,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocClick))
   .biz-select.filter-field { flex: 1 1 100%; }
   .filter-field .biz-trigger { flex: 1; justify-content: space-between; }
   .filter-field .search-icon { margin-right: 8px; }
-  .filter-field .filter-input { font-size: 13px; }
+  .filter-field .filter-input { font-size: 16px; }
   .filter-group > .search-submit-btn { flex: 1 1 100%; height: 38px; margin-left: 0; justify-content: center; }
 
   .agent-select { flex: 1 1 100%; }

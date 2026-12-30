@@ -2356,7 +2356,7 @@ tr:hover .copy-btn {
   .type-select.filter-field { flex: 1 1 100%; }
   .filter-field .type-trigger { flex: 1; justify-content: space-between; }
   .filter-field .search-icon { margin-right: 8px; }
-  .filter-field .filter-input { font-size: 13px; }
+  .filter-field .filter-input { font-size: 16px; }
   .filter-input.is-batch { flex: 1; }
   .filter-group > .search-submit-btn { flex: 1 1 100%; height: 38px; margin-left: 0; justify-content: center; }
 
@@ -2371,11 +2371,11 @@ tr:hover .copy-btn {
 
   .agent-filter { max-width: 100%; align-self: stretch; }
   .agent-filter-control { min-width: 0; flex: 1 1 auto; }
-  .agent-filter-control select { width: 100%; min-width: 0; max-width: 100%; }
+  .agent-filter-control select { width: 100%; min-width: 0; max-width: 100%; font-size: 16px; }
   .date-range-filter { width: 100%; flex-wrap: nowrap; gap: 6px; padding: 0 10px; }
   .date-range-title { flex: none; }
   .date-range-fields { flex: 1; min-width: 0; gap: 4px; }
-  .date-range-filter input[type="date"] { flex: 1 1 0; width: auto; min-width: 0; }
+  .date-range-filter input[type="date"] { flex: 1 1 0; width: auto; min-width: 0; font-size: 16px; }
   .pager {
     flex-wrap: wrap;
     gap: 8px;

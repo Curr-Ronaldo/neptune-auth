@@ -32,15 +32,31 @@ CREATE TABLE IF NOT EXISTS security_login_log (
     KEY idx_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='登录安全日志';
 
--- ── IP 封禁表（初版：进程内实现，表留给多实例/重启保留）────
-CREATE TABLE IF NOT EXISTS ip_block (
-    id           BIGINT       NOT NULL AUTO_INCREMENT,
-    ip           VARCHAR(64)  NOT NULL COMMENT 'IPv4 或 IPv6 /64 归一化键',
-    reason       VARCHAR(255) NULL,
-    blocked_until DATETIME    NOT NULL,
-    block_count  INT          NOT NULL DEFAULT 1,
-    created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+-- ── 账号登录失败计数 / 锁（按账号封禁，不封 IP）─────────────────
+CREATE TABLE IF NOT EXISTS account_login_attempt (
+    id           BIGINT      NOT NULL AUTO_INCREMENT,
+    account_type VARCHAR(16) NOT NULL COMMENT 'agent / admin',
+    account_id   BIGINT      NOT NULL,
+    success      TINYINT     NOT NULL DEFAULT 0,
+    created_at   DATETIME    NOT NULL,
     PRIMARY KEY (id),
-    UNIQUE KEY uk_ip (ip),
-    KEY idx_until (blocked_until)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='IP 封禁记录';
+    KEY idx_attempt_account (account_type, account_id, created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='登录失败明细（滑动窗口统计）';
+
+CREATE TABLE IF NOT EXISTS account_login_lock (
+    account_type VARCHAR(16) NOT NULL,
+    account_id   BIGINT      NOT NULL,
+    locked_until DATETIME    NOT NULL,
+    lock_count   INT         NOT NULL DEFAULT 1 COMMENT '24h 内触发次数，1x/6x/24x 升级',
+    updated_at   DATETIME    NOT NULL,
+    PRIMARY KEY (account_type, account_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='账号登录锁定';
+
+-- ── 账号安全配置（system_setting 种子）───────────────────────
+INSERT INTO system_setting(k, v, label) VALUES
+  ('security_agent_2fa_required','0','强制所有代理开启二次验证'),
+  ('security_admin_2fa_required','0','强制超管开启二次验证'),
+  ('security_agent_login_max_fail','5','单账号登录失败阈值（窗口内次数）'),
+  ('security_agent_login_window_seconds','600','登录失败统计窗口（秒）'),
+  ('security_agent_login_lock_minutes','60','达到阈值后锁定分钟数')
+ON DUPLICATE KEY UPDATE k=VALUES(k);

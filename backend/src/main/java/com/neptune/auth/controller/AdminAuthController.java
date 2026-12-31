@@ -50,6 +50,15 @@ public class AdminAuthController {
         return authService.login(username, password, clientIp(request));
     }
 
+    /** 登录第二步：提交 2FA 验证码 / 恢复码 */
+    @PostMapping("/login/2fa")
+    public Map<String, Object> login2fa(@RequestBody Map<String, Object> body, HttpServletRequest request) {
+        String challengeId = body.get("challenge_id") == null ? "" : String.valueOf(body.get("challenge_id"));
+        String code = body.get("code") == null ? null : String.valueOf(body.get("code"));
+        String recovery = body.get("recovery_code") == null ? null : String.valueOf(body.get("recovery_code"));
+        return authService.login2fa(challengeId, code, recovery, clientIp(request));
+    }
+
     @GetMapping("/me")
     public Map<String, Object> me(HttpServletRequest request) {
         return authService.me(adminId(request));
@@ -61,6 +70,30 @@ public class AdminAuthController {
         String oldPwd = body.get("old_password") == null ? "" : String.valueOf(body.get("old_password"));
         String newPwd = body.get("new_password") == null ? "" : String.valueOf(body.get("new_password"));
         authService.changePassword(adminId(request), oldPwd, newPwd);
+        return Map.of("ok", true);
+    }
+
+    // ══ 2FA 绑定 / 关闭（登录状态下）═════════════════════════════
+
+    @PostMapping("/2fa/setup")
+    public Map<String, Object> setup2fa(HttpServletRequest request) {
+        Long id = adminId(request);
+        Object name = request.getAttribute(AdminAuthInterceptor.ATTR_ADMIN_NAME);
+        return authService.begin2fa(id, name == null ? "admin" : String.valueOf(name));
+    }
+
+    @PostMapping("/2fa/enable")
+    public Map<String, Object> enable2fa(@RequestBody Map<String, Object> body) {
+        String token = body.get("setup_token") == null ? "" : String.valueOf(body.get("setup_token"));
+        String code = body.get("code") == null ? "" : String.valueOf(body.get("code"));
+        return authService.confirm2fa(token, code);
+    }
+
+    @PostMapping("/2fa/disable")
+    public Map<String, Object> disable2fa(@RequestBody Map<String, Object> body, HttpServletRequest request) {
+        String code = body.get("code") == null ? "" : String.valueOf(body.get("code"));
+        boolean ok = authService.disable2fa(adminId(request), code);
+        if (!ok) throw new BusinessException("验证码不正确", 400);
         return Map.of("ok", true);
     }
 }

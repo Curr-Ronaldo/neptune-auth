@@ -29,7 +29,8 @@ public class InterceptorConfig implements WebMvcConfigurer {
         // 代理侧：登录与客户端接口在 AuthInterceptor 内部放行
         registry.addInterceptor(authInterceptor)
                 .addPathPatterns("/api/v1/**")
-                .excludePathPatterns("/api/v1/admin/**");
+                .excludePathPatterns("/api/v1/admin/**")
+                .excludePathPatterns("/api/v1/security/**");
 
         // 管理侧：登录接口在 AdminAuthInterceptor 内部放行
         registry.addInterceptor(adminAuthInterceptor)

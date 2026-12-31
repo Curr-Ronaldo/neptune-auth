@@ -230,6 +230,45 @@ public class ClientAccessSchemaInitializer implements ApplicationRunner {
         seed("auth_login_guard_enabled","false","启用每小时登录频率封卡");
         seed("auth_login_guard_max_per_hour","10","每张卡滚动一小时最大登录次数（1-10000）");
         seed("security_client_hash_enforce","0","客户端发布包哈希校验");
+        seed("security_agent_2fa_required","0","强制所有代理开启二次验证");
+        seed("security_admin_2fa_required","0","强制超管开启二次验证");
+        seed("security_agent_login_max_fail","5","单账号登录失败阈值（窗口内次数）");
+        seed("security_agent_login_window_seconds","600","登录失败统计窗口（秒）");
+        seed("security_agent_login_lock_minutes","60","达到阈值后锁定分钟数");
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS account_login_attempt (
+                    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    account_type VARCHAR(16) NOT NULL,
+                    account_id BIGINT NOT NULL,
+                    success TINYINT NOT NULL DEFAULT 0,
+                    created_at DATETIME NOT NULL,
+                    KEY idx_attempt_account (account_type, account_id, created_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS account_login_lock (
+                    account_type VARCHAR(16) NOT NULL,
+                    account_id BIGINT NOT NULL,
+                    locked_until DATETIME NOT NULL,
+                    lock_count INT NOT NULL DEFAULT 1,
+                    updated_at DATETIME NOT NULL,
+                    PRIMARY KEY (account_type, account_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS account_2fa (
+                    id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,
+                    account_type VARCHAR(16) NOT NULL,
+                    account_id BIGINT NOT NULL,
+                    secret_enc VARCHAR(255) NOT NULL,
+                    enabled TINYINT NOT NULL DEFAULT 0,
+                    last_used_step BIGINT NOT NULL DEFAULT -1,
+                    recovery_codes TEXT NULL,
+                    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                    UNIQUE KEY uk_account (account_type, account_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                """);
         seed("profile_lease_image_timestamp","0x6B1FC8C3","Profile 租约-游戏镜像时间戳");
         seed("profile_lease_image_size","0x1DC47000","Profile 租约-游戏镜像大小");
         seed("profile_lease_u_world","0x15E70B58","Profile 租约-UWorld 偏移");

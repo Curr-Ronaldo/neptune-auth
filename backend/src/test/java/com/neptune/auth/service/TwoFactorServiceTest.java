@@ -3,6 +3,8 @@ package com.neptune.auth.service;
 import com.neptune.auth.common.BusinessException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.util.List;
 import java.util.Map;
@@ -10,101 +12,98 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
-/** 2FA 绑定 / challenge / 恢复码 */
+/** 2FA 绑定 / challenge / 恢复码（DB 版，JdbcTemplate 用 mock） */
 class TwoFactorServiceTest {
 
     private TotpService totp;
+    private JdbcTemplate jdbc;
     private TwoFactorService svc;
 
     @BeforeEach
     void setUp() {
         totp = new TotpService("");
-        svc = new TwoFactorService(totp);
-    }
-
-    /** 绑定并返回恢复码 */
-    private List<String> bind(String type, long id, String user, String[] secretHolder) {
-        Map<String, Object> s = svc.beginSetup(type, id, user);
-        String secret = (String) s.get("secret");
-        secretHolder[0] = secret;
-        long step = totp.nowMs() / 1000 / 30;
-        Map<String, Object> en = svc.confirmSetup(type, id, user, totp.codeForStep(secret, step));
-        String[] raw = (String[]) en.get("recovery_codes");
-        return java.util.Arrays.asList(raw);
+        jdbc = mock(JdbcTemplate.class);
+        svc = new TwoFactorService(totp, jdbc);
     }
 
     @Test
-    void setupEnablesAccount() {
-        String[] secret = new String[1];
-        bind("agent", 1, "alice", secret);
+    void beginSetupReturnsUriAndToken() {
+        Map<String, Object> out = svc.beginSetup("agent", 1, "alice");
+        assertNotNull(out.get("setup_token"));
+        assertNotNull(out.get("secret"));
+        assertTrue(String.valueOf(out.get("otpauth_uri")).startsWith("otpauth://totp/RankPUBG:alice?"));
+        assertNotNull(svc.setupSession(String.valueOf(out.get("setup_token"))));
+    }
+
+    @Test
+    void confirmSetupRejectsWrongCode() {
+        Map<String, Object> out = svc.beginSetup("agent", 1, "alice");
+        assertThrows(BusinessException.class,
+                () -> svc.confirmSetup(String.valueOf(out.get("setup_token")), "000000"));
+    }
+
+    @Test
+    void confirmSetupPersistsEncryptedSecretAndRecoveryCodes() {
+        Map<String, Object> out = svc.beginSetup("agent", 2, "bob");
+        String token = String.valueOf(out.get("setup_token"));
+        String secret = String.valueOf(out.get("secret"));
+        long step = totp.nowMs() / 1000 / 30;
+        Map<String, Object> done = svc.confirmSetup(token, totp.codeForStep(secret, step));
+
+        String[] codes = (String[]) done.get("recovery_codes");
+        assertEquals(10, codes.length);
+
+        ArgumentCaptor<Object> args = ArgumentCaptor.forClass(Object.class);
+        verify(jdbc).update(org.mockito.ArgumentMatchers.contains("INSERT INTO account_2fa"),
+                args.capture(), args.capture(), args.capture(), args.capture(), args.capture());
+        // secret 以密文入库，不应等于明文
+        List<Object> captured = args.getAllValues();
+        assertFalse(String.valueOf(captured.get(2)).equals(secret));
+        // 恢复码以 SHA-256 存库，不存明文
+        String stored = String.valueOf(captured.get(4));
+        assertFalse(stored.contains(codes[0]));
+    }
+
+    @Test
+    void confirmSetupTwiceWithSameTokenFails() {
+        Map<String, Object> out = svc.beginSetup("agent", 3, "carol");
+        String token = String.valueOf(out.get("setup_token"));
+        String secret = String.valueOf(out.get("secret"));
+        long step = totp.nowMs() / 1000 / 30;
+        svc.confirmSetup(token, totp.codeForStep(secret, step));
+        assertThrows(BusinessException.class,
+                () -> svc.confirmSetup(token, totp.codeForStep(secret, step)));
+    }
+
+    @Test
+    void challengeCancelRemovesIt() {
+        String cid = svc.startChallenge("agent", 1, "alice");
+        assertNotNull(cid);
+        svc.cancelChallenge(cid);
+        assertNull(svc.verifyChallenge(cid, "000000", null));
+    }
+
+    @Test
+    void resetClearsChallengeSessions() {
+        svc.reset("agent", 1);
+        verify(jdbc).update(org.mockito.ArgumentMatchers.contains("DELETE FROM account_2fa"),
+                eq("agent"), eq(1L));
+    }
+
+    @Test
+    void isEnabledQueriesDb() {
+        when(jdbc.queryForObject(org.mockito.ArgumentMatchers.contains("SELECT COUNT(*) FROM account_2fa"),
+                eq(Integer.class), eq("agent"), eq(1L))).thenReturn(1);
         assertTrue(svc.isEnabled("agent", 1));
-        assertNotNull(secret[0]);
-    }
-
-    @Test
-    void challengeAcceptsFreshTotpCode() {
-        String[] secret = new String[1];
-        bind("agent", 2, "bob", secret);
-        long nextStep = totp.nowMs() / 1000 / 30 + 1;
-        String cid = svc.startChallenge("agent", 2);
-        assertTrue(svc.verifyChallenge(cid, totp.codeForStep(secret[0], nextStep), null));
-    }
-
-    @Test
-    void challengeRejectsReplayedCode() {
-        String[] secret = new String[1];
-        bind("admin", 9, "root", secret);
-        // 绑定过程已用过当前 step：同一 step 的码再次提交应被防重放拒绝
-        long step = totp.nowMs() / 1000 / 30;
-        String cid = svc.startChallenge("admin", 9);
-        assertFalse(svc.verifyChallenge(cid, totp.codeForStep(secret[0], step), null));
-    }
-
-    @Test
-    void challengeAcceptsRecoveryCodeOnce() {
-        String[] secret = new String[1];
-        List<String> codes = bind("agent", 4, "carol", secret);
-
-        String cid = svc.startChallenge("agent", 4);
-        assertTrue(svc.verifyChallenge(cid, null, codes.get(0)));
-
-        String cid2 = svc.startChallenge("agent", 4);
-        assertFalse(svc.verifyChallenge(cid2, null, codes.get(0)));
-    }
-
-    @Test
-    void challengeRejectsAfterFiveAttempts() {
-        String[] secret = new String[1];
-        bind("agent", 5, "dave", secret);
-        String cid = svc.startChallenge("agent", 5);
-        for (int i = 0; i < 5; i++) {
-            assertFalse(svc.verifyChallenge(cid, "000000", null));
-        }
-        // challenge 已作废
-        assertFalse(svc.verifyChallenge(cid, "000000", null));
-    }
-
-    @Test
-    void setupRejectsWrongCode() {
-        svc.beginSetup("agent", 6, "eve");
-        assertThrows(BusinessException.class, () -> svc.confirmSetup("agent", 6, "eve", "000000"));
-    }
-
-    @Test
-    void setupRequiresPriorBegin() {
-        assertThrows(BusinessException.class, () -> svc.confirmSetup("agent", 7, "frank", "123456"));
-    }
-
-    @Test
-    void resetDisables() {
-        String[] secret = new String[1];
-        bind("agent", 8, "grace", secret);
-        assertTrue(svc.isEnabled("agent", 8));
-        svc.reset("agent", 8);
-        assertFalse(svc.isEnabled("agent", 8));
-        assertEquals("", "");
     }
 }

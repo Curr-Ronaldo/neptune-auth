@@ -28,15 +28,18 @@ public class AdminConfigService {
     private final AdminNoticeMapper noticeMapper;
     private final RiskAlertMapper riskMapper;
     private final AdminCompensationMapper compMapper;
+    private final SecuritySettings securitySettings;
 
     public AdminConfigService(SystemSettingMapper settingMapper,
                               AdminNoticeMapper noticeMapper,
                               RiskAlertMapper riskMapper,
-                              AdminCompensationMapper compMapper) {
+                              AdminCompensationMapper compMapper,
+                              SecuritySettings securitySettings) {
         this.settingMapper = settingMapper;
         this.noticeMapper = noticeMapper;
         this.riskMapper = riskMapper;
         this.compMapper = compMapper;
+        this.securitySettings = securitySettings;
     }
 
     // ══ 系统设置 ══════════════════════════════════════════════════
@@ -63,6 +66,7 @@ public class AdminConfigService {
         if (values == null || values.isEmpty()) {
             throw new BusinessException("没有要保存的设置项");
         }
+        boolean securityTouched = values.keySet().stream().anyMatch(k -> k != null && k.startsWith("security_"));
         if (values.keySet().stream().anyMatch(ProfileLeaseService::isLeaseSetting)) {
             ProfileLeaseService.validateSettings(
                     incomingOrExisting(values, ProfileLeaseService.KEY_IMAGE_TIMESTAMP),
@@ -94,6 +98,9 @@ public class AdminConfigService {
                 settingMapper.updateById(s);
             }
             saved++;
+        }
+        if (securityTouched) {
+            securitySettings.invalidate();
         }
         return Map.of("ok", true, "saved", saved);
     }

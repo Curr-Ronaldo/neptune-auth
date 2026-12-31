@@ -14,6 +14,9 @@ import java.util.Map;
 
 /**
  * 代理商认证：登录 / me / 改密。
+ *
+ * <p>登录流程：账号锁定检查 → 密码校验（失败计数，达阈值锁定账号）→ 2FA（已绑定则返回
+ * challenge；未绑定且策略强制则要求先绑定）→ 签发 JWT。</p>
  */
 @Service
 public class AgentAuthService {
@@ -23,34 +26,64 @@ public class AgentAuthService {
     private final com.neptune.auth.service.AgentPermissionService permService;
     private final LogService logService;
     private final AgentLoginGuardService loginGuard;
+    private final AgentLoginLockService lockService;
+    private final SecuritySettings securitySettings;
+    private final TwoFactorService twoFactor;
     private final BCryptPasswordEncoder encoder = new BCryptPasswordEncoder();
 
     public AgentAuthService(AgentMapper agentMapper, TokenService tokenService, LogService logService,
                             com.neptune.auth.service.AgentPermissionService permService,
-                            AgentLoginGuardService loginGuard) {
+                            AgentLoginGuardService loginGuard,
+                            AgentLoginLockService lockService,
+                            SecuritySettings securitySettings,
+                            TwoFactorService twoFactor) {
         this.agentMapper = agentMapper;
         this.tokenService = tokenService;
         this.logService = logService;
         this.permService = permService;
         this.loginGuard = loginGuard;
+        this.lockService = lockService;
+        this.securitySettings = securitySettings;
+        this.twoFactor = twoFactor;
     }
 
-    /** 登录，返回 {ok, token, must_change_password, ...} */
+    /** 登录（第一步）：校验账号密码；需要 2FA 时不签发正式令牌 */
     public Map<String, Object> login(String username, String password, String clientIp) {
         if (username == null || username.isBlank() || password == null || password.isBlank()) {
             throw new BusinessException("账号和密码不能为空");
         }
         Agent agent = agentMapper.selectOne(
                 new LambdaQueryWrapper<Agent>().eq(Agent::getUsername, username.trim()));
-        if (agent != null && loginGuard.isFrozen(agent.getId())) {
-            logService.write("agent", "login", "warn",
-                    "账号因密码错误次数过多而冻结：" + username, "agent:" + username, clientIp);
-            throw new BusinessException("代理账号已冻结，请联系上级代理解除", 423);
+        if (agent != null) {
+            if (loginGuard.isFrozen(agent.getId())) {
+                logService.write("agent", "login", "warn",
+                        "账号因密码错误次数过多而冻结：" + username, "agent:" + username, clientIp);
+                throw new BusinessException("代理账号已冻结，请联系上级代理解除", 423);
+            }
+            long locked = lockService.lockedSeconds("agent", agent.getId());
+            if (locked > 0) {
+                logService.write("agent", "login", "warn",
+                        "账号处于登录锁定期：" + username, "agent:" + username, clientIp);
+                throw lockService.lockedException(locked);
+            }
         }
         if (agent == null || !encoder.matches(password, agent.getPassword())) {
             boolean frozen = agent != null && loginGuard.recordFailure(agent.getId());
-            logService.write("agent", "login", "warn",
-                    "登录失败：" + username, "agent:" + username, clientIp);
+            if (agent != null) {
+                boolean locked = lockService.recordFailure("agent", agent.getId(),
+                        securitySettings.agentMaxFail(),
+                        securitySettings.agentWindowSeconds(),
+                        securitySettings.agentLockMinutes());
+                logService.write("agent", "login", "warn",
+                        "登录失败：" + username + (locked ? "（已达阈值，账号锁定）" : ""),
+                        "agent:" + username, clientIp);
+                if (locked) {
+                    throw new BusinessException("登录失败次数过多，账号已临时锁定，请稍后再试", 423);
+                }
+            } else {
+                logService.write("agent", "login", "warn",
+                        "登录失败：" + username, "agent:" + username, clientIp);
+            }
             if (frozen) {
                 throw new BusinessException("代理账号已冻结，请联系上级代理解除", 423);
             }
@@ -60,6 +93,52 @@ public class AgentAuthService {
             throw new BusinessException("账号已停用", 403);
         }
 
+        // 密码正确：清失败计数
+        lockService.recordSuccess("agent", agent.getId());
+
+        // 2FA 判定
+        boolean enabled2fa = twoFactor.isEnabled("agent", agent.getId());
+        boolean required2fa = securitySettings.agent2faRequired();
+        if (enabled2fa) {
+            String challengeId = twoFactor.startChallenge("agent", agent.getId(), agent.getUsername());
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", true);
+            out.put("need_2fa", true);
+            out.put("challenge_id", challengeId);
+            out.put("expires_in", 300);
+            return out;
+        }
+        if (required2fa) {
+            Map<String, Object> out = new LinkedHashMap<>();
+            out.put("ok", true);
+            out.put("need_2fa_setup", true);
+            out.put("setup_token", twoFactor.beginSetup("agent", agent.getId(), agent.getUsername())
+                    .get("setup_token"));
+            return out;
+        }
+
+        return issueFor(agent, clientIp);
+    }
+
+    /** 登录第二步：校验 2FA 码 / 恢复码后签发正式令牌 */
+    public Map<String, Object> login2fa(String challengeId, String code, String recoveryCode, String clientIp) {
+        TwoFactorService.Challenge c = twoFactor.verifyChallenge(challengeId, code, recoveryCode);
+        if (c == null || !"agent".equals(c.accountType)) {
+            throw new BusinessException("验证码错误或已过期", 401);
+        }
+        Agent agent = agentMapper.selectById(c.accountId);
+        if (agent == null) throw new BusinessException("账号不存在", 404);
+        if (agent.getEnabled() == null || agent.getEnabled() != 1) {
+            throw new BusinessException("账号已停用", 403);
+        }
+        lockService.recordSuccess("agent", agent.getId());
+        Map<String, Object> out = issueFor(agent, clientIp);
+        out.put("need_2fa", false);
+        return out;
+    }
+
+    /** 完成登录：更新登录时间/地址并签发令牌 */
+    private Map<String, Object> issueFor(Agent agent, String clientIp) {
         agent.setLastLoginTime(LocalDateTime.now());
         agent.setLastLoginIp(clientIp);
         agentMapper.updateById(agent);
@@ -101,13 +180,29 @@ public class AgentAuthService {
         out.put("perms", permService.granted(agentId));
         out.put("perms_default", permService.isDefault(agentId));
         out.put("created_at", agent.getCreateTime());
+        out.put("two_factor_enabled", twoFactor.isEnabled("agent", agentId));
         return out;
+    }
+
+    /** 发起 2FA 绑定（登录状态下），返回 secret 与 otpauth URI */
+    public Map<String, Object> begin2fa(Long agentId, String username) {
+        return twoFactor.beginSetup("agent", agentId, username);
+    }
+
+    /** 提交 6 位码完成绑定，返回恢复码（只显示一次） */
+    public Map<String, Object> confirm2fa(String setupToken, String code) {
+        return twoFactor.confirmSetup(setupToken, code);
+    }
+
+    /** 关闭 2FA（需当前 TOTP 校验） */
+    public boolean disable2fa(Long agentId, String code) {
+        return twoFactor.disable("agent", agentId, code);
     }
 
     /** 修改密码 */
     public void changePassword(Long agentId, String oldPassword, String newPassword) {
-        if (newPassword == null || newPassword.length() < 6) {
-            throw new BusinessException("新密码至少 6 位");
+        if (newPassword == null || newPassword.isBlank()) {
+            throw new BusinessException("新密码不能为空");
         }
         Agent agent = agentMapper.selectById(agentId);
         if (agent == null) {

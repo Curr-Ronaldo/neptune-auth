@@ -131,10 +131,24 @@
 已新增 30 个单测（`PasswordPolicyTest`、`TotpServiceTest`、`ClientIpUtilsTest`、
 `LoginAttemptGuardTest`、`TwoFactorServiceTest`），全部通过。
 
-**本轮未接入（Phase 1/2 待审核后做）**：登录失败计数接入 agent/admin/client 三个登录入口；
-`AuthInterceptor`/`AdminAuthInterceptor` 识别受限 setup_token；前端第 3 步 2FA、
-`SecurityCenter.vue`（封禁列表、解封、登录失败记录、重置 2FA）；`qrcode` 依赖；
-登录日志落库（`security_login_log` 的写入与 90 天清理）。
+### 第二轮（2026-12-31，已确认决定后落地）
+
+- **封禁策略改为账号锁定**（不封 IP）：新增 `config/SecurityGuardFilter` 仅保留 per-IP 限流；
+  `service/AgentLoginLockService` 落库统计失败次数，达阈值锁定账号（`account_login_attempt` /
+  `account_login_lock` 表，24h 内 1x → 6x → 24x）。
+- **管理端「账号安全」配置**：`SecuritySettings` 读 `system_setting`（5 秒缓存，保存即失效），
+  `AdminConfig.vue` 新增「账号安全」tab：强制代理/超管 2FA、登录失败阈值、窗口、锁定时长。
+- **登录两步 / 2FA 强制**：`AgentAuthService`、`AdminAuthService` 登录改为两步；
+  新增 `/api/v1/agent/login/2fa`、`/api/v1/admin/auth/login/2fa`；
+  `TwoFactorService` 改为落库 `account_2fa`（secret AES-GCM 加密、恢复码 SHA-256、防重放）。
+- **绑定端点**：`/api/v1/agent/2fa/setup|enable|disable`、`/api/v1/admin/auth/2fa/setup|enable|disable`、
+  `/api/v1/security/2fa/verify`（setup_token 用）。
+- **登录前端**：`Login.vue` / `AdminLogin.vue` 第 3 步 2FA（6 位码 + 恢复码）。
+- 建表与种子配置写入 `ClientAccessSchemaInitializer`（随启动自动执行）。
+
+**仍待做**：受限 `setup_token` 拦截器（当前 setup_token 为一次性凭证，未做全局拦截）、
+`SecurityCenter.vue`（封禁列表/解封/登录失败记录/重置 2FA）、`qrcode` 依赖、
+`security_login_log` 写入与 90 天清理、账号锁管理端解封接口。
 
 ### 实施顺序
 
@@ -158,6 +172,19 @@
 ---
 
 ## 7. 需要你拍板的 9 个点（附我的默认建议）
+
+> **2026-12-31 已确认（本次执行）：**
+> 1. 阈值 10 分钟 5 次 → 1h → 6h → 24h ✅
+> 2. 封禁范围：**改为封禁账号（不封 IP）**，达到阈值锁定该代理账号；留解封入口 ✅
+> 3. 2FA 范围：管理后台 + 超管强制，客户端玩家不做 ✅
+> 4. 管理权限：解封 / 重置 2FA 只给白名单账号（默认 admin） ✅
+> 5. 信任设备 30 天：默认不做 ✅
+> 6. 滑块验证码：默认不做 ✅
+> 7. 账号锁 15 分钟：保留短锁；管理账号锁 30 分钟 ✅
+> 8. 改密/开关 2FA 后旧 JWT 立即失效：二期加 token version ✅
+> 9. 8082 只放行 CDN 回源 IP：待你提供 CDN 回源 IP 段 ✅
+>
+> 追加需求：管理端「配置」新增「账号安全」tab，可调强制 2FA 开关、失败阈值/窗口/锁定时长。
 
 1. **阈值**：10 分钟 5 次 → 封 1h → 6h → 24h。**建议照此执行**，可加一个“手动解封即清零”。
 2. **封禁范围**：封 IP 后默认拦全部 `/api/**`（共享 NAT 会被连带）。**建议照此执行**，提供解封入口。

@@ -11,7 +11,12 @@ const username = ref('')
 const password = ref('')
 const loading = ref(false)
 const error = ref('')
-const step = ref<1 | 2>(1)
+const step = ref<1 | 2 | 3>(1)
+const challengeId = ref('')
+const totpCode = ref('')
+const recoveryCode = ref('')
+const useRecovery = ref(false)
+const totpInput = ref<HTMLInputElement | null>(null)
 const usernameInput = ref<HTMLInputElement | null>(null)
 const passwordInput = ref<HTMLInputElement | null>(null)
 
@@ -47,13 +52,52 @@ async function submit() {
       username: username.value.trim(),
       password: password.value,
     })
+    if ((res as any).need_2fa && (res as any).challenge_id) {
+      challengeId.value = (res as any).challenge_id
+      step.value = 3
+      requestAnimationFrame(() => totpInput.value?.focus())
+      return
+    }
+    if ((res as any).need_2fa_setup) {
+      error.value = '管理员账号尚未绑定二次验证，请先完成绑定'
+      return
+    }
     setAdminToken(res.token)
+
     const redirect = (route.query.redirect as string) || '/admin_panel/dashboard'
     router.replace(redirect)
   } catch (e: any) {
     error.value = e?.message || '登录失败'
     password.value = ''
     passwordInput.value?.focus()
+  } finally {
+    loading.value = false
+  }
+}
+
+async function submit2fa() {
+  error.value = ''
+  if (!useRecovery.value && totpCode.value.trim().replace(/\D/g, '').length !== 6) {
+    error.value = '请输入 6 位验证码'
+    return
+  }
+  if (useRecovery.value && !recoveryCode.value.trim()) {
+    error.value = '请输入恢复码'
+    return
+  }
+  loading.value = true
+  try {
+    const res = await adminApi.post<any>('/auth/login/2fa', {
+      challenge_id: challengeId.value,
+      code: useRecovery.value ? undefined : totpCode.value.trim(),
+      recovery_code: useRecovery.value ? recoveryCode.value.trim() : undefined,
+    })
+    setAdminToken(res.token)
+    const redirect = (route.query.redirect as string) || '/admin_panel/dashboard'
+    router.replace(redirect)
+  } catch (e: any) {
+    error.value = e?.message || '验证失败'
+    totpCode.value = ''
   } finally {
     loading.value = false
   }
@@ -67,7 +111,7 @@ async function submit() {
         <BrandLogo :size="42" label="Neptune" />
       </div>
 
-      <h1 class="title">{{ step === 1 ? '登录 Neptune' : '请输入密码' }}</h1>
+      <h1 class="title">{{ step === 1 ? '登录 Neptune' : step === 2 ? '请输入密码' : '二次验证' }}</h1>
 
       <p v-if="step === 1" class="subtitle">Neptune · 内部系统</p>
 
@@ -79,8 +123,34 @@ async function submit() {
         <span>{{ username }}</span>
       </div>
 
-      <form class="form" @submit.prevent="step === 1 ? next() : submit()">
-        <div class="a-field">
+      <form class="form" @submit.prevent="step === 1 ? next() : step === 2 ? submit() : submit2fa()">
+        <div v-if="step === 3" class="a-field">
+          <svg class="field-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+            <rect x="5" y="2" width="14" height="20" rx="2" />
+            <path d="M9 6h6M9 10h6M9 14h2M9 18h4" />
+          </svg>
+          <input
+            v-if="!useRecovery"
+            ref="totpInput"
+            v-model="totpCode"
+            class="a-input"
+            inputmode="numeric"
+            maxlength="6"
+            placeholder="6 位验证码"
+            autocomplete="one-time-code"
+            @input="error = ''"
+          />
+          <input
+            v-else
+            v-model="recoveryCode"
+            class="a-input"
+            placeholder="恢复码（10 位）"
+            autocomplete="off"
+            @input="error = ''"
+          />
+        </div>
+
+        <div v-if="step !== 3" class="a-field">
           <svg class="field-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
             <circle v-if="step === 1" cx="12" cy="8" r="4" />
             <path v-if="step === 1" d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2" />
@@ -114,8 +184,14 @@ async function submit() {
         <p v-if="error" class="error" role="alert" aria-live="assertive">{{ error }}</p>
 
         <button class="submit" type="submit" :disabled="loading">
-          {{ loading ? '登录中…' : step === 1 ? '下一步' : '登录' }}
+          {{ loading ? '登录中…' : step === 1 ? '下一步' : step === 2 ? '登录' : '验证并登录' }}
         </button>
+
+        <div v-if="step === 3" class="back-row">
+          <button class="back" type="button" @click="useRecovery = !useRecovery; error = ''">
+            {{ useRecovery ? '改用 6 位验证码' : '使用恢复码' }}
+          </button>
+        </div>
 
         <div v-if="step === 2" class="back-row">
           <button class="back" type="button" @click="back">返回修改账号</button>

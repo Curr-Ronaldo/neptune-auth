@@ -15,9 +15,14 @@ const newPassword = ref('')
 const confirmPassword = ref('')
 const loading = ref(false)
 const error = ref('')
-const step = ref<1 | 2 | 3>(1)
+const step = ref<1 | 2 | 3 | 4>(1)
+const challengeId = ref('')
+const totpCode = ref('')
+const recoveryCode = ref('')
+const useRecovery = ref(false)
 const usernameInput = ref<HTMLInputElement | null>(null)
 const passwordInput = ref<HTMLInputElement | null>(null)
+const totpInput = ref<HTMLInputElement | null>(null)
 
 function next() {
   error.value = ''
@@ -45,14 +50,31 @@ async function submit() {
   try {
     const res = await api.post<{
       ok: boolean
-      token: string
-      expires_in: number
-      must_change_password: boolean
+      token?: string
+      expires_in?: number
+      must_change_password?: boolean
+      need_2fa?: boolean
+      need_2fa_setup?: boolean
+      challenge_id?: string
+      setup_token?: string
     }>('/api/v1/agent/login', {
       username: username.value.trim(),
       password: password.value,
     })
-    setToken(res.token)
+    if (res.need_2fa && res.challenge_id) {
+      challengeId.value = res.challenge_id
+      totpCode.value = ''
+      recoveryCode.value = ''
+      useRecovery.value = false
+      step.value = 4
+      requestAnimationFrame(() => totpInput.value?.focus())
+      return
+    }
+    if (res.need_2fa_setup) {
+      error.value = '账号尚未绑定二次验证，请先完成绑定'
+      return
+    }
+    setToken(res.token!)
     if (res.must_change_password) {
       initialPassword.value = password.value
       newPassword.value = ''
@@ -67,6 +89,46 @@ async function submit() {
     error.value = e?.message || '登录失败'
     password.value = ''
     passwordInput.value?.focus()
+  } finally {
+    loading.value = false
+  }
+}
+
+async function submit2fa() {
+  error.value = ''
+  if (!useRecovery.value && totpCode.value.trim().replace(/\D/g, '').length !== 6) {
+    error.value = '请输入 6 位验证码'
+    return
+  }
+  if (useRecovery.value && !recoveryCode.value.trim()) {
+    error.value = '请输入恢复码'
+    return
+  }
+  loading.value = true
+  try {
+    const res = await api.post<{
+      ok: boolean
+      token?: string
+      expires_in?: number
+      must_change_password?: boolean
+    }>('/api/v1/agent/login/2fa', {
+      challenge_id: challengeId.value,
+      code: useRecovery.value ? undefined : totpCode.value.trim(),
+      recovery_code: useRecovery.value ? recoveryCode.value.trim() : undefined,
+    })
+    setToken(res.token!)
+    if (res.must_change_password) {
+      initialPassword.value = password.value
+      newPassword.value = ''
+      confirmPassword.value = ''
+      step.value = 3
+      return
+    }
+    const redirect = (route.query.redirect as string) || '/dashboard'
+    router.replace(redirect)
+  } catch (e: any) {
+    error.value = e?.message || '验证失败'
+    totpCode.value = ''
   } finally {
     loading.value = false
   }
@@ -112,7 +174,7 @@ async function changeInitialPassword() {
         <BrandLogo :size="42" label="Neptune" />
       </div>
 
-      <h1 class="title">{{ step === 1 ? '登录 Neptune' : step === 2 ? '请输入密码' : '首次登录，请修改密码' }}</h1>
+      <h1 class="title">{{ step === 1 ? '登录 Neptune' : step === 2 ? '请输入密码' : step === 4 ? '二次验证' : '首次登录，请修改密码' }}</h1>
 
       <!-- 副标题：仅第一步显示 -->
       <p v-if="step === 1" class="subtitle">Neptune · 卡密代理门户</p>
@@ -126,7 +188,46 @@ async function changeInitialPassword() {
         <span>{{ username }}</span>
       </div>
 
-      <form class="form" @submit.prevent="step === 1 ? next() : step === 2 ? submit() : changeInitialPassword()">
+      <form class="form" @submit.prevent="step === 1 ? next() : step === 2 ? submit() : step === 4 ? submit2fa() : changeInitialPassword()">
+        <div v-if="step === 4" class="field">
+          <svg class="field-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
+            <rect x="5" y="2" width="14" height="20" rx="2" />
+            <path d="M9 6h6M9 10h6M9 14h2M9 18h4" />
+          </svg>
+          <input
+            v-if="!useRecovery"
+            ref="totpInput"
+            v-model="totpCode"
+            class="field-input totp-input"
+            inputmode="numeric"
+            maxlength="6"
+            placeholder="6 位验证码"
+            autocomplete="one-time-code"
+            @input="error = ''"
+          />
+          <input
+            v-else
+            v-model="recoveryCode"
+            class="field-input"
+            placeholder="恢复码（10 位）"
+            autocomplete="off"
+            @input="error = ''"
+          />
+        </div>
+
+        <p v-if="step === 4 && error" class="error" role="alert" aria-live="assertive">{{ error }}</p>
+
+        <button v-if="step === 4" class="submit" type="submit" :disabled="loading">
+          {{ loading ? '验证中…' : '验证并登录' }}
+        </button>
+        <div v-if="step === 4" class="back-row">
+          <button class="back" type="button" @click="useRecovery = !useRecovery; error = ''">
+            {{ useRecovery ? '改用 6 位验证码' : '使用恢复码' }}
+          </button>
+        </div>
+
+        <!-- 常规三步（1/2/3）里原有的字段 -->
+        <template v-if="step !== 4">
         <div class="field">
           <svg class="field-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
             <circle v-if="step === 1" cx="12" cy="8" r="4" />
@@ -161,7 +262,7 @@ async function changeInitialPassword() {
             v-model="newPassword"
             class="field-input"
             type="password"
-            placeholder="请输入新密码（至少 6 位）"
+            placeholder="请输入新密码（至少 12 位，含大小写字母、数字、符号）"
             autocomplete="new-password"
             @input="error = ''"
           />
@@ -191,6 +292,7 @@ async function changeInitialPassword() {
         <div v-if="step === 2" class="back-row">
           <button class="back" type="button" @click="back">返回修改用户名</button>
         </div>
+        </template>
       </form>
 
       <!-- 底部提示：仅第一步显示 -->

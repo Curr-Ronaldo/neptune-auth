@@ -22,7 +22,7 @@ class AdminPasswordChangeTest {
         admin.setPassword(encoder.encode("CurrentTest123"));
         when(mapper.selectById(7L)).thenReturn(admin);
         when(mapper.selectOne(any())).thenReturn(admin);
-        AdminAuthService service = new AdminAuthService(mapper, tokens);
+        AdminAuthService service = new AdminAuthService(mapper, tokens, mock(AgentLoginLockService.class), mock(SecuritySettings.class), mock(TwoFactorService.class));
         service.changePassword(7L, "CurrentTest123", "Changed!Test456");
         verify(mapper).updateById(admin);
         assertNotEquals("Changed!Test456", admin.getPassword());
@@ -39,7 +39,7 @@ class AdminPasswordChangeTest {
         String hash = new BCryptPasswordEncoder().encode("CurrentTest123");
         admin.setPassword(hash);
         when(mapper.selectById(7L)).thenReturn(admin);
-        AdminAuthService service = new AdminAuthService(mapper, mock(AdminTokenService.class));
+        AdminAuthService service = new AdminAuthService(mapper, mock(AdminTokenService.class), mock(AgentLoginLockService.class), mock(SecuritySettings.class), mock(TwoFactorService.class));
         assertThrows(BusinessException.class,
                 () -> service.changePassword(7L, "WrongTest123", "ChangedTest456"));
         assertEquals(hash, admin.getPassword());
@@ -48,7 +48,7 @@ class AdminPasswordChangeTest {
 
     @Test void shortNewPasswordIsRejectedBeforeWrite() {
         AdminMapper mapper = mock(AdminMapper.class);
-        AdminAuthService service = new AdminAuthService(mapper, mock(AdminTokenService.class));
+        AdminAuthService service = new AdminAuthService(mapper, mock(AdminTokenService.class), mock(AgentLoginLockService.class), mock(SecuritySettings.class), mock(TwoFactorService.class));
         assertThrows(BusinessException.class,
                 () -> service.changePassword(7L, "CurrentTest123", "short"));
         verifyNoInteractions(mapper);

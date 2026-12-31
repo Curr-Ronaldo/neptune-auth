@@ -7,12 +7,13 @@ import { adminApi } from '../../api/admin'
    Tab 切换分组 → 每个分组一张大卡片 → 卡片内细线分隔的字段
    ═══════════════════════════════════════════════════════════════ */
 
-type TabKey = 'unbind' | 'auth' | 'security' | 'agent'
+type TabKey = 'unbind' | 'auth' | 'security' | 'account' | 'agent'
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'unbind', label: '解绑配置' },
   { key: 'auth', label: '验证配置' },
   { key: 'security', label: '安全配置' },
+  { key: 'account', label: '账号安全' },
   { key: 'agent', label: '代理配置' },
 ]
 
@@ -64,15 +65,35 @@ const secKeys = [
   'profile_lease_image_size',
   'profile_lease_u_world',
 ]
+const accountKeys = [
+  'security_agent_2fa_required',
+  'security_admin_2fa_required',
+  'security_agent_login_max_fail',
+  'security_agent_login_window_seconds',
+  'security_agent_login_lock_minutes',
+]
 const agentKeys = ['agent_auto_promote']
-const allKeys = [...unbindKeys, ...authKeys, ...secKeys, ...agentKeys]
-const booleanKeys = ['auth_trial_enabled', 'auth_login_guard_enabled', 'security_client_hash_enforce']
+const allKeys = [...unbindKeys, ...authKeys, ...secKeys, ...accountKeys, ...agentKeys]
+const booleanKeys = [
+  'auth_trial_enabled',
+  'auth_login_guard_enabled',
+  'security_client_hash_enforce',
+  'security_agent_2fa_required',
+  'security_admin_2fa_required',
+  'security_brute_check',
+  'security_fail_alert',
+]
 const settingDefaults: Record<string, string> = {
   auth_trial_enabled: '0',
   auth_trial_minutes: '30',
   auth_login_guard_enabled: '0',
   auth_login_guard_max_per_hour: '10',
   security_client_hash_enforce: '0',
+  security_agent_2fa_required: '0',
+  security_admin_2fa_required: '0',
+  security_agent_login_max_fail: '5',
+  security_agent_login_window_seconds: '600',
+  security_agent_login_lock_minutes: '60',
   profile_lease_image_timestamp: '0x6B1FC8C3',
   profile_lease_image_size: '0x1DC47000',
   profile_lease_u_world: '0x15E70B58',
@@ -149,6 +170,17 @@ async function save() {
     const value = Number(form.value[key])
     if (!Number.isInteger(value) || value < 1 || value > max) {
       error.value = `${label}需为 1–${max} 的整数`
+      return
+    }
+  }
+  for (const [key, label, min, max] of [
+    ['security_agent_login_max_fail', '登录失败阈值', 1, 100],
+    ['security_agent_login_window_seconds', '失败统计窗口', 60, 86400],
+    ['security_agent_login_lock_minutes', '锁定时长', 1, 1440],
+  ] as const) {
+    const value = Number(form.value[key])
+    if (!Number.isInteger(value) || value < min || value > max) {
+      error.value = `${label}需为 ${min}–${max} 的整数`
       return
     }
   }
@@ -532,6 +564,75 @@ onMounted(async () => {
                 <input v-model="form.security_fail_alert" type="checkbox" true-value="1" false-value="0" />
                 <span class="sw-track"><span class="sw-thumb"></span></span>
               </label>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ══════ 账号安全 ══════ -->
+      <section v-if="activeTab === 'account'" class="panel a-rise">
+        <header class="panel-head">
+          <h2 class="panel-title">账号安全</h2>
+          <p class="panel-desc">登录失败封禁账号、二次验证（TOTP）强制策略；达到阈值后锁定账号而非 IP。</p>
+        </header>
+
+        <div class="panel-body">
+          <div class="field">
+            <div class="field-row">
+              <div class="field-main">
+                <label class="field-label">强制所有代理开启二次验证</label>
+                <p class="field-hint">开启后，代理登录必须先绑定微软 Authenticator（TOTP）才能进入后台。已在系统中的代理下次登录会被要求扫码绑定。</p>
+              </div>
+              <label class="sw">
+                <input v-model="form.security_agent_2fa_required" type="checkbox" true-value="1" false-value="0" />
+                <span class="sw-track"><span class="sw-thumb"></span></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-row">
+              <div class="field-main">
+                <label class="field-label">强制超管开启二次验证</label>
+                <p class="field-hint">开启后，超级管理员登录同样必须完成 TOTP 绑定与校验。建议先给 admin 绑定再开启。</p>
+              </div>
+              <label class="sw">
+                <input v-model="form.security_admin_2fa_required" type="checkbox" true-value="1" false-value="0" />
+                <span class="sw-track"><span class="sw-thumb"></span></span>
+              </label>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-col">
+              <label class="field-label">登录失败阈值</label>
+              <p class="field-hint">同一账号在统计窗口内密码错误达到该次数后，锁定该账号（不封 IP）。范围 1–100。</p>
+              <div class="input-line">
+                <input v-model="form.security_agent_login_max_fail" class="input" type="number" min="1" max="100" />
+                <span class="input-suffix">次</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-col">
+              <label class="field-label">失败统计窗口</label>
+              <p class="field-hint">统计失败次数的滑动窗口。范围 60–86400 秒，默认 600 秒（10 分钟）。</p>
+              <div class="input-line">
+                <input v-model="form.security_agent_login_window_seconds" class="input" type="number" min="60" max="86400" step="60" />
+                <span class="input-suffix">秒</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-col">
+              <label class="field-label">锁定时长</label>
+              <p class="field-hint">达到阈值后首次锁定分钟数；24 小时内再次触发按 1x → 6x → 24x 升级。范围 1–1440 分钟。</p>
+              <div class="input-line">
+                <input v-model="form.security_agent_login_lock_minutes" class="input" type="number" min="1" max="1440" />
+                <span class="input-suffix">分钟</span>
+              </div>
             </div>
           </div>
         </div>

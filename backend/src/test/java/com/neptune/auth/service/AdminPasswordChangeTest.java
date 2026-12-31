@@ -23,12 +23,12 @@ class AdminPasswordChangeTest {
         when(mapper.selectById(7L)).thenReturn(admin);
         when(mapper.selectOne(any())).thenReturn(admin);
         AdminAuthService service = new AdminAuthService(mapper, tokens);
-        service.changePassword(7L, "CurrentTest123", "ChangedTest456");
+        service.changePassword(7L, "CurrentTest123", "Changed!Test456");
         verify(mapper).updateById(admin);
-        assertNotEquals("ChangedTest456", admin.getPassword());
-        assertTrue(encoder.matches("ChangedTest456", admin.getPassword()));
+        assertNotEquals("Changed!Test456", admin.getPassword());
+        assertTrue(encoder.matches("Changed!Test456", admin.getPassword()));
         assertFalse(encoder.matches("CurrentTest123", admin.getPassword()));
-        assertEquals(true, service.login("test_admin", "ChangedTest456", "127.0.0.1").get("ok"));
+        assertEquals(true, service.login("test_admin", "Changed!Test456", "127.0.0.1").get("ok"));
         assertThrows(BusinessException.class,
                 () -> service.login("test_admin", "CurrentTest123", "127.0.0.1"));
     }

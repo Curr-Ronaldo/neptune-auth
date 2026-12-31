@@ -3,6 +3,7 @@ import DataPagination from '../../components/DataPagination.vue'
 import { alertDialog, confirmDialog } from '../../composables/useDialog'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { adminApi } from '../../api/admin'
+import { validateAdminPassword } from '../../utils/passwordPolicy'
 import AgentPermDrawer from './AgentPermDrawer.vue'
 
 interface AgentRow {
@@ -323,6 +324,8 @@ async function doCreate() {
 
   const username = createForm.value.username.trim()
   const password = createForm.value.password
+  const weak = validateAdminPassword(password, username)
+  if (weak) { alertDialog('初始密码：' + weak); return }
   const discount = Number(selectedTier.value?.discount ?? 1)
   const estimatedUnitPrice = createUnitPrice.value
   submitting.value = true
@@ -402,6 +405,8 @@ function openPwd(a: AgentRow) {
 async function doPwd() {
   if (submitting.value || !pwdTarget.value) return
   if (pwdValue.value.length < 6) { alertDialog('密码至少 6 位'); return }
+  const weak = validateAdminPassword(pwdValue.value, pwdTarget.value.username)
+  if (weak) { alertDialog('新密码：' + weak); return }
   submitting.value = true
   try {
     await adminApi.post(`/agents/${pwdTarget.value.id}/reset-pwd`, { password: pwdValue.value })

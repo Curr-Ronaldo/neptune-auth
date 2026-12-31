@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.neptune.auth.common.BusinessException;
+import com.neptune.auth.common.PasswordPolicy;
 import com.neptune.auth.domain.entity.Agent;
 import com.neptune.auth.domain.entity.AgentCard;
 import com.neptune.auth.domain.entity.AgentLedger;
@@ -108,8 +109,12 @@ public class AdminAgentService {
         if (!username.trim().matches("[a-zA-Z0-9_]{6,32}")) {
             throw new BusinessException("用户名只能包含字母、数字、下划线，6-32 位");
         }
-        if (password == null || password.length() < 6) {
-            throw new BusinessException("初始密码至少 6 位");
+        if (password == null || password.isBlank()) {
+            throw new BusinessException("初始密码不能为空");
+        }
+        String weakPwd = PasswordPolicy.validate(password, username.trim());
+        if (weakPwd != null) {
+            throw new BusinessException("初始密码：" + weakPwd);
         }
         Long exists = agentMapper.selectCount(new LambdaQueryWrapper<Agent>()
                 .eq(Agent::getUsername, username.trim()));
@@ -382,10 +387,14 @@ public class AdminAgentService {
 
     /** 重置密码 */
     public Map<String, Object> resetPassword(Long id, String password) {
-        if (password == null || password.length() < 6) {
-            throw new BusinessException("新密码至少 6 位");
+        if (password == null || password.isBlank()) {
+            throw new BusinessException("新密码不能为空");
         }
         Agent a = mustGet(id);
+        String weakPwd = PasswordPolicy.validate(password, a.getUsername());
+        if (weakPwd != null) {
+            throw new BusinessException("新密码：" + weakPwd);
+        }
         a.setPassword(encoder.encode(password));
         a.setMustChangePwd(1);
         a.setUpdateBy("admin");

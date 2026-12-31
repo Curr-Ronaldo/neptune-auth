@@ -20,19 +20,61 @@ public final class ClientIpUtils {
         String configured = System.getProperty("neptune.auth.trusted-proxy-ips", "");
         if (!isTrustedProxy(remote, configured)) return peer;
 
-        String xff = request.getHeader("X-Forwarded-For");
-        if (xff != null) {
-            // 从代理最近的一跳向外找，不能让未经信任的上游伪造最左侧地址。
-            String[] hops = xff.split(",", -1);
-            for (int i = hops.length - 1; i >= 0; i--) {
-                String hop = toIpv4(hops[i]);
-                if (hop == null) return peer;
-                if (!isTrustedProxy(hop, configured)) return clientIpv4(hop);
-            }
-            return null;
-        }
+        // 只信代理设置的 X-Real-IP（Nginx real_ip 还原后的客户端 IP），
+        // 不再读 XFF 首值：直连源站伪造 XFF 的请求拿不到信任跳。
         String real = clientIpv4(request.getHeader("X-Real-IP"));
         return real != null ? real : peer;
+    }
+
+    /**
+     * 把单个 IP 文本规范成计数/封禁键：IPv4 原样，IPv6 统一按 /64 聚合，
+     * IPv6 字面量（含 IPv4-mapped）返回其 IPv6 形式，非法值返回 null。
+     */
+    public static String normalize(String raw) {
+        if (raw == null) return null;
+        String ip = toIpv4(raw);
+        if (ip != null) return ip;
+        String s = raw.trim();
+        if (s.isEmpty()) return null;
+        int pct = s.indexOf('%');
+        if (pct > 0) s = s.substring(0, pct);
+        if (s.startsWith("[") && s.endsWith("]")) s = s.substring(1, s.length() - 1).trim();
+        if (!s.contains(":")) return null;
+        // 展开 :: 后取前 4 组作为 /64 前缀
+        String[] parts = expandIpv6(s);
+        if (parts == null || parts.length != 8) return null;
+        return parts[0] + ":" + parts[1] + ":" + parts[2] + ":" + parts[3] + "::/64";
+    }
+
+    private static String[] expandIpv6(String s) {
+        int dbl = s.indexOf("::");
+        String[] left, right;
+        if (dbl >= 0) {
+            left = dbl == 0 ? new String[0] : s.substring(0, dbl).split(":", -1);
+            right = dbl + 2 >= s.length() ? new String[0] : s.substring(dbl + 2).split(":", -1);
+        } else {
+            left = s.split(":", -1);
+            right = new String[0];
+        }
+        int fill = 8 - left.length - right.length;
+        if (fill < 0) return null;
+        String[] out = new String[8];
+        int i = 0;
+        for (String p : left) out[i++] = p;
+        for (int f = 0; f < fill; f++) out[i++] = "0";
+        for (String p : right) out[i++] = p;
+        for (int k = 0; k < 8; k++) {
+            String p = out[k];
+            if (p == null || p.isEmpty() || p.length() > 4) return null;
+            for (int j = 0; j < p.length(); j++) {
+                char c = p.charAt(j);
+                boolean hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
+                if (!hex) return null;
+            }
+            // 去掉前导零，保证同一地址不同写法归一化结果一致
+            out[k] = Integer.toHexString(Integer.parseInt(p, 16));
+        }
+        return out;
     }
 
     private static String clientIpv4(String raw) {

@@ -2,6 +2,7 @@ package com.neptune.auth.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.neptune.auth.common.BusinessException;
+import com.neptune.auth.common.PasswordPolicy;
 import com.neptune.auth.domain.entity.Agent;
 import com.neptune.auth.mapper.AgentMapper;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -114,6 +115,10 @@ public class AgentAuthService {
         }
         if (!encoder.matches(oldPassword == null ? "" : oldPassword, agent.getPassword())) {
             throw new BusinessException("原密码错误");
+        }
+        String weak = PasswordPolicy.validate(newPassword, agent.getUsername());
+        if (weak != null) {
+            throw new BusinessException(weak);
         }
         if (encoder.matches(newPassword, agent.getPassword())) {
             throw new BusinessException("新密码需与当前密码不同");

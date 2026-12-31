@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, setToken } from '../api'
+import { validateAdminPassword } from '../utils/passwordPolicy'
 import BrandLogo from '../components/BrandLogo.vue'
 
 const router = useRouter()
@@ -73,8 +74,9 @@ async function submit() {
 
 async function changeInitialPassword() {
   error.value = ''
-  if (newPassword.value.length < 6) {
-    error.value = '新密码至少 6 位'
+  const weak = validateAdminPassword(newPassword.value, username.value.trim())
+  if (weak) {
+    error.value = weak
     return
   }
   if (newPassword.value === initialPassword.value) {

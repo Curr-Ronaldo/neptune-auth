@@ -2,6 +2,7 @@ package com.neptune.auth.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.neptune.auth.common.BusinessException;
+import com.neptune.auth.common.PasswordPolicy;
 import com.neptune.auth.domain.entity.Admin;
 import com.neptune.auth.mapper.AdminMapper;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
@@ -66,8 +67,10 @@ public class AdminAuthService {
         if (oldPwd == null || newPwd == null || newPwd.isBlank()) {
             throw new BusinessException("请填写旧密码与新密码");
         }
-        if (newPwd.length() < 6) {
-            throw new BusinessException("新密码至少 6 位");
+        // 先做不依赖数据库的强度校验，弱密码在查库前就拒绝
+        String weak = PasswordPolicy.validate(newPwd, null);
+        if (weak != null) {
+            throw new BusinessException(weak);
         }
         Admin a = mapper.selectById(adminId);
         if (a == null) {
@@ -75,6 +78,10 @@ public class AdminAuthService {
         }
         if (!encoder.matches(oldPwd, a.getPassword())) {
             throw new BusinessException("旧密码不正确");
+        }
+        String withUser = PasswordPolicy.validate(newPwd, a.getUsername());
+        if (withUser != null) {
+            throw new BusinessException(withUser);
         }
         a.setPassword(encoder.encode(newPwd));
         mapper.updateById(a);

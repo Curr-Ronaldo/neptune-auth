@@ -17,11 +17,20 @@ class ClientIpUtilsTest {
     }
 
     @Test
-    void trustedLoopbackProxyUsesNearestUntrustedHop() {
+    void trustedLoopbackProxyUsesRealIpHeader() {
+        MockHttpServletRequest r = new MockHttpServletRequest();
+        r.setRemoteAddr("127.0.0.1");
+        r.addHeader("X-Real-IP", "27.190.254.65");
+        assertEquals("27.190.254.65", ClientIpUtils.ipv4(r));
+    }
+
+    @Test
+    void forwardedForIsNoLongerTrusted() {
+        // 直连/代理伪造的 XFF 首值不再被采信：只有代理设置的 X-Real-IP 有效
         MockHttpServletRequest r = new MockHttpServletRequest();
         r.setRemoteAddr("127.0.0.1");
         r.addHeader("X-Forwarded-For", "192.0.2.10, 27.190.254.65");
-        assertEquals("27.190.254.65", ClientIpUtils.ipv4(r));
+        assertNull(ClientIpUtils.ipv4(r));
     }
 
     @Test
@@ -34,22 +43,6 @@ class ClientIpUtilsTest {
     }
 
     @Test
-    void explicitlyTrustedProxyMayForwardButStopsAtUntrustedHop() {
-        String key = "neptune.auth.trusted-proxy-ips";
-        String prior = System.getProperty(key);
-        try {
-            System.setProperty(key, "10.0.0.5, 10.0.0.6");
-            MockHttpServletRequest r = new MockHttpServletRequest();
-            r.setRemoteAddr("10.0.0.5");
-            r.addHeader("X-Forwarded-For", "192.0.2.10, 198.51.100.30, 10.0.0.6");
-            assertEquals("198.51.100.30", ClientIpUtils.ipv4(r));
-        } finally {
-            if (prior == null) System.clearProperty(key);
-            else System.setProperty(key, prior);
-        }
-    }
-
-    @Test
     void loopbackOnlyIsNotReturnedAsClientAddress() {
         MockHttpServletRequest direct = new MockHttpServletRequest();
         direct.setRemoteAddr("127.0.0.1");
@@ -59,14 +52,6 @@ class ClientIpUtilsTest {
         forwarded.setRemoteAddr("127.0.0.1");
         forwarded.addHeader("X-Forwarded-For", "127.0.0.1, 127.0.0.2");
         assertNull(ClientIpUtils.ipv4(forwarded));
-    }
-
-    @Test
-    void malformedNearestHopFallsBackWithoutReturningLoopback() {
-        MockHttpServletRequest r = new MockHttpServletRequest();
-        r.setRemoteAddr("127.0.0.1");
-        r.addHeader("X-Forwarded-For", "192.0.2.10, 2408:826a::1");
-        assertNull(ClientIpUtils.ipv4(r));
     }
 
     @Test
@@ -93,5 +78,28 @@ class ClientIpUtilsTest {
         assertNull(ClientIpUtils.toIpv4("999.1.1.1"));
         assertNull(ClientIpUtils.toIpv4(""));
         assertNull(ClientIpUtils.toIpv4(null));
+    }
+
+    @Test
+    void normalizeKeepsIpv4() {
+        assertEquals("1.2.3.4", ClientIpUtils.normalize("1.2.3.4"));
+        assertEquals("1.2.3.4", ClientIpUtils.normalize("1.2.3.4:5678"));
+        assertEquals("1.2.3.4", ClientIpUtils.normalize("::ffff:1.2.3.4"));
+    }
+
+    @Test
+    void normalizeGroupsIpv6By64() {
+        assertEquals("2001:db8:0:0::/64", ClientIpUtils.normalize("2001:db8::1"));
+        assertEquals("2001:db8:0:1::/64", ClientIpUtils.normalize("2001:0db8:0000:0001:aaaa:bbbb:cccc:dddd"));
+        assertEquals("2001:db8:0:1::/64", ClientIpUtils.normalize("[2001:db8:0:1::ffff]"));
+        assertEquals(ClientIpUtils.normalize("2001:db8:0:1:aaaa::1"),
+                ClientIpUtils.normalize("2001:db8:0:1:bbbb::2"));
+    }
+
+    @Test
+    void normalizeInvalidReturnsNull() {
+        assertNull(ClientIpUtils.normalize(""));
+        assertNull(ClientIpUtils.normalize("not-an-ip"));
+        assertNull(ClientIpUtils.normalize("1.2.3"));
     }
 }

@@ -7,6 +7,7 @@ import SideNav from '../components/SideNav.vue'
 import Toast from '../components/Toast.vue'
 import { toastError, toastSuccess } from '../composables/useToast'
 import { money } from '../utils/money'
+import { validateAdminPassword } from '../utils/passwordPolicy'
 
 const route = useRoute()
 const router = useRouter()
@@ -262,7 +263,8 @@ function closePasswordDialog() {
 async function savePassword() {
   passwordError.value = ''
   if (!oldPassword.value) { passwordError.value = '请输入当前密码'; return }
-  if (newPassword.value.length < 6) { passwordError.value = '新密码至少 6 位'; return }
+  const weak = validateAdminPassword(newPassword.value, agent.value?.username)
+  if (weak) { passwordError.value = weak; return }
   if (newPassword.value === oldPassword.value) { passwordError.value = '新密码需与当前密码不同'; return }
   if (newPassword.value !== confirmPassword.value) { passwordError.value = '两次输入的新密码不一致'; return }
   passwordSubmitting.value = true
@@ -528,7 +530,7 @@ onBeforeUnmount(() => {
                 <span>确认新密码</span>
                 <input v-model="confirmPassword" type="password" autocomplete="new-password" :disabled="passwordSubmitting" />
               </label>
-              <p class="agent-password-hint">新密码至少 6 位，且必须与当前密码不同。</p>
+              <p class="agent-password-hint">至少 12 位，含大写、小写、数字、符号，且必须与当前密码不同。</p>
               <p v-if="passwordError" class="agent-password-error" role="alert">{{ passwordError }}</p>
               <footer class="agent-password-actions">
                 <button v-if="forcePasswordChange" class="agent-password-secondary" type="button" :disabled="passwordSubmitting" @click="logout">退出登录</button>

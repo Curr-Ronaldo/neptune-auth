@@ -11,12 +11,18 @@ const username = ref('')
 const password = ref('')
 const loading = ref(false)
 const error = ref('')
-const step = ref<1 | 2 | 3>(1)
+const step = ref<1 | 2 | 3 | 4>(1)
 const challengeId = ref('')
 const totpCode = ref('')
 const recoveryCode = ref('')
 const useRecovery = ref(false)
 const totpInput = ref<HTMLInputElement | null>(null)
+const setupToken = ref('')
+const setupSecret = ref('')
+const setupUri = ref('')
+const setupCode = ref('')
+const recoveryCodes = ref<string[]>([])
+const setupInput = ref<HTMLInputElement | null>(null)
 const usernameInput = ref<HTMLInputElement | null>(null)
 const passwordInput = ref<HTMLInputElement | null>(null)
 
@@ -59,7 +65,13 @@ async function submit() {
       return
     }
     if ((res as any).need_2fa_setup) {
-      error.value = '管理员账号尚未绑定二次验证，请先完成绑定'
+      setupToken.value = (res as any).setup_token || ''
+      setupSecret.value = (res as any).secret || ''
+      setupUri.value = (res as any).otpauth_uri || ''
+      setupCode.value = ''
+      recoveryCodes.value = []
+      step.value = 4
+      requestAnimationFrame(() => setupInput.value?.focus())
       return
     }
     setAdminToken(res.token)
@@ -102,6 +114,36 @@ async function submit2fa() {
     loading.value = false
   }
 }
+
+async function submitSetup() {
+  error.value = ''
+  if (setupCode.value.trim().replace(/\D/g, '').length !== 6) {
+    error.value = '请输入 6 位验证码'
+    return
+  }
+  loading.value = true
+  try {
+    const resp = await fetch('/api/v1/security/2fa/enable', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ setup_token: setupToken.value, code: setupCode.value.trim() }),
+    })
+    const res = await resp.json()
+    if (!resp.ok) throw new Error(res?.error || res?.message || '绑定失败')
+    recoveryCodes.value = res.recovery_codes || []
+    setupCode.value = ''
+  } catch (e: any) {
+    error.value = e?.message || '绑定失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function finishSetup() {
+  recoveryCodes.value = []
+  step.value = 2
+  await submit()
+}
 </script>
 
 <template>
@@ -111,7 +153,7 @@ async function submit2fa() {
         <BrandLogo :size="42" label="Neptune" />
       </div>
 
-      <h1 class="title">{{ step === 1 ? '登录 Neptune' : step === 2 ? '请输入密码' : '二次验证' }}</h1>
+      <h1 class="title">{{ step === 1 ? '登录 Neptune' : step === 2 ? '请输入密码' : step === 4 ? '绑定二次验证' : '二次验证' }}</h1>
 
       <p v-if="step === 1" class="subtitle">Neptune · 内部系统</p>
 
@@ -123,7 +165,47 @@ async function submit2fa() {
         <span>{{ username }}</span>
       </div>
 
-      <form class="form" @submit.prevent="step === 1 ? next() : step === 2 ? submit() : submit2fa()">
+      <form class="form" @submit.prevent="step === 1 ? next() : step === 2 ? submit() : step === 4 ? submitSetup() : submit2fa()">
+        <template v-if="step === 4">
+          <div v-if="!recoveryCodes.length" class="a-field">
+            <div style="width:100%">
+              <p class="field-hint" style="margin:0 0 8px">
+                请用 Microsoft Authenticator / Google Authenticator 添加下面的密钥（手动输入），
+                然后输入显示的 6 位验证码完成绑定。
+              </p>
+              <p class="field-hint" style="margin:0 0 4px">手动密钥</p>
+              <p class="field-hint" style="word-break:break-all;user-select:all;margin:0 0 8px">{{ setupSecret }}</p>
+              <p class="field-hint" style="margin:0 0 4px">otpauth 链接</p>
+              <p class="field-hint" style="word-break:break-all;user-select:all;margin:0 0 8px">{{ setupUri }}</p>
+              <input
+                ref="setupInput"
+                v-model="setupCode"
+                class="a-input"
+                inputmode="numeric"
+                maxlength="6"
+                placeholder="输入 6 位验证码"
+                autocomplete="one-time-code"
+                @input="error = ''"
+              />
+            </div>
+          </div>
+          <div v-else class="a-field">
+            <div style="width:100%">
+              <p class="field-hint" style="margin:0 0 8px">
+                绑定成功。以下是 10 个一次性恢复码，请立即保存（关闭后不再显示）。
+              </p>
+              <p class="field-hint" style="word-break:break-all;user-select:all;line-height:1.8">
+                <template v-for="(c, i) in recoveryCodes" :key="c">{{ c }}<br /></template>
+              </p>
+            </div>
+          </div>
+          <p v-if="error" class="error" role="alert" aria-live="assertive">{{ error }}</p>
+          <button v-if="!recoveryCodes.length" class="submit" type="submit" :disabled="loading">
+            {{ loading ? '绑定中…' : '完成绑定' }}
+          </button>
+          <button v-else class="submit" type="button" @click="finishSetup">我已保存，继续登录</button>
+        </template>
+
         <div v-if="step === 3" class="a-field">
           <svg class="field-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
             <rect x="5" y="2" width="14" height="20" rx="2" />
@@ -150,7 +232,7 @@ async function submit2fa() {
           />
         </div>
 
-        <div v-if="step !== 3" class="a-field">
+        <div v-if="step !== 3 && step !== 4" class="a-field">
           <svg class="field-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">
             <circle v-if="step === 1" cx="12" cy="8" r="4" />
             <path v-if="step === 1" d="M4 21v-2a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v2" />
@@ -183,7 +265,7 @@ async function submit2fa() {
 
         <p v-if="error" class="error" role="alert" aria-live="assertive">{{ error }}</p>
 
-        <button class="submit" type="submit" :disabled="loading">
+        <button v-if="step !== 4" class="submit" type="submit" :disabled="loading">
           {{ loading ? '登录中…' : step === 1 ? '下一步' : step === 2 ? '登录' : '验证并登录' }}
         </button>
 

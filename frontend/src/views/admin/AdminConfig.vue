@@ -71,6 +71,9 @@ const accountKeys = [
   'security_agent_login_max_fail',
   'security_agent_login_window_seconds',
   'security_agent_login_lock_minutes',
+  'security_admin_login_max_fail',
+  'security_admin_login_window_seconds',
+  'security_admin_login_lock_minutes',
 ]
 const agentKeys = ['agent_auto_promote']
 const allKeys = [...unbindKeys, ...authKeys, ...secKeys, ...accountKeys, ...agentKeys]
@@ -94,6 +97,9 @@ const settingDefaults: Record<string, string> = {
   security_agent_login_max_fail: '5',
   security_agent_login_window_seconds: '600',
   security_agent_login_lock_minutes: '60',
+  security_admin_login_max_fail: '5',
+  security_admin_login_window_seconds: '600',
+  security_admin_login_lock_minutes: '30',
   profile_lease_image_timestamp: '0x6B1FC8C3',
   profile_lease_image_size: '0x1DC47000',
   profile_lease_u_world: '0x15E70B58',
@@ -174,9 +180,12 @@ async function save() {
     }
   }
   for (const [key, label, min, max] of [
-    ['security_agent_login_max_fail', '登录失败阈值', 1, 100],
-    ['security_agent_login_window_seconds', '失败统计窗口', 60, 86400],
-    ['security_agent_login_lock_minutes', '锁定时长', 1, 1440],
+    ['security_agent_login_max_fail', '代理登录失败阈值', 1, 100],
+    ['security_agent_login_window_seconds', '代理失败统计窗口', 60, 86400],
+    ['security_agent_login_lock_minutes', '代理锁定时长', 1, 1440],
+    ['security_admin_login_max_fail', '管理员登录失败阈值', 1, 100],
+    ['security_admin_login_window_seconds', '管理员失败统计窗口', 60, 86400],
+    ['security_admin_login_lock_minutes', '管理员锁定时长', 1, 1440],
   ] as const) {
     const value = Number(form.value[key])
     if (!Number.isInteger(value) || value < min || value > max) {
@@ -218,8 +227,56 @@ function reset() {
   form.value = { ...origin.value }
 }
 
+// ══ 账号安全：锁定列表 / 解除锁定 / 登录失败记录 ══
+const locks = ref<Array<{
+  account_type: string
+  account_id: number
+  username: string
+  remaining_seconds: number
+  lock_count: number
+}>>([])
+const attempts = ref<Array<{
+  account_type: string
+  account_id: number
+  username: string
+  success: number
+  created_at: number
+}>>([])
+const unlocking = ref('')
+
+async function loadSecurity() {
+  try {
+    const [l, a] = await Promise.all([
+      adminApi.get<{ items: typeof locks.value }>('/security/locks'),
+      adminApi.get<{ items: typeof attempts.value }>('/security/login-attempts?limit=50'),
+    ])
+    locks.value = l.items || []
+    attempts.value = a.items || []
+  } catch {
+    locks.value = []
+    attempts.value = []
+  }
+}
+
+async function unlockAccount(row: { account_type: string; account_id: number }) {
+  const key = `${row.account_type}-${row.account_id}`
+  if (unlocking.value === key) return
+  unlocking.value = key
+  try {
+    await adminApi.post('/security/locks/unlock', {
+      account_type: row.account_type,
+      account_id: row.account_id,
+    })
+    await loadSecurity()
+  } catch (e: any) {
+    error.value = e?.message || '解除锁定失败'
+  } finally {
+    unlocking.value = ''
+  }
+}
+
 onMounted(async () => {
-  await Promise.all([load(), loadCardTypes()])
+  await Promise.all([load(), loadCardTypes(), loadSecurity()])
 })
 </script>
 
@@ -605,8 +662,8 @@ onMounted(async () => {
 
           <div class="field">
             <div class="field-col">
-              <label class="field-label">登录失败阈值</label>
-              <p class="field-hint">同一账号在统计窗口内密码错误达到该次数后，锁定该账号（不封 IP）。范围 1–100。</p>
+              <label class="field-label">代理 · 登录失败阈值</label>
+              <p class="field-hint">同一代理账号在统计窗口内密码错误达到该次数后，锁定该账号（不封 IP）。范围 1–100。</p>
               <div class="input-line">
                 <input v-model="form.security_agent_login_max_fail" class="input" type="number" min="1" max="100" />
                 <span class="input-suffix">次</span>
@@ -616,8 +673,8 @@ onMounted(async () => {
 
           <div class="field">
             <div class="field-col">
-              <label class="field-label">失败统计窗口</label>
-              <p class="field-hint">统计失败次数的滑动窗口。范围 60–86400 秒，默认 600 秒（10 分钟）。</p>
+              <label class="field-label">代理 · 失败统计窗口</label>
+              <p class="field-hint">统计代理失败次数的滑动窗口。范围 60–86400 秒，默认 600 秒（10 分钟）。</p>
               <div class="input-line">
                 <input v-model="form.security_agent_login_window_seconds" class="input" type="number" min="60" max="86400" step="60" />
                 <span class="input-suffix">秒</span>
@@ -627,11 +684,85 @@ onMounted(async () => {
 
           <div class="field">
             <div class="field-col">
-              <label class="field-label">锁定时长</label>
+              <label class="field-label">代理 · 锁定时长</label>
               <p class="field-hint">达到阈值后首次锁定分钟数；24 小时内再次触发按 1x → 6x → 24x 升级。范围 1–1440 分钟。</p>
               <div class="input-line">
                 <input v-model="form.security_agent_login_lock_minutes" class="input" type="number" min="1" max="1440" />
                 <span class="input-suffix">分钟</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-col">
+              <label class="field-label">管理员 · 登录失败阈值</label>
+              <p class="field-hint">同一管理员账号在统计窗口内密码错误达到该次数后锁定。范围 1–100。</p>
+              <div class="input-line">
+                <input v-model="form.security_admin_login_max_fail" class="input" type="number" min="1" max="100" />
+                <span class="input-suffix">次</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-col">
+              <label class="field-label">管理员 · 失败统计窗口</label>
+              <p class="field-hint">统计管理员失败次数的滑动窗口。范围 60–86400 秒。</p>
+              <div class="input-line">
+                <input v-model="form.security_admin_login_window_seconds" class="input" type="number" min="60" max="86400" step="60" />
+                <span class="input-suffix">秒</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <div class="field-col">
+              <label class="field-label">管理员 · 锁定时长</label>
+              <p class="field-hint">管理员首次锁定分钟数，默认 30 分钟；24 小时内再次触发按 1x → 6x → 24x 升级。范围 1–1440 分钟。</p>
+              <div class="input-line">
+                <input v-model="form.security_admin_login_lock_minutes" class="input" type="number" min="1" max="1440" />
+                <span class="input-suffix">分钟</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 当前锁定账号 -->
+        <div class="panel-head" style="border-top:1px solid var(--border-card)">
+          <h2 class="panel-title">当前锁定账号</h2>
+          <p class="panel-desc">达到失败阈值被临时锁定的账号，可在此提前解除。</p>
+        </div>
+        <div class="panel-body">
+          <p v-if="!locks.length" class="field-hint">当前没有锁定的账号。</p>
+          <div v-for="row in locks" :key="row.account_type + '-' + row.account_id" class="field">
+            <div class="field-row">
+              <div class="field-main">
+                <label class="field-label">
+                  {{ row.username }}（{{ row.account_type === 'admin' ? '管理员' : '代理' }} #{{ row.account_id }}）
+                </label>
+                <p class="field-hint">
+                  剩余 {{ Math.ceil(row.remaining_seconds / 60) }} 分钟 · 累计触发 {{ row.lock_count }} 次
+                </p>
+              </div>
+              <button class="btn-ghost" :disabled="unlocking === row.account_type + '-' + row.account_id" @click="unlockAccount(row)">
+                解除锁定
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 最近登录失败记录 -->
+        <div class="panel-head" style="border-top:1px solid var(--border-card)">
+          <h2 class="panel-title">最近登录失败记录</h2>
+          <p class="panel-desc">最近 50 条登录失败明细（成功登录会清空失败计数）。</p>
+        </div>
+        <div class="panel-body">
+          <p v-if="!attempts.length" class="field-hint">暂无登录失败记录。</p>
+          <div v-for="(row, i) in attempts" :key="i" class="field">
+            <div class="field-row">
+              <div class="field-main">
+                <label class="field-label">{{ row.username }}（{{ row.account_type === 'admin' ? '管理员' : '代理' }} #{{ row.account_id }}）</label>
+                <p class="field-hint">{{ new Date(row.created_at).toLocaleString('zh-CN') }}</p>
               </div>
             </div>
           </div>

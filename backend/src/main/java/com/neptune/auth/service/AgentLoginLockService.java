@@ -127,4 +127,63 @@ public class AgentLoginLockService {
                 "登录失败次数过多，账号已临时锁定，请 " + mins + " 分钟后再试", 423);
         return e;
     }
+
+    // ══ 管理端查询 / 解封 ════════════════════════════════════════
+
+    /** 当前处于锁定状态的账号列表（含剩余秒数、累计次数、用户名） */
+    public java.util.List<java.util.Map<String, Object>> listLocks() {
+        java.util.List<java.util.Map<String, Object>> out = new java.util.ArrayList<>();
+        try {
+            jdbc.query("SELECT account_type, account_id, locked_until, lock_count FROM account_login_lock " +
+                            "WHERE locked_until > NOW() ORDER BY locked_until DESC",
+                    rs -> {
+                        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+                        String type = rs.getString("account_type");
+                        long id = rs.getLong("account_id");
+                        m.put("account_type", type);
+                        m.put("account_id", id);
+                        m.put("username", usernameOf(type, id));
+                        m.put("locked_until", rs.getTimestamp("locked_until").getTime());
+                        m.put("remaining_seconds", Math.max(0,
+                                (rs.getTimestamp("locked_until").getTime() - System.currentTimeMillis()) / 1000));
+                        m.put("lock_count", rs.getInt("lock_count"));
+                        out.add(m);
+                    });
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    /** 最近的登录失败记录（按时间倒序） */
+    public java.util.List<java.util.Map<String, Object>> listAttempts(int limit) {
+        java.util.List<java.util.Map<String, Object>> out = new java.util.ArrayList<>();
+        int n = Math.min(Math.max(1, limit), 200);
+        try {
+            jdbc.query("SELECT account_type, account_id, success, created_at FROM account_login_attempt " +
+                            "ORDER BY created_at DESC LIMIT " + n,
+                    rs -> {
+                        java.util.Map<String, Object> m = new java.util.LinkedHashMap<>();
+                        String type = rs.getString("account_type");
+                        long id = rs.getLong("account_id");
+                        m.put("account_type", type);
+                        m.put("account_id", id);
+                        m.put("username", usernameOf(type, id));
+                        m.put("success", rs.getInt("success"));
+                        m.put("created_at", rs.getTimestamp("created_at").getTime());
+                        out.add(m);
+                    });
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private String usernameOf(String accountType, long id) {
+        try {
+            String table = "admin".equals(accountType) ? "admin" : "agent";
+            return jdbc.query("SELECT username FROM " + table + " WHERE id=?",
+                    (rs, i) -> rs.getString(1), id).stream().findFirst().orElse("#" + id);
+        } catch (Exception e) {
+            return "#" + id;
+        }
+    }
 }

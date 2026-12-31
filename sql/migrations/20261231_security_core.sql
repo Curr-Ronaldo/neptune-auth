@@ -58,5 +58,8 @@ INSERT INTO system_setting(k, v, label) VALUES
   ('security_admin_2fa_required','0','强制超管开启二次验证'),
   ('security_agent_login_max_fail','5','单账号登录失败阈值（窗口内次数）'),
   ('security_agent_login_window_seconds','600','登录失败统计窗口（秒）'),
-  ('security_agent_login_lock_minutes','60','达到阈值后锁定分钟数')
+  ('security_agent_login_lock_minutes','60','达到阈值后锁定分钟数'),
+  ('security_admin_login_max_fail','5','管理员登录失败阈值（窗口内次数）'),
+  ('security_admin_login_window_seconds','600','管理员登录失败统计窗口（秒）'),
+  ('security_admin_login_lock_minutes','30','管理员达到阈值后锁定分钟数')
 ON DUPLICATE KEY UPDATE k=VALUES(k);

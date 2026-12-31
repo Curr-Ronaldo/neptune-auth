@@ -112,8 +112,7 @@ public class AgentAuthService {
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("ok", true);
             out.put("need_2fa_setup", true);
-            out.put("setup_token", twoFactor.beginSetup("agent", agent.getId(), agent.getUsername())
-                    .get("setup_token"));
+            out.putAll(twoFactor.beginSetup("agent", agent.getId(), agent.getUsername()));
             return out;
         }
 

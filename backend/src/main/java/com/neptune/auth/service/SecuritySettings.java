@@ -30,6 +30,12 @@ public class SecuritySettings {
     public static final String KEY_AGENT_WINDOW = "security_agent_login_window_seconds";
     public static final String KEY_AGENT_LOCK_MINUTES = "security_agent_login_lock_minutes";
     public static final String KEY_ADMIN_2FA_REQUIRED = "security_admin_2fa_required";
+    public static final String KEY_ADMIN_MAX_FAIL = "security_admin_login_max_fail";
+    public static final String KEY_ADMIN_WINDOW = "security_admin_login_window_seconds";
+    public static final String KEY_ADMIN_LOCK_MINUTES = "security_admin_login_lock_minutes";
+
+    /** 管理员默认锁定时长（分钟） */
+    public static final int DEFAULT_ADMIN_LOCK_MINUTES = 30;
 
     private static final long CACHE_MS = 5_000L;
 
@@ -96,5 +102,20 @@ public class SecuritySettings {
     /** 达到阈值后的锁定时长（分钟） */
     public int agentLockMinutes() {
         return Math.max(1, intOf(KEY_AGENT_LOCK_MINUTES, AgentLoginLockService.DEFAULT_LOCK_MINUTES));
+    }
+
+    /** 管理员单账号失败阈值 */
+    public int adminMaxFail() {
+        return Math.max(1, intOf(KEY_ADMIN_MAX_FAIL, AgentLoginLockService.DEFAULT_THRESHOLD));
+    }
+
+    /** 管理员失败统计窗口（秒） */
+    public int adminWindowSeconds() {
+        return Math.max(1, intOf(KEY_ADMIN_WINDOW, AgentLoginLockService.DEFAULT_WINDOW_SECONDS));
+    }
+
+    /** 管理员达到阈值后的锁定时长（分钟） */
+    public int adminLockMinutes() {
+        return Math.max(1, intOf(KEY_ADMIN_LOCK_MINUTES, DEFAULT_ADMIN_LOCK_MINUTES));
     }
 }

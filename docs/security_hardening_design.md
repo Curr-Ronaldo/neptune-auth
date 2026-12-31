@@ -218,3 +218,34 @@
 3. 你给 CDN 回源 IP 段 → 配 Nginx `real_ip` + 防火墙。
 4. 部署 Phase 1，观察 429/封禁是否误伤。
 5. Phase 2 上 2FA：先给你/主管理员绑定，确认可用后再开 `required_agent/admin`。
+
+
+---
+
+## 10. 第三轮（2026-12-31 晚，已落地）
+
+按用户确认，三项一起做并上线：
+
+### 10.1 强制 2FA 绑定引导（登录页）
+- 代理登录 
+eed_2fa_setup 时返回 setup_token + secret + otpauth_uri（admin 同）
+- 前端 Login.vue / AdminLogin.vue 新增「绑定二次验证」步骤：显示手动密钥与 otpauth 链接 →
+  输入 6 位码 → 调 POST /api/v1/security/2fa/enable → 展示 10 个一次性恢复码 →
+  「我已保存，继续登录」自动重新登录进入 2FA 验证
+- 未装 qrcode 依赖，先用手动密钥 + otpauth 链接文本方式展示
+
+### 10.2 管理端「解除锁定」+ 登录失败记录
+- 新接口（白名单：superadmin 或 admin 账号）：
+  - GET  /api/v1/admin/security/locks（当前锁定账号 + 剩余分钟 + 累计次数）
+  - POST /api/v1/admin/security/locks/unlock（解除锁定并清零失败计数）
+  - GET  /api/v1/admin/security/login-attempts?limit=50（最近失败记录）
+- AdminConfig「账号安全」tab 下方新增「当前锁定账号」（含解除锁定按钮）与「最近登录失败记录」
+
+### 10.3 代理 / 管理员阈值拆分
+- 新增配置键：
+  - security_admin_login_max_fail（默认 5）
+  - security_admin_login_window_seconds（默认 600）
+  - security_admin_login_lock_minutes（默认 30）
+- SecuritySettings 新增 dminMaxFail()/adminWindowSeconds()/adminLockMinutes()
+- AdminAuthService 改用管理员阈值；AgentAuthService 继续用代理阈值
+- AdminConfig「账号安全」tab 代理/管理员各一组阈值、窗口、锁定时长

@@ -51,9 +51,9 @@ public class AdminAuthService {
         if (a == null || !encoder.matches(password, a.getPassword())) {
             if (a != null) {
                 boolean locked = lockService.recordFailure("admin", a.getId(),
-                        securitySettings.agentMaxFail(),
-                        securitySettings.agentWindowSeconds(),
-                        securitySettings.agentLockMinutes());
+                        securitySettings.adminMaxFail(),
+                        securitySettings.adminWindowSeconds(),
+                        securitySettings.adminLockMinutes());
                 if (locked) {
                     throw new BusinessException("登录失败次数过多，账号已临时锁定，请稍后再试", 423);
                 }
@@ -81,8 +81,7 @@ public class AdminAuthService {
             Map<String, Object> out = new LinkedHashMap<>();
             out.put("ok", true);
             out.put("need_2fa_setup", true);
-            out.put("setup_token", twoFactor.beginSetup("admin", a.getId(), a.getUsername())
-                    .get("setup_token"));
+            out.putAll(twoFactor.beginSetup("admin", a.getId(), a.getUsername()));
             return out;
         }
         return issueFor(a, clientIp);

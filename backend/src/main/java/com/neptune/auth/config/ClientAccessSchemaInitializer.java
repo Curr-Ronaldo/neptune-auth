@@ -235,6 +235,9 @@ public class ClientAccessSchemaInitializer implements ApplicationRunner {
         seed("security_agent_login_max_fail","5","单账号登录失败阈值（窗口内次数）");
         seed("security_agent_login_window_seconds","600","登录失败统计窗口（秒）");
         seed("security_agent_login_lock_minutes","60","达到阈值后锁定分钟数");
+        seed("security_admin_login_max_fail","5","管理员登录失败阈值（窗口内次数）");
+        seed("security_admin_login_window_seconds","600","管理员登录失败统计窗口（秒）");
+        seed("security_admin_login_lock_minutes","30","管理员达到阈值后锁定分钟数");
         jdbc.execute("""
                 CREATE TABLE IF NOT EXISTS account_login_attempt (
                     id BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY,

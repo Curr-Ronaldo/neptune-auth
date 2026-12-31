@@ -237,54 +237,42 @@ async function changeInitialPassword() {
 
       <form class="form" @submit.prevent="step === 1 ? next() : step === 2 ? submit() : step === 4 ? submit2fa() : step === 5 ? submitSetup() : changeInitialPassword()">
         <template v-if="step === 5">
-          <div v-if="!recoveryCodes.length" class="field">
-            <p class="field-hint" style="margin:0 0 8px">
+          <div v-if="!recoveryCodes.length" class="bind-box">
+            <p class="bind-hint">
               {{ qrDataUrl
                 ? '请用 Microsoft Authenticator / Google Authenticator 扫描二维码，或手动输入下面的密钥，然后输入显示的 6 位验证码完成绑定。'
                 : '请用 Microsoft Authenticator / Google Authenticator 手动输入下面的密钥，然后输入显示的 6 位验证码完成绑定。' }}
             </p>
-            <div v-if="qrDataUrl" class="field">
-              <div class="field-col" style="align-items:center">
-                <img :src="qrDataUrl" alt="二次认证二维码" width="200" height="200" style="border-radius:8px;background:#fff;padding:6px" />
-              </div>
+            <div v-if="qrDataUrl" class="qr-wrap">
+              <img :src="qrDataUrl" alt="二次认证二维码" width="200" height="200" style="border-radius:8px;background:#fff;padding:6px" />
             </div>
-            <div class="field">
-              <div class="field-col">
-                <label class="field-label">手动密钥</label>
-                <p class="field-hint" style="word-break:break-all;user-select:all">{{ setupSecret }}</p>
-              </div>
+            <div class="bind-row">
+              <label class="bind-label">手动密钥</label>
+              <p class="bind-hint bind-code">{{ setupSecret }}</p>
             </div>
-            <div v-if="!qrDataUrl" class="field">
-              <div class="field-col">
-                <label class="field-label">otpauth 链接</label>
-                <p class="field-hint" style="word-break:break-all;user-select:all">{{ setupUri }}</p>
-              </div>
+            <div v-if="!qrDataUrl" class="bind-row">
+              <label class="bind-label">otpauth 链接</label>
+              <p class="bind-hint bind-code">{{ setupUri }}</p>
             </div>
-            <div class="field">
-              <div class="field-col">
-                <label class="field-label">6 位验证码</label>
-                <input
-                  ref="setupInput"
-                  v-model="setupCode"
-                  class="field-input"
-                  inputmode="numeric"
-                  maxlength="6"
-                  placeholder="输入 6 位验证码"
-                  autocomplete="one-time-code"
-                  @input="error = ''"
-                />
-              </div>
+            <div class="bind-row">
+              <label class="bind-label">6 位验证码</label>
+              <input
+                ref="setupInput"
+                v-model="setupCode"
+                class="field-input bind-input"
+                inputmode="numeric"
+                maxlength="6"
+                placeholder="输入 6 位验证码"
+                autocomplete="one-time-code"
+                @input="error = ''"
+              />
             </div>
           </div>
-          <div v-else class="field">
-            <p class="field-hint" style="margin:0 0 8px">
-              绑定成功。以下是 10 个一次性恢复码，请立即保存（关闭后不再显示）。
+          <div v-else class="bind-box">
+            <p class="bind-hint">绑定成功。以下是 10 个一次性恢复码，请立即保存（关闭后不再显示）。</p>
+            <p class="bind-hint bind-code">
+              <template v-for="(c, i) in recoveryCodes" :key="c">{{ c }}<br /></template>
             </p>
-            <div class="field-col">
-              <p class="field-hint" style="word-break:break-all;user-select:all;line-height:1.8">
-                <template v-for="(c, i) in recoveryCodes" :key="c">{{ c }}<br /></template>
-              </p>
-            </div>
           </div>
           <p v-if="error" class="error" role="alert" aria-live="assertive">{{ error }}</p>
           <button v-if="!recoveryCodes.length" class="submit" type="submit" :disabled="loading">
@@ -490,8 +478,51 @@ async function changeInitialPassword() {
 .field-icon {
   position: absolute;
   left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
   color: var(--text-tertiary);
   pointer-events: none;
+}
+
+/* 绑定二次验证：纵向排版（此前误用横向 flex 容器导致内容挤在一行） */
+.bind-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+}
+
+.bind-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.bind-label {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.bind-hint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-tertiary);
+}
+
+.bind-code {
+  word-break: break-all;
+  user-select: all;
+}
+
+.qr-wrap {
+  display: flex;
+  justify-content: center;
+}
+
+.bind-input {
+  padding-left: 12px;
 }
 
 /* 实测：外层容器 334px 宽，按钮同宽 40px 高 */

@@ -3,6 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { adminApi, setAdminToken, type AdminLoginResult } from '../../api/admin'
 import BrandLogo from '../../components/BrandLogo.vue'
+import QRCode from 'qrcode'
 
 const router = useRouter()
 const route = useRoute()
@@ -20,6 +21,7 @@ const totpInput = ref<HTMLInputElement | null>(null)
 const setupToken = ref('')
 const setupSecret = ref('')
 const setupUri = ref('')
+const qrDataUrl = ref('')
 const setupCode = ref('')
 const recoveryCodes = ref<string[]>([])
 const setupInput = ref<HTMLInputElement | null>(null)
@@ -69,6 +71,12 @@ async function submit() {
       setupSecret.value = (res as any).secret || ''
       setupUri.value = (res as any).otpauth_uri || ''
       setupCode.value = ''
+      qrDataUrl.value = ''
+      if (setupUri.value) {
+        QRCode.toDataURL(setupUri.value, { width: 200, margin: 1 })
+          .then((url: string) => { qrDataUrl.value = url })
+          .catch(() => { qrDataUrl.value = '' })
+      }
       recoveryCodes.value = []
       step.value = 4
       requestAnimationFrame(() => setupInput.value?.focus())
@@ -170,9 +178,12 @@ async function finishSetup() {
           <div v-if="!recoveryCodes.length" class="a-field">
             <div style="width:100%">
               <p class="field-hint" style="margin:0 0 8px">
-                请用 Microsoft Authenticator / Google Authenticator 添加下面的密钥（手动输入），
+                请用 Microsoft Authenticator / Google Authenticator 扫描二维码，或手动输入下面的密钥，
                 然后输入显示的 6 位验证码完成绑定。
               </p>
+              <div v-if="qrDataUrl" style="display:flex;justify-content:center;margin:0 0 8px">
+                <img :src="qrDataUrl" alt="二次认证二维码" width="200" height="200" style="border-radius:8px;background:#fff;padding:6px" />
+              </div>
               <p class="field-hint" style="margin:0 0 4px">手动密钥</p>
               <p class="field-hint" style="word-break:break-all;user-select:all;margin:0 0 8px">{{ setupSecret }}</p>
               <p class="field-hint" style="margin:0 0 4px">otpauth 链接</p>

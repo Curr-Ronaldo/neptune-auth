@@ -4,6 +4,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api, setToken } from '../api'
 import { validateAdminPassword } from '../utils/passwordPolicy'
 import BrandLogo from '../components/BrandLogo.vue'
+import QRCode from 'qrcode'
 
 const router = useRouter()
 const route = useRoute()
@@ -25,6 +26,7 @@ const passwordInput = ref<HTMLInputElement | null>(null)
 const totpInput = ref<HTMLInputElement | null>(null)
 const setupToken = ref('')
 const setupSecret = ref('')
+const qrDataUrl = ref('')
 const setupUri = ref('')
 const setupCode = ref('')
 const recoveryCodes = ref<string[]>([])
@@ -81,6 +83,12 @@ async function submit() {
       setupSecret.value = (res as any).secret || ''
       setupUri.value = (res as any).otpauth_uri || ''
       setupCode.value = ''
+      qrDataUrl.value = ''
+      if (setupUri.value) {
+        QRCode.toDataURL(setupUri.value, { width: 200, margin: 1 })
+          .then((url: string) => { qrDataUrl.value = url })
+          .catch(() => { qrDataUrl.value = '' })
+      }
       recoveryCodes.value = []
       step.value = 5
       requestAnimationFrame(() => setupInput.value?.focus())
@@ -231,9 +239,14 @@ async function changeInitialPassword() {
         <template v-if="step === 5">
           <div v-if="!recoveryCodes.length" class="field">
             <p class="field-hint" style="margin:0 0 8px">
-              请用 Microsoft Authenticator / Google Authenticator 添加下面的密钥（手动输入），
+              请用 Microsoft Authenticator / Google Authenticator 扫描二维码，或手动输入下面的密钥，
               然后输入显示的 6 位验证码完成绑定。
             </p>
+            <div v-if="qrDataUrl" class="field">
+              <div class="field-col" style="align-items:center">
+                <img :src="qrDataUrl" alt="二次认证二维码" width="200" height="200" style="border-radius:8px;background:#fff;padding:6px" />
+              </div>
+            </div>
             <div class="field">
               <div class="field-col">
                 <label class="field-label">手动密钥</label>

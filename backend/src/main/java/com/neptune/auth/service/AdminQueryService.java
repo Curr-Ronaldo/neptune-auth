@@ -234,6 +234,7 @@ public class AdminQueryService {
             m.put("unit_price", t.getUnitPrice());
             m.put("original_price", t.getOriginalPrice());
             m.put("enabled", t.getEnabled());
+            m.put("once_per_machine", t.getOncePerMachine() == null ? 0 : t.getOncePerMachine());
             m.put("remark", t.getRemark());
             m.put("sort_order", t.getSortOrder());
             m.put("stock", stockMap.getOrDefault(t.getId(), 0L));

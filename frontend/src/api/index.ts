@@ -120,6 +120,8 @@ export interface CardType {
   price: number
   original_total: number
   enabled: number
+  /** 一机一次：1 开启后同一台机器只能激活一次该类型卡密 */
+  once_per_machine?: number
   sort_order: number
   remark?: string
   created_at: string

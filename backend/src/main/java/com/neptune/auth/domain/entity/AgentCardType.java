@@ -34,6 +34,8 @@ public class AgentCardType {
     private BigDecimal originalPrice;
     /** 是否启用：1 启用，0 停用 */
     private Integer enabled;
+    /** 一机一次：1 开启后同一台机器只能激活一次该类型卡密（换账号/新注册账号同样受限） */
+    private Integer oncePerMachine;
     /** 排序值，越小越靠前 */
     private Integer sortOrder;
     /** 备注 */
@@ -74,6 +76,8 @@ public class AgentCardType {
     public void setOriginalPrice(BigDecimal originalPrice) { this.originalPrice = originalPrice; }
     public Integer getEnabled() { return enabled; }
     public void setEnabled(Integer enabled) { this.enabled = enabled; }
+    public Integer getOncePerMachine() { return oncePerMachine; }
+    public void setOncePerMachine(Integer oncePerMachine) { this.oncePerMachine = oncePerMachine; }
     public Integer getSortOrder() { return sortOrder; }
     public void setSortOrder(Integer sortOrder) { this.sortOrder = sortOrder; }
     public String getRemark() { return remark; }

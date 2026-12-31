@@ -41,6 +41,7 @@ public class RedeemService {
     private final AgentRedeemOrderMapper redeemMapper;
     private final LogService logService;
     private final ClientCardLogService cardLog;
+    private final CardTypeMachineLockService machineLock;
     private final int maxMachinesPerCard;
 
     public RedeemService(AgentCardMapper cardMapper,
@@ -48,12 +49,14 @@ public class RedeemService {
                          AgentRedeemOrderMapper redeemMapper,
                          LogService logService,
                          ClientCardLogService cardLog,
+                         CardTypeMachineLockService machineLock,
                          @Value("${neptune.auth.max-machines-per-card:1}") int maxMachinesPerCard) {
         this.cardMapper = cardMapper;
         this.cardTypeMapper = cardTypeMapper;
         this.redeemMapper = redeemMapper;
         this.logService = logService;
         this.cardLog = cardLog;
+        this.machineLock = machineLock;
         this.maxMachinesPerCard = maxMachinesPerCard;
     }
 
@@ -126,6 +129,14 @@ public class RedeemService {
                 writeOrder(card.getId(), normalized, typeName, card.getCardTypeId(), card.getAgentId(),
                         machine, clientIp, "fail", "缺少机器码");
                 throw new BusinessException("客户端未提供机器码");
+            }
+            // 卡型「一机一次」：同一台机器只能成功激活一次该类型卡密（换账号/新注册账号同样受限）
+            try {
+                machineLock.claim(type, machine, card.getId(), card.getUserId());
+            } catch (BusinessException e) {
+                writeOrder(card.getId(), normalized, typeName, card.getCardTypeId(), card.getAgentId(),
+                        machine, clientIp, "fail", e.getMessage());
+                throw e;
             }
             card.setStatus("activated");
             card.setMachineCode(machine);

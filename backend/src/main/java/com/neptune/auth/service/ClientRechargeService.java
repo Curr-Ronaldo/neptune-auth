@@ -38,19 +38,22 @@ public class ClientRechargeService {
     private final ClientUserMapper userMapper;
     private final ClientCardLogService cardLog;
     private final LogService logService;
+    private final CardTypeMachineLockService machineLock;
 
     public ClientRechargeService(AgentCardMapper cardMapper,
                                  AgentCardTypeMapper cardTypeMapper,
                                  AgentRedeemOrderMapper redeemMapper,
                                  ClientUserMapper userMapper,
                                  ClientCardLogService cardLog,
-                                 LogService logService) {
+                                 LogService logService,
+                                 CardTypeMachineLockService machineLock) {
         this.cardMapper = cardMapper;
         this.cardTypeMapper = cardTypeMapper;
         this.redeemMapper = redeemMapper;
         this.userMapper = userMapper;
         this.cardLog = cardLog;
         this.logService = logService;
+        this.machineLock = machineLock;
     }
 
     /**
@@ -123,6 +126,13 @@ public class ClientRechargeService {
         long totalHours = days * 24L + extraHours;
         if (totalHours <= 0) {
             fail(card, user, normalized, typeName, machine, ip, "卡密类型有效期异常");
+        }
+
+        // 4.5 卡型「一机一次」：同一台机器只能成功激活一次该类型卡密（换账号/新注册账号同样受限）
+        try {
+            machineLock.claim(type, machine, card.getId(), user.getId());
+        } catch (BusinessException e) {
+            fail(card, user, normalized, typeName, machine, ip, e.getMessage());
         }
 
         // 5. 卡：标记 occupied（状态枚举不变，仍是 activated），记归属

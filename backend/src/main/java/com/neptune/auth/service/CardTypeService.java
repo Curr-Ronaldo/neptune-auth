@@ -95,7 +95,7 @@ public class CardTypeService {
                                       Integer durationDays, Integer durationHours,
                                       java.math.BigDecimal pointsPerDay,
                                       java.math.BigDecimal unitPrice, String remark,
-                                      boolean enabled) {
+                                      boolean enabled, boolean oncePerMachine) {
         if (name == null || name.isBlank()) {
             throw new BusinessException("类型名称不能为空");
         }
@@ -139,6 +139,7 @@ public class CardTypeService {
         t.setUnitPrice(unitPrice == null ? new java.math.BigDecimal("1.40") : unitPrice);
         t.setOriginalPrice(new java.math.BigDecimal("2.00"));
         t.setEnabled(enabled ? 1 : 0);
+        t.setOncePerMachine(oncePerMachine ? 1 : 0);
         t.setSortOrder(100);
         t.setRemark(remark);
         t.setCreateBy("agent");
@@ -175,7 +176,7 @@ public class CardTypeService {
                                       Integer durationDays, Integer durationHours,
                                       java.math.BigDecimal pointsPerDay,
                                       java.math.BigDecimal unitPrice, String remark,
-                                      Boolean enabled) {
+                                      Boolean enabled, Boolean oncePerMachine) {
         AgentCardType t = mapper.selectById(id);
         if (t == null) {
             throw new BusinessException("类型不存在", 404);
@@ -239,6 +240,9 @@ public class CardTypeService {
         if (enabled != null) {
             t.setEnabled(enabled ? 1 : 0);
         }
+        if (oncePerMachine != null) {
+            t.setOncePerMachine(oncePerMachine ? 1 : 0);
+        }
         t.setUpdateBy("agent:" + agentId);
         mapper.updateById(t);
 
@@ -275,6 +279,7 @@ public class CardTypeService {
         m.put("original_total", t.getOriginalPrice().multiply(totalHours)
                 .setScale(2, java.math.RoundingMode.HALF_UP));
         m.put("enabled", t.getEnabled());
+        m.put("once_per_machine", t.getOncePerMachine() == null ? 0 : t.getOncePerMachine());
         m.put("sort_order", t.getSortOrder());
         m.put("remark", t.getRemark());
         m.put("created_at", t.getCreateTime());

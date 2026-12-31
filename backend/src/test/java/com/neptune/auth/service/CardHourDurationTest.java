@@ -39,7 +39,7 @@ class CardHourDurationTest {
 
         CardTypeService service = new CardTypeService(types, mock(AgentCardMapper.class), mock(AgentMapper.class));
         Map<String, Object> result = service.create(4L, "2小时卡", "H2", 0, 2,
-                new BigDecimal("1.00"), new BigDecimal("0.50"), null, true);
+                new BigDecimal("1.00"), new BigDecimal("0.50"), null, true, false);
 
         @SuppressWarnings("unchecked")
         Map<String, Object> item = (Map<String, Object>) result.get("item");

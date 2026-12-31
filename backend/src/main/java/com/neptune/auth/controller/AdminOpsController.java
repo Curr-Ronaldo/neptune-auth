@@ -235,7 +235,8 @@ public class AdminOpsController {
                 decOrNull(body.get("points_per_day")),
                 decOrNull(body.get("unit_price")),
                 str(body.get("remark")),
-                true);
+                true,
+                boolVal(body.get("once_per_machine")));
     }
 
     /** 启用/停用卡型 */
@@ -264,6 +265,8 @@ public class AdminOpsController {
             throw new BusinessException("请指定卡型", 400);
         }
         Long agentId = longOrNull(body.get("agent_id"));
+        Boolean oncePerMachine = body.containsKey("once_per_machine")
+                ? boolVal(body.get("once_per_machine")) : null;
         return cardTypeService.update(
                 agentId == null ? 0L : agentId,
                 id,
@@ -274,7 +277,8 @@ public class AdminOpsController {
                 decOrNull(body.get("points_per_day")),
                 decOrNull(body.get("unit_price")),
                 str(body.get("remark")),
-                true);
+                true,
+                oncePerMachine);
     }
 
     @GetMapping("/batches")

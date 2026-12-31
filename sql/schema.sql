@@ -216,6 +216,7 @@ CREATE TABLE `agent_card_type` (
   `unit_price` decimal(12,4) NOT NULL DEFAULT '1.4000' COMMENT '代理商单价（元/小时）',
   `original_price` decimal(12,4) NOT NULL DEFAULT '2.0000' COMMENT '平台基准单价（元/小时），仅用于展示划线价',
   `enabled` tinyint NOT NULL DEFAULT '1' COMMENT '是否启用：1 启用，0 停用',
+  `once_per_machine` tinyint NOT NULL DEFAULT '0' COMMENT '1=开启：同一台机器只能激活一次该类型卡密（换账号/新注册账号同样受限）',
   `sort_order` int NOT NULL DEFAULT '0' COMMENT '排序值，越小越靠前',
   `remark` varchar(255) DEFAULT NULL COMMENT '备注',
   `deleted` tinyint NOT NULL DEFAULT '0' COMMENT '删除标记：1 删除，0 正常',
@@ -227,6 +228,16 @@ CREATE TABLE `agent_card_type` (
   KEY `idx_card_type_agent` (`agent_id`,`enabled`,`deleted`),
   KEY `idx_card_type_prefix` (`prefix`)
 ) ENGINE=InnoDB AUTO_INCREMENT=10 DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='卡密类型';
+/*!40101 SET character_set_client = @saved_cs_client */;
+DROP TABLE IF EXISTS `card_type_machine_lock`;
+CREATE TABLE `card_type_machine_lock` (
+  `card_type_id` bigint NOT NULL,
+  `machine_code` varchar(128) NOT NULL,
+  `card_id` bigint DEFAULT NULL,
+  `user_id` bigint DEFAULT NULL,
+  `created_at` datetime(6) NOT NULL,
+  PRIMARY KEY (`card_type_id`,`machine_code`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='卡密类型一机一次占用记录';
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `agent_generate_batch`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;

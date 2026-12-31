@@ -132,6 +132,7 @@ const form = ref({
   unit_price: 1.4,
   remarkTemplate: '',
   enabled: true,
+  oncePerMachine: false,
 })
 
 /** 表单换算为总小时数（永久有效按 30 天试算展示） */
@@ -213,6 +214,7 @@ function openDrawer(t?: CardType) {
       unit_price: Number(t.unit_price) || Number(props.agent?.agent_unit_price) || 1.4,
       remarkTemplate: t.remark || '',
       enabled: t.enabled === 1,
+      oncePerMachine: t.once_per_machine === 1,
     }
     expireDate.value = ''
   } else {
@@ -228,6 +230,7 @@ function openDrawer(t?: CardType) {
       unit_price: Number(props.agent?.agent_unit_price) || 1.4,
       remarkTemplate: '',
       enabled: true,
+      oncePerMachine: false,
     }
     expireDate.value = ''
   }
@@ -258,6 +261,7 @@ async function submit() {
     unit_price: Number(form.value.unit_price) || 1.4,
     remark: form.value.remarkTemplate.trim() || null,
     enabled: form.value.enabled,
+    once_per_machine: form.value.oncePerMachine,
   }
   try {
     if (editingId.value != null) {
@@ -469,7 +473,9 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
           <div class="body-head">
             <div>
               <div class="body-name">{{ t.name }}</div>
-              <div class="body-sub">可分 {{ daysText(t.duration_days, t.duration_hours) }} 使用 · #{{ t.id }}</div>
+              <div class="body-sub">可分 {{ daysText(t.duration_days, t.duration_hours) }} 使用 · #{{ t.id }}
+                <span v-if="t.once_per_machine === 1">· 每机限 1 次</span>
+              </div>
             </div>
             <span class="chip" :class="t.enabled === 1 ? 'chip-success' : 'chip-neutral'">
               <span class="chip-dot"></span>
@@ -564,7 +570,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
           <tr v-for="t in paged" :key="t.id">
             <td>
               <div class="list-name">{{ t.name }}</div>
-              <div class="list-sub mono">{{ t.prefix }}-*</div>
+              <div class="list-sub mono">{{ t.prefix }}-*<span v-if="t.once_per_machine === 1"> · 每机限 1 次</span></div>
             </td>
             <td>
               <div class="list-strong">{{ daysText(t.duration_days, t.duration_hours) }} · {{ t.points_cost }} 点</div>
@@ -810,6 +816,16 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown))
                 <p class="switch-desc">停用后不可继续用此卡种制卡，名下未激活卡密也将暂停激活（不会自动退回余额）</p>
               </div>
               <button class="switch" :class="{ on: form.enabled }" @click="form.enabled = !form.enabled">
+                <span class="switch-knob"></span>
+              </button>
+            </div>
+
+            <div class="switch-row">
+              <div>
+                <div class="switch-label">每台机器仅激活一次</div>
+                <p class="switch-desc">开启后，同一台机器（机器码）只能激活一次该类型的卡密；换账号或新注册账号也不能再次激活。适合测试卡，防止用户多拍测试卡。</p>
+              </div>
+              <button class="switch" :class="{ on: form.oncePerMachine }" @click="form.oncePerMachine = !form.oncePerMachine">
                 <span class="switch-knob"></span>
               </button>
             </div>

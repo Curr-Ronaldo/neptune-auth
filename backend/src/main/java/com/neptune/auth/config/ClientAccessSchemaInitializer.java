@@ -39,6 +39,7 @@ public class ClientAccessSchemaInitializer implements ApplicationRunner {
         addColumn("login_guard_by", "VARCHAR(32) NULL");
         addColumn("login_guard_reset_at", "DATETIME(6) NULL");
         addColumnOn("agent_card_type", "duration_hours", "INT NOT NULL DEFAULT 0");
+        addColumnOn("agent_card_type", "once_per_machine", "TINYINT NOT NULL DEFAULT 0");
         addColumnOn("agent_card", "duration_hours", "INT NOT NULL DEFAULT 0");
         addColumnOn("agent_generate_batch", "hours_each", "INT NOT NULL DEFAULT 0");
         jdbc.execute("""
@@ -270,6 +271,16 @@ public class ClientAccessSchemaInitializer implements ApplicationRunner {
                     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
                     UNIQUE KEY uk_account (account_type, account_id)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+                """);
+        jdbc.execute("""
+                CREATE TABLE IF NOT EXISTS card_type_machine_lock (
+                    card_type_id BIGINT NOT NULL,
+                    machine_code VARCHAR(128) NOT NULL,
+                    card_id BIGINT NULL,
+                    user_id BIGINT NULL,
+                    created_at DATETIME(6) NOT NULL,
+                    PRIMARY KEY (card_type_id, machine_code)
                 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
                 """);
         seed("profile_lease_image_timestamp","0x6B1FC8C3","Profile 租约-游戏镜像时间戳");

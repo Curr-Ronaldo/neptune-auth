@@ -82,8 +82,9 @@ class LoginGuardBypassPreventionTest {
     private final AdminCardService admin = new AdminCardService(cards, agents, extendLogs, extendDetails, adminBilling);
     private final CardService billing = new CardService(agents, types, cards, batches, ledger, logs, prices, pricingScope, guard, cardPermissions, users);
     private final AdminUserService adminUsers = new AdminUserService(users, cards, types, agents, bans, mock(ClientMetaService.class));
-    private final RedeemService redeem = new RedeemService(cards, types, orders, logs, cardLogs, 1);
-    private final ClientRechargeService recharge = new ClientRechargeService(cards, types, orders, users, cardLogs, logs);
+    private final CardTypeMachineLockService machineLock = mock(CardTypeMachineLockService.class);
+    private final RedeemService redeem = new RedeemService(cards, types, orders, logs, cardLogs, machineLock, 1);
+    private final ClientRechargeService recharge = new ClientRechargeService(cards, types, orders, users, cardLogs, logs, machineLock);
 
     @BeforeAll
     static void initTableInfo() {

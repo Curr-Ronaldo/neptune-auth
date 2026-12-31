@@ -213,6 +213,7 @@ export function normalizeCardType(row: any): SharedCardType {
     price: Number(row.price) || 0,
     original_total: Number(row.original_total) || 0,
     enabled: Number(row.enabled) || 0,
+    once_per_machine: Number(row.once_per_machine) || 0,
     sort_order: Number(row.sort_order) || 0,
     remark: row.remark,
     created_at: row.created_at ?? row.create_time ?? '',

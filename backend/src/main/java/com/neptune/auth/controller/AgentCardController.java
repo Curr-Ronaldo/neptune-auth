@@ -120,7 +120,10 @@ public class AgentCardController {
         String remark = str(body.get("remark"));
         Object en = body.get("enabled");
         boolean enabled = en == null || (en instanceof Boolean b ? b : !"0".equals(String.valueOf(en)) && !"false".equals(String.valueOf(en)));
-        return cardTypeService.create(aid, name, prefix, days, hours, pointsPerDay, unitPrice, remark, enabled);
+        Object opm = body.get("once_per_machine");
+        boolean oncePerMachine = opm != null
+                && (opm instanceof Boolean b ? b : !"0".equals(String.valueOf(opm)) && !"false".equals(String.valueOf(opm)));
+        return cardTypeService.create(aid, name, prefix, days, hours, pointsPerDay, unitPrice, remark, enabled, oncePerMachine);
     }
 
     // ── 生成卡密 ────────────────────────────────────────────────────────────
@@ -155,6 +158,11 @@ public class AgentCardController {
         if (en != null) {
             enabled = en instanceof Boolean b ? b : !"0".equals(String.valueOf(en)) && !"false".equals(String.valueOf(en));
         }
+        Boolean oncePerMachine = null;
+        Object opm = body.get("once_per_machine");
+        if (opm != null) {
+            oncePerMachine = opm instanceof Boolean b ? b : !"0".equals(String.valueOf(opm)) && !"false".equals(String.valueOf(opm));
+        }
         return cardTypeService.update(
                 aid,
                 id,
@@ -165,7 +173,8 @@ public class AgentCardController {
                 decVal(body.get("points_per_day")),
                 decVal(body.get("unit_price")),
                 str(body.get("remark")),
-                enabled);
+                enabled,
+                oncePerMachine);
     }
 
     @PostMapping("/generate")

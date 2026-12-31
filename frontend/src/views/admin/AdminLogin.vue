@@ -178,16 +178,19 @@ async function finishSetup() {
           <div v-if="!recoveryCodes.length" class="a-field">
             <div style="width:100%">
               <p class="field-hint" style="margin:0 0 8px">
-                请用 Microsoft Authenticator / Google Authenticator 扫描二维码，或手动输入下面的密钥，
-                然后输入显示的 6 位验证码完成绑定。
+                {{ qrDataUrl
+                  ? '请用 Microsoft Authenticator / Google Authenticator 扫描二维码，或手动输入下面的密钥，然后输入显示的 6 位验证码完成绑定。'
+                  : '请用 Microsoft Authenticator / Google Authenticator 手动输入下面的密钥，然后输入显示的 6 位验证码完成绑定。' }}
               </p>
               <div v-if="qrDataUrl" style="display:flex;justify-content:center;margin:0 0 8px">
                 <img :src="qrDataUrl" alt="二次认证二维码" width="200" height="200" style="border-radius:8px;background:#fff;padding:6px" />
               </div>
               <p class="field-hint" style="margin:0 0 4px">手动密钥</p>
               <p class="field-hint" style="word-break:break-all;user-select:all;margin:0 0 8px">{{ setupSecret }}</p>
-              <p class="field-hint" style="margin:0 0 4px">otpauth 链接</p>
-              <p class="field-hint" style="word-break:break-all;user-select:all;margin:0 0 8px">{{ setupUri }}</p>
+              <template v-if="!qrDataUrl">
+                <p class="field-hint" style="margin:0 0 4px">otpauth 链接</p>
+                <p class="field-hint" style="word-break:break-all;user-select:all;margin:0 0 8px">{{ setupUri }}</p>
+              </template>
               <input
                 ref="setupInput"
                 v-model="setupCode"

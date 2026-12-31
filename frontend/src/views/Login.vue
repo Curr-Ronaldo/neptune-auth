@@ -239,8 +239,9 @@ async function changeInitialPassword() {
         <template v-if="step === 5">
           <div v-if="!recoveryCodes.length" class="field">
             <p class="field-hint" style="margin:0 0 8px">
-              请用 Microsoft Authenticator / Google Authenticator 扫描二维码，或手动输入下面的密钥，
-              然后输入显示的 6 位验证码完成绑定。
+              {{ qrDataUrl
+                ? '请用 Microsoft Authenticator / Google Authenticator 扫描二维码，或手动输入下面的密钥，然后输入显示的 6 位验证码完成绑定。'
+                : '请用 Microsoft Authenticator / Google Authenticator 手动输入下面的密钥，然后输入显示的 6 位验证码完成绑定。' }}
             </p>
             <div v-if="qrDataUrl" class="field">
               <div class="field-col" style="align-items:center">
@@ -253,7 +254,7 @@ async function changeInitialPassword() {
                 <p class="field-hint" style="word-break:break-all;user-select:all">{{ setupSecret }}</p>
               </div>
             </div>
-            <div class="field">
+            <div v-if="!qrDataUrl" class="field">
               <div class="field-col">
                 <label class="field-label">otpauth 链接</label>
                 <p class="field-hint" style="word-break:break-all;user-select:all">{{ setupUri }}</p>

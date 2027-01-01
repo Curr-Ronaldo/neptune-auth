@@ -62,7 +62,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 
   if (!res.ok) {
     const message = (data && data.error) || `请求失败（${res.status}）`
-    if (res.status === 401 && onUnauthorized) {
+    const isLoginRequest = path === '/api/v1/agent/login' || path === '/api/v1/agent/login/2fa'
+    if (res.status === 401 && onUnauthorized && !isLoginRequest) {
       onUnauthorized()
     }
     if (data?.code === 'must_change_password') {

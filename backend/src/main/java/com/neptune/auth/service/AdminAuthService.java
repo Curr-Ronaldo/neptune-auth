@@ -74,7 +74,7 @@ public class AdminAuthService {
             out.put("ok", true);
             out.put("need_2fa", true);
             out.put("challenge_id", challengeId);
-            out.put("expires_in", 300);
+            out.put("expires_in", 600);
             return out;
         }
         if (required2fa) {

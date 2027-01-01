@@ -21,13 +21,13 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * <p>绑定关系存 {@code account_2fa}；challenge / 待绑定 secret 放进程内内存（5~10 分钟，重启即失效）。</p>
  *
- * <p>登录两步：密码通过后若已绑定 2FA → 返回 challenge（5 分钟、一次性、最多 5 次尝试）；
+ * <p>登录两步：密码通过后若已绑定 2FA → 返回 challenge（10 分钟、一次性、最多 5 次尝试）；
  * 校验 TOTP 或恢复码成功才签发正式 JWT。</p>
  */
 @Service
 public class TwoFactorService {
 
-    private static final int CHALLENGE_TTL_SECONDS = 300;
+    private static final int CHALLENGE_TTL_SECONDS = 600;
     private static final int CHALLENGE_MAX_ATTEMPTS = 5;
     private static final int RECOVERY_CODE_COUNT = 10;
     private static final int SETUP_TTL_SECONDS = 600;

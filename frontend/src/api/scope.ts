@@ -71,7 +71,8 @@ async function request<T>(
     body: body === undefined ? undefined : JSON.stringify(body),
   })
 
-  if (res.status === 401) {
+  const isLoginRequest = path === '/auth/login' || path === '/auth/login/2fa'
+  if (res.status === 401 && !isLoginRequest) {
     localStorage.removeItem(cfg.tokenKey)
     if (!location.pathname.endsWith('/login')) {
       location.href = cfg.loginPath

@@ -43,7 +43,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     throw new Error('管理端服务连接失败，请检查后端服务和网络连接')
   }
 
-  if (resp.status === 401 && path !== '/auth/login') {
+  const isLoginRequest = path === '/auth/login' || path === '/auth/login/2fa'
+  if (resp.status === 401 && !isLoginRequest) {
     clearAdminToken()
     if (!location.pathname.endsWith('/login')) {
       location.href = LOGIN_PATH

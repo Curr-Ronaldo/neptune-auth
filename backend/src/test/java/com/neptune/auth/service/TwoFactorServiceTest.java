@@ -41,7 +41,7 @@ class TwoFactorServiceTest {
         Map<String, Object> out = svc.beginSetup("agent", 1, "alice");
         assertNotNull(out.get("setup_token"));
         assertNotNull(out.get("secret"));
-        assertTrue(String.valueOf(out.get("otpauth_uri")).startsWith("otpauth://totp/RankPUBG:alice?"));
+        assertTrue(String.valueOf(out.get("otpauth_uri")).startsWith("otpauth://totp/AuthPUBG:alice?"));
         assertNotNull(svc.setupSession(String.valueOf(out.get("setup_token"))));
     }
 

@@ -58,8 +58,8 @@ class TotpServiceTest {
 
     @Test
     void otpauthUriShape() {
-        String uri = totp.otpauthUri("RankPUBG", "admin", "ABC");
-        assertTrue(uri.startsWith("otpauth://totp/RankPUBG:admin?"));
+        String uri = totp.otpauthUri("AuthPUBG", "admin", "ABC");
+        assertTrue(uri.startsWith("otpauth://totp/AuthPUBG:admin?"));
         assertTrue(uri.contains("secret=ABC"));
         assertTrue(uri.contains("algorithm=SHA1"));
         assertNotNull(uri);

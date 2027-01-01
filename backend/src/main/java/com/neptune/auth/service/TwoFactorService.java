@@ -100,7 +100,7 @@ public class TwoFactorService {
      */
     public Map<String, Object> beginSetup(String accountType, long accountId, String username) {
         String secret = totp.newSecret();
-        String uri = totp.otpauthUri("RankPUBG", username, secret);
+        String uri = totp.otpauthUri("AuthPUBG", username, secret);
         String token = randomId(18);
         setups.put(token, new SetupSession(accountType, accountId, username, secret,
                 System.currentTimeMillis() + SETUP_TTL_SECONDS * 1000L));

@@ -23,10 +23,11 @@ class AdminDashboardAggregateTest {
     void aggregatesFinanceKindsAndHalfOpenNaturalDayIntervals() throws Exception {
         try (SqlSession session = session("finance")) {
             execute(session, "CREATE TABLE agent(id BIGINT, username VARCHAR, parent_id BIGINT, deleted INT)",
-                    "INSERT INTO agent VALUES (100,'admin',NULL,0),(1,'agent1',100,0),(2,'agent2',100,0)",
+                    "INSERT INTO agent VALUES (100,'admin',NULL,0),(1,'agent1',100,0),(2,'agent2',100,0),(3,'root_agent',NULL,0)",
                     "CREATE TABLE agent_ledger(agent_id BIGINT, biz_type VARCHAR, amount DECIMAL(12,2), create_time TIMESTAMP)",
                     "INSERT INTO agent_ledger VALUES (1,'generate',-10.75,'2026-12-15 00:00:00')," +
                     "(1,'generate',-4,'2026-12-14 23:59:59'),(2,'generate',-7,'2026-12-16 00:00:00')," +
+                    "(3,'generate',-3,'2026-12-15 02:00:00')," +
                     "(1,'transfer',-200,'2026-12-15 01:00:00'),(1,'admin_deduct',-300,'2026-12-15 01:00:00')," +
                     "(1,'adjust',-99,'2026-12-15 01:00:00'),(1,'generate',99,'2026-12-15 01:00:00')," +
                     "(1,'recharge',30,'2026-12-15 01:00:00'),(1,'admin_recharge',20,'2026-12-15 01:00:00')," +
@@ -34,12 +35,15 @@ class AdminDashboardAggregateTest {
             LocalDateTime today = LocalDateTime.of(2026, 12, 15, 0, 0);
             Map<String, Object> result = session.getMapper(AdminDashboardMapper.class)
                     .ledgerSummary(today, today.plusDays(1), today.minusDays(1), today.withDayOfMonth(1));
-            amount("10.75", result.get("revenue_today"));
+            amount("13.75", result.get("revenue_today"));
             amount("4", result.get("revenue_yesterday"));
-            amount("14.75", result.get("revenue_month"));
-            amount("21.75", result.get("revenue_total"));
+            amount("17.75", result.get("revenue_month"));
+            amount("24.75", result.get("revenue_total"));
             amount("50", result.get("recharge_today"));
             amount("1.25", result.get("refund_today"));
+            var trend = session.getMapper(AdminDashboardMapper.class).ledgerTrend(today, today.plusDays(1));
+            assertEquals(1, trend.size());
+            amount("13.75", trend.getFirst().get("revenue"));
         }
     }
 

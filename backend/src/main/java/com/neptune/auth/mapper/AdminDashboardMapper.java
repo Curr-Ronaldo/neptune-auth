@@ -63,9 +63,7 @@ public interface AdminDashboardMapper {
               COALESCE(SUM(CASE WHEN biz_type = 'refund' AND amount > 0 THEN amount ELSE 0 END), 0) AS refund_total,
               COALESCE(SUM(CASE WHEN biz_type = 'refund' AND amount > 0 AND create_time >= #{todayStart} AND create_time < #{tomorrowStart} THEN amount ELSE 0 END), 0) AS refund_today,
               COALESCE(SUM(CASE WHEN biz_type = 'refund' AND amount > 0 AND create_time >= #{monthStart} AND create_time < #{tomorrowStart} THEN amount ELSE 0 END), 0) AS refund_month
-            FROM (SELECT * FROM agent_ledger WHERE agent_id IN
-               (SELECT id FROM agent WHERE parent_id =
-                 (SELECT id FROM agent WHERE username = 'admin' AND deleted = 0 LIMIT 1))) l
+            FROM agent_ledger
             """)
     Map<String, Object> ledgerSummary(@Param("todayStart") LocalDateTime todayStart,
                                       @Param("tomorrowStart") LocalDateTime tomorrowStart,
@@ -73,12 +71,10 @@ public interface AdminDashboardMapper {
                                       @Param("monthStart") LocalDateTime monthStart);
 
     @Select("""
-            SELECT DATE(create_time) AS day,
+            SELECT DATE(create_time) AS `day`,
                    COALESCE(SUM(CASE WHEN biz_type = 'generate' AND amount < 0 THEN -amount ELSE 0 END), 0) AS revenue,
                    COALESCE(SUM(CASE WHEN biz_type IN ('recharge', 'admin_recharge') AND amount > 0 THEN amount ELSE 0 END), 0) AS recharge
-            FROM (SELECT * FROM agent_ledger WHERE agent_id IN
-               (SELECT id FROM agent WHERE parent_id =
-                 (SELECT id FROM agent WHERE username = 'admin' AND deleted = 0 LIMIT 1))) l
+            FROM agent_ledger
             WHERE create_time >= #{start} AND create_time < #{end}
             GROUP BY DATE(create_time)
             """)

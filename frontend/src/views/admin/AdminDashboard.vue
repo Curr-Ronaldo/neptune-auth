@@ -203,7 +203,7 @@ onMounted(load)
         </div>
         <div class="chart-summary"><strong>{{ money(revenueTrendTotal) }}</strong><span>近 {{ trendRange }} 天制卡消耗</span><i></i><span>峰值 {{ money(Math.max(0, ...revenueSeries)) }} / 日</span></div>
         <div v-if="loading" class="chart-placeholder a-skeleton"></div>
-        <TrendChart v-else :values="revenueSeries" :labels="labels" :height="206" unit=" 元" primary-label="制卡消耗" tone="blue" />
+        <TrendChart v-else :values="revenueSeries" :labels="labels" :height="206" unit=" 元" primary-label="制卡消耗" tone="blue" force-line />
       </section>
       <section class="a-panel a-rise chart-panel registration-panel">
         <div class="a-panel-head chart-head"><div><div class="section-kicker">ACTIVATION</div><h2 class="a-panel-title">用户注册与激活</h2><p class="a-panel-sub">注册账号数与卡密激活数逐日对照</p></div><router-link to="/admin_panel/users" class="panel-link">用户管理 ↗</router-link></div>

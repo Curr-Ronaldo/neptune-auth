@@ -71,16 +71,22 @@ interface AgentTreeOptionNode {
 interface AgentFilterOption extends Omit<AgentTreeOptionNode, 'children'> {
   depth: number
 }
+/** 平台自有卡密的归属 ID（与后端 CardService.PLATFORM_AGENT_ID 一致） */
+const PLATFORM_AGENT_ID = 1
 const agentOptions = ref<AgentFilterOption[]>([])
-const filterAgentId = ref<number | 'all'>('all')
-const defaultAgentId = ref<number | 'all'>('all')
+const filterAgentId = ref<number | 'all'>(PLATFORM_AGENT_ID)
+const defaultAgentId = ref<number | 'all'>(PLATFORM_AGENT_ID)
 const selectedAgent = computed(() => agentOptions.value.find((item) => item.id === filterAgentId.value) || null)
 const cardScope = ref<'self' | 'line'>('line')
 const ownerAgentId = ref('')
 const adminRole = ref<AdminInfo['role'] | ''>('')
 const lineOwners = ref<{ id: number; name: string }[]>([])
 const ownerLabel = computed(() => isAdmin.value
-  ? (filterAgentId.value === 'all' ? '全部代理' : selectedAgent.value?.username || '当前代理')
+  ? (filterAgentId.value === 'all'
+    ? '全部代理'
+    : filterAgentId.value === PLATFORM_AGENT_ID
+      ? '我的制卡（平台）'
+      : selectedAgent.value?.username || '当前代理')
   : ownerAgentId.value ? `代理 #${ownerAgentId.value}` : cardScope.value === 'self' ? '我的卡密' : '本人及各级下级')
 
 function isOwnCard(c: CardItem): boolean {
@@ -249,14 +255,13 @@ async function loadAgentOptions() {
     }
     visit(res.roots || [], 0)
     agentOptions.value = options
-    const ownAgent = options.find((item) => item.username.toLowerCase() === 'admin' && item.parent_id === null)
-    defaultAgentId.value = ownAgent?.id ?? 'all'
-    filterAgentId.value = defaultAgentId.value
+    defaultAgentId.value = PLATFORM_AGENT_ID
+    filterAgentId.value = PLATFORM_AGENT_ID
   } catch (e: any) {
     toastError(e?.message || '代理列表加载失败')
     agentOptions.value = []
-    defaultAgentId.value = 'all'
-    filterAgentId.value = 'all'
+    defaultAgentId.value = PLATFORM_AGENT_ID
+    filterAgentId.value = PLATFORM_AGENT_ID
   }
 }
 
@@ -564,10 +569,14 @@ onBeforeUnmount(() => {
     <header class="page-head">
       <div class="hero-copy">
         <div class="hero-eyebrow"><span class="hero-pulse"></span> CARD INVENTORY</div>
-        <h1 class="a-title">{{ isAdmin ? '代理卡密' : '我的卡密' }}</h1>
+        <h1 class="a-title">{{ isAdmin ? '全部卡密' : '我的卡密' }}</h1>
         <p class="hero-sub">
           <template v-if="isAdmin">
-            {{ filterAgentId === 'all' ? '查看全体代理生成的卡密，可按代理、批次和状态追溯。' : `当前查看 ${selectedAgent?.username || '代理'} 的卡密，可切换归属筛选。` }}
+            {{ filterAgentId === 'all'
+              ? '查看平台与全体代理生成的卡密，可按代理、批次和状态追溯。'
+              : filterAgentId === PLATFORM_AGENT_ID
+                ? '查看平台自己生成的卡密，可按批次和状态追溯。'
+                : `当前查看 ${selectedAgent?.username || '代理'} 的卡密，可切换归属筛选。` }}
           </template>
           <template v-else>查看本人及各级下级卡密；本人卡支持作废退款，下级卡按权限封禁或解封。</template>
           <span class="chip chip-plain">共 {{ total }} 张</span>
@@ -734,6 +743,7 @@ onBeforeUnmount(() => {
         <span class="agent-filter-label">卡密归属</span>
         <span class="agent-filter-control">
           <select v-model="filterAgentId" aria-label="按代理筛选卡密" @change="changeAgent">
+            <option :value="PLATFORM_AGENT_ID">我的制卡（平台）</option>
             <option value="all">全部代理</option>
             <option v-for="item in agentOptions" :key="item.id" :value="item.id">
               {{ '　'.repeat(item.depth) }}{{ item.username }}{{ item.is_top_agent ? ' · 总代理' : '' }}

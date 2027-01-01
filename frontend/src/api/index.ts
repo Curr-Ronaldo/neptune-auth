@@ -122,6 +122,8 @@ export interface CardType {
   enabled: number
   /** 一机一次：1 开启后同一台机器只能激活一次该类型卡密 */
   once_per_machine?: number
+  /** 当前未使用卡密数量（后端按卡种统计） */
+  stock?: number
   sort_order: number
   remark?: string
   created_at: string

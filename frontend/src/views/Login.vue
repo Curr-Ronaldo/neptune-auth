@@ -270,9 +270,9 @@ async function changeInitialPassword() {
           </div>
           <div v-else class="bind-box">
             <p class="bind-hint">绑定成功。以下是 10 个一次性恢复码，请立即保存（关闭后不再显示）。</p>
-            <p class="bind-hint bind-code">
-              <template v-for="(c, i) in recoveryCodes" :key="c">{{ c }}<br /></template>
-            </p>
+            <div class="recovery-grid" role="list" aria-label="一次性恢复码">
+              <div v-for="(c, i) in recoveryCodes" :key="c" class="recovery-code" role="listitem">{{ c }}</div>
+            </div>
           </div>
           <p v-if="error" class="error" role="alert" aria-live="assertive">{{ error }}</p>
           <button v-if="!recoveryCodes.length" class="submit" type="submit" :disabled="loading">
@@ -514,6 +514,30 @@ async function changeInitialPassword() {
 .bind-code {
   word-break: break-all;
   user-select: all;
+}
+
+.recovery-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+  user-select: all;
+}
+
+.recovery-code {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong, #d4d4d8);
+  border-radius: 8px;
+  background: var(--surface, #fff);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: var(--text-primary);
+  word-break: break-all;
 }
 
 .qr-wrap {

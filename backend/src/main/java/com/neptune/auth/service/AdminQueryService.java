@@ -211,10 +211,14 @@ public class AdminQueryService {
         Map<Long, String> agents = agentNames();
         List<AgentCardType> all = typeMapper.selectList(qw);
 
-        // 每个类型下的卡的库存
+        // 每个类型下的卡的库存：管理端只统计平台自己生成的卡，代理持有的同类型卡不计入
         Map<Long, Long> stockMap = new LinkedHashMap<>();
-        for (AgentCard c : cardMapper.selectList(new LambdaQueryWrapper<AgentCard>()
-                .eq(AgentCard::getStatus, "unused"))) {
+        LambdaQueryWrapper<AgentCard> stockQw = new LambdaQueryWrapper<AgentCard>()
+                .eq(AgentCard::getStatus, "unused");
+        if (platformOnly) {
+            stockQw.eq(AgentCard::getAgentId, 1L);
+        }
+        for (AgentCard c : cardMapper.selectList(stockQw)) {
             stockMap.merge(c.getCardTypeId(), 1L, Long::sum);
         }
 

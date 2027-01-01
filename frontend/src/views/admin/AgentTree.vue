@@ -45,7 +45,9 @@ const loading = ref(false)
 const error = ref('')
 const selectedId = ref<number | null>(null)
 const collapsed = ref<Set<number>>(new Set())
-const detailCollapsed = ref(false)
+const detailCollapsed = ref(true)
+const DETAIL_AUTO_COLLAPSE_MS = 10_000
+let detailCollapseTimer: ReturnType<typeof setTimeout> | null = null
 const resetTarget = ref<TreeNode | null>(null)
 const resetPassword = ref('')
 const resetPasswordBusy = ref(false)
@@ -217,9 +219,34 @@ function onWheel(e: WheelEvent) {
   zoomAt(e.deltaY < 0 ? 1.12 : 1 / 1.12, px, py, false)
 }
 
+function clearDetailTimer() {
+  if (detailCollapseTimer !== null) {
+    clearTimeout(detailCollapseTimer)
+    detailCollapseTimer = null
+  }
+}
+
+function openDetailTemporarily() {
+  detailCollapsed.value = false
+  clearDetailTimer()
+  detailCollapseTimer = setTimeout(() => {
+    detailCollapsed.value = true
+    detailCollapseTimer = null
+  }, DETAIL_AUTO_COLLAPSE_MS)
+}
+
+function toggleDetail() {
+  if (detailCollapsed.value) {
+    openDetailTemporarily()
+  } else {
+    clearDetailTimer()
+    detailCollapsed.value = true
+  }
+}
+
 function selectNode(id: number) {
   selectedId.value = id
-  detailCollapsed.value = false
+  openDetailTemporarily()
 }
 
 function toggle(id: number) {
@@ -316,6 +343,7 @@ async function copyResetPassword() {
 
 onMounted(load)
 onBeforeUnmount(() => {
+  clearDetailTimer()
   if (layer.value) layer.value.style.transition = ''
 })
 </script>
@@ -397,7 +425,7 @@ onBeforeUnmount(() => {
           :aria-expanded="!detailCollapsed"
           :aria-label="detailCollapsed ? '展开详情' : '收起详情'"
           :title="detailCollapsed ? '展开详情' : '收起详情'"
-          @click.stop="detailCollapsed = !detailCollapsed"
+          @click.stop="toggleDetail"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path :d="detailCollapsed ? 'm9 18 6-6-6-6' : 'm15 18-6-6 6-6'" />

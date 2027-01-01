@@ -18,7 +18,7 @@ public interface AdminDashboardMapper {
                    COALESCE(SUM(CASE WHEN enabled IS NULL OR enabled <> 1 THEN 1 ELSE 0 END), 0) AS banned,
                    COALESCE(SUM(balance), 0) AS balance_pool
             FROM agent WHERE deleted = 0
-               AND parent_id = (SELECT id FROM agent WHERE username = 'admin' AND deleted = 0 LIMIT 1)
+               AND COALESCE(LOWER(username), '') <> 'admin'
             """)
     Map<String, Object> agentSummary();
 
@@ -26,7 +26,7 @@ public interface AdminDashboardMapper {
             SELECT COALESCE(SUM(CASE WHEN create_time >= #{todayStart} AND create_time < #{tomorrowStart} THEN 1 ELSE 0 END), 0) AS today,
                    COALESCE(SUM(CASE WHEN create_time >= #{monthStart} AND create_time < #{tomorrowStart} THEN 1 ELSE 0 END), 0) AS `month`
             FROM agent WHERE deleted = 0
-               AND parent_id = (SELECT id FROM agent WHERE username = 'admin' AND deleted = 0 LIMIT 1)
+               AND COALESCE(LOWER(username), '') <> 'admin'
             """)
     Map<String, Object> agentCreationSummary(@Param("todayStart") LocalDateTime todayStart,
                                              @Param("tomorrowStart") LocalDateTime tomorrowStart,
@@ -120,12 +120,12 @@ public interface AdminDashboardMapper {
                                          @Param("end") LocalDateTime end);
 
     @Select("""
-            SELECT COUNT(DISTINCT agent_id)
-            FROM (SELECT * FROM agent_ledger WHERE agent_id IN
-               (SELECT id FROM agent WHERE parent_id =
-                 (SELECT id FROM agent WHERE username = 'admin' AND deleted = 0 LIMIT 1))) l
-            WHERE biz_type = 'generate' AND amount < 0
-              AND create_time >= #{monthStart} AND create_time < #{end}
+            SELECT COUNT(DISTINCT l.agent_id)
+            FROM agent_ledger l JOIN agent a ON a.id = l.agent_id
+            WHERE a.deleted = 0
+              AND COALESCE(LOWER(a.username), '') <> 'admin'
+              AND l.biz_type = 'generate' AND l.amount < 0
+              AND l.create_time >= #{monthStart} AND l.create_time < #{end}
             """)
     Long agentsTradingMonth(@Param("monthStart") LocalDateTime monthStart,
                             @Param("end") LocalDateTime end);
@@ -136,10 +136,9 @@ public interface AdminDashboardMapper {
                       AND c.create_time >= #{monthStart} AND c.create_time < #{end}) AS cards,
                    (SELECT COUNT(DISTINCT c.user_id) FROM agent_card c WHERE c.agent_id = a.id AND c.deleted = 0
                       AND c.user_id IS NOT NULL) AS users
-            FROM (SELECT * FROM agent_ledger WHERE agent_id IN
-               (SELECT id FROM agent WHERE parent_id =
-                 (SELECT id FROM agent WHERE username = 'admin' AND deleted = 0 LIMIT 1))) l JOIN agent a ON a.id = l.agent_id
-            WHERE a.deleted = 0 AND a.parent_id = (SELECT id FROM agent WHERE username = 'admin' AND deleted = 0 LIMIT 1)
+            FROM agent_ledger l JOIN agent a ON a.id = l.agent_id
+            WHERE a.deleted = 0
+               AND COALESCE(LOWER(a.username), '') <> 'admin'
                AND l.biz_type = 'generate' AND l.amount < 0
               AND l.create_time >= #{monthStart} AND l.create_time < #{end}
             GROUP BY a.id, a.username
@@ -205,8 +204,6 @@ public interface AdminDashboardMapper {
             FROM agent_generate_batch b
             LEFT JOIN agent a ON a.id = b.agent_id
             WHERE b.deleted = 0
-               AND b.agent_id IN (SELECT id FROM agent WHERE parent_id =
-                 (SELECT id FROM agent WHERE username = 'admin' AND deleted = 0 LIMIT 1))
             ORDER BY b.create_time DESC, b.id DESC LIMIT 5
             """)
     List<Map<String, Object>> recentBatches();

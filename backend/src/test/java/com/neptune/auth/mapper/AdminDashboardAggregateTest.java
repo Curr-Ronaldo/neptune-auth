@@ -94,6 +94,49 @@ class AdminDashboardAggregateTest {
     }
 
     @Test
+    void agentNetworkAggregatesIncludeRootAgentsWithoutAdminAgentRow() throws Exception {
+        try (SqlSession session = session("agents")) {
+            execute(session,
+                    "CREATE TABLE agent(id BIGINT, username VARCHAR, parent_id BIGINT, enabled INT, deleted INT, balance DECIMAL(12,2), create_time TIMESTAMP)",
+                    "CREATE TABLE agent_ledger(agent_id BIGINT, biz_type VARCHAR, amount DECIMAL(12,2), create_time TIMESTAMP)",
+                    "CREATE TABLE agent_card(agent_id BIGINT, user_id BIGINT, status VARCHAR, deleted INT, expire_time TIMESTAMP, machine_code VARCHAR, create_time TIMESTAMP, activated_time TIMESTAMP)",
+                    "CREATE TABLE agent_generate_batch(id BIGINT,batch_id VARCHAR,agent_id BIGINT,cards INT,amount DECIMAL(12,2),deleted INT,create_time TIMESTAMP)",
+                    "INSERT INTO agent VALUES(3,'root1',NULL,1,0,100,'2026-12-15 00:00:00')," +
+                    "(4,'root2',NULL,0,0,50,'2026-12-14 00:00:00')," +
+                    "(5,'deleted',NULL,1,1,999,'2026-12-15 00:00:00')",
+                    "INSERT INTO agent_ledger VALUES(3,'generate',-30,'2026-12-15 01:00:00')," +
+                    "(4,'generate',-10,'2026-12-15 02:00:00'),(3,'admin_deduct',-500,'2026-12-15 03:00:00')," +
+                    "(5,'generate',-999,'2026-12-15 04:00:00')",
+                    "INSERT INTO agent_card VALUES" +
+                    "(3,10,'activated',0,'2026-12-30 00:00:00','m1','2026-12-15 01:00:00','2026-12-15 01:00:00')," +
+                    "(3,11,'unused',0,'2026-12-30 00:00:00',NULL,'2026-12-15 01:00:00',NULL)," +
+                    "(4,12,'activated',0,'2026-12-30 00:00:00','m2','2026-12-15 02:00:00','2026-12-15 02:00:00')",
+                    "INSERT INTO agent_generate_batch VALUES" +
+                    "(1,'B100',3,5,30,0,'2026-12-15 01:00:00'),(2,'B101',4,2,10,0,'2026-12-15 02:00:00')");
+            LocalDateTime today = LocalDateTime.of(2026, 12, 15, 0, 0);
+            AdminDashboardMapper mapper = session.getMapper(AdminDashboardMapper.class);
+
+            Map<String, Object> agents = mapper.agentSummary();
+            assertEquals(2, ((Number) agents.get("total")).intValue());
+            assertEquals(1, ((Number) agents.get("active")).intValue());
+            assertEquals(1, ((Number) agents.get("banned")).intValue());
+            amount("150", agents.get("balance_pool"));
+            Map<String, Object> created = mapper.agentCreationSummary(today, today.plusDays(1), today.withDayOfMonth(1));
+            assertEquals(1, ((Number) created.get("today")).intValue());
+            assertEquals(2, ((Number) created.get("month")).intValue());
+            assertEquals(2L, mapper.agentsTradingMonth(today.withDayOfMonth(1), today.plusDays(1)));
+
+            var top = mapper.topAgents(today.withDayOfMonth(1), today.plusDays(1));
+            assertEquals(2, top.size());
+            assertEquals("root1", top.get(0).get("username"));
+            amount("30", top.get(0).get("revenue"));
+            assertEquals(2, ((Number) top.get(0).get("cards")).intValue());
+            assertEquals(2, ((Number) top.get(0).get("users")).intValue());
+            assertEquals("B101", mapper.recentBatches().getFirst().get("id"));
+        }
+    }
+
+    @Test
     void cardAndLeaderboardAggregatesStayDistinctAndExposeOnlyRequestedFields() throws Exception {
         try (SqlSession session = session("cards")) {
             execute(session,

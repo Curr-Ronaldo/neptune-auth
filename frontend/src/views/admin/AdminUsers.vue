@@ -178,7 +178,7 @@ const submitting = ref(false)
 
 const showEdit = ref(false)
 const editTarget = ref<UserRow | null>(null)
-const editForm = ref({ password: '', machine_code: '', expire_at: '', status: 'active' })
+const editForm = ref({ password: '', expire_at: '', status: 'active' })
 
 const showRecords = ref(false)
 const recordsTarget = ref<UserRow | null>(null)
@@ -679,7 +679,6 @@ function openEdit(u: UserRow) {
   editTarget.value = u
   editForm.value = {
     password: '',
-    machine_code: u.machine_code || '',
     expire_at: u.max_expire ? u.max_expire.slice(0, 16).replace('T', ' ') : '',
     status: u.status === 'banned' ? 'banned' : 'active',
   }
@@ -692,7 +691,6 @@ async function doEdit() {
   try {
     await adminApi.post(`/users/${editTarget.value.id}/update`, {
       password: editForm.value.password || null,
-      machine_code: editForm.value.machine_code,
       expire_at: editForm.value.expire_at || null,
       status: editForm.value.status,
     })
